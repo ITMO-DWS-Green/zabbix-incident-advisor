@@ -1,5 +1,6 @@
 package ru.itmo.advisor.domain.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -15,7 +16,12 @@ public record EpisodeAnalysis(long revision, List<Long> problemEventIds, TimeWin
     }
 
     public record Relation(UUID incidentId, long previousEventId, long currentEventId, String host,
-                           Instant recoveredAt, String kind, String reason) { }
+                           Instant recoveredAt, String kind, String reason) {
+        @JsonProperty(value = "href", access = JsonProperty.Access.READ_ONLY)
+        public String href() {
+            return "/api/incidents/" + incidentId;
+        }
+    }
 
     /** Строки/точки с этим происхождением доступны как контекст и исключены из нормы и ранжирования. */
     public record ContextSignal(UUID incidentId, String host, String itemId, String kind, String pattern, TimeWindow interval,

@@ -50,6 +50,22 @@ class InMemoryIncidentRepository implements IncidentRepository {
     }
 
     @Override
+    public Optional<Incident> nextAfterRecovery(UUID currentId, Problem problem, String host) {
+        return byId.values().stream().filter(i -> !i.id().equals(currentId)).flatMap(i -> i.problems().stream()
+                .filter(p -> p.sameSignal(problem) && p.hostNames().contains(host) && !p.startedAt().isBefore(problem.resolvedAt()))
+                .map(p -> Map.entry(p, i))).min(Map.Entry.comparingByKey(Comparator.comparing(Problem::startedAt)
+                        .thenComparingLong(Problem::eventId))).map(Map.Entry::getValue);
+    }
+
+    @Override
+    public boolean invalidate(UUID id) {
+        var existing = byId.get(id);
+        if (existing.analysisStatus() == AnalysisStatus.PENDING) return false;
+        byId.put(id, existing.revised());
+        return true;
+    }
+
+    @Override
     public Optional<Incident> createIfAbsent(Incident i) {
         if (i.problems().stream().anyMatch(p -> findByEventId(p.eventId()).isPresent())) {
             return Optional.empty();

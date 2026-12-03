@@ -85,19 +85,37 @@ public class JdbcIncidentRepository implements IncidentRepository {
 
     @Override
     public Optional<Incident> previous(UUID currentId, Problem problem, String host) {
+        return adjacent(currentId, problem, host, true);
+    }
+
+    @Override
+    public Optional<Incident> nextAfterRecovery(UUID currentId, Problem problem, String host) {
+        return adjacent(currentId, problem, host, false);
+    }
+
+    private Optional<Incident> adjacent(UUID currentId, Problem problem, String host, boolean previous) {
         if (problem.triggerName().isBlank() && problem.signalTag().isEmpty()) return Optional.empty();
+        String boundary = previous ? "p.resolved_at <= :at" : "p.started_at >= :at";
+        String order = previous ? "p.resolved_at DESC, p.event_id DESC" : "p.started_at, p.event_id";
         return jdbc.sql("""
-                SELECT p.incident_id FROM incident_problem p JOIN incident i ON i.id = p.incident_id
-                WHERE i.id <> :id AND p.resolved_at <= :at
-                  AND p.hosts @> CAST(:host AS jsonb)
+                SELECT p.incident_id FROM incident_problem p
+                WHERE p.incident_id <> :id AND %s AND p.hosts @> CAST(:host AS jsonb)
                   AND coalesce((SELECT (t->>'tag') || '=' || (t->>'value') FROM jsonb_array_elements(p.tags) t
                                 WHERE t->>'tag' IN ('itemid', 'metric', 'error_pattern') AND trim(t->>'value') <> ''
                                 ORDER BY array_position(ARRAY['itemid','metric','error_pattern'], t->>'tag') LIMIT 1),
                                'trigger=' || p.trigger_name) = :signature
-                ORDER BY p.resolved_at DESC, p.event_id DESC LIMIT 1""")
-                .param("id", currentId).param("at", Timestamp.from(problem.startedAt()))
+                ORDER BY %s LIMIT 1""".formatted(boundary, order))
+                .param("id", currentId).param("at", Timestamp.from(previous ? problem.startedAt() : problem.resolvedAt()))
                 .param("host", write(List.of(Map.of("host", host)))).param("signature", problem.signature())
                 .query(UUID.class).optional().flatMap(this::find);
+    }
+
+    @Override
+    public boolean invalidate(UUID id) {
+        return jdbc.sql("""
+                UPDATE incident SET revision = revision + 1, analysis_status = 'PENDING', analysis_error = NULL,
+                                    updated_at = now()
+                WHERE id = :id AND analysis_status <> 'PENDING'""").param("id", id).update() == 1;
     }
 
     @Override

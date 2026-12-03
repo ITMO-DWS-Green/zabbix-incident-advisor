@@ -28,6 +28,10 @@ public interface IncidentRepository {
     /** Последний завершённый эпизод этого хоста и сигнала до начала новой проблемы. */
     Optional<Incident> previous(UUID currentId, Problem problem, String host);
 
+    Optional<Incident> nextAfterRecovery(UUID currentId, Problem problem, String host);
+
+    boolean invalidate(UUID id);
+
     /** Создать вместе с его проблемами, если ни одной из них ещё нет ни в каком инциденте. */
     Optional<Incident> createIfAbsent(Incident incident);
 

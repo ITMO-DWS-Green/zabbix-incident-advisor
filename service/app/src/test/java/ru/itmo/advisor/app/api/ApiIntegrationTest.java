@@ -148,6 +148,7 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/incidents/" + second.id()).header("X-Advisor-Token", "ui"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysis.episode.previous[0].incidentId").value(firstId.toString()))
+                .andExpect(jsonPath("$.analysis.episode.previous[0].href").value("/api/incidents/" + firstId))
                 .andExpect(jsonPath("$.analysis.episode.previous[0].kind").value("POSSIBLE_REPEAT"))
                 .andExpect(jsonPath("$.analysis.episode.previous[0].previousEventId").value(48101))
                 .andExpect(jsonPath("$.analysis.episode.previous[0].reason",

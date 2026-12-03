@@ -6,3 +6,4 @@ CREATE TABLE incident_pending_recovery (
     resolved_at timestamptz NOT NULL
 );
 CREATE INDEX incident_problem_recovery ON incident_problem (resolved_at DESC) WHERE resolved_at IS NOT NULL;
+CREATE INDEX incident_problem_start ON incident_problem (started_at, event_id);

@@ -198,6 +198,23 @@ class IncidentServiceTest {
     }
 
     @Test
+    void lateEarlierEpisodeRefreshesTheNextPublishedRepeatEvenOutsideLookback() {
+        var service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(940, "database", "timeout", 0)));
+        var current = incidents.findByEventId(940).orElseThrow();
+        analysis().analyze(current.id());
+        assertThat(incidents.find(current.id()).orElseThrow().analysis().episode().previous()).isEmpty();
+        service.onEvents(List.of(problem(939, "database", "timeout", -3600), recovery(939, -3540)));
+        var earlier = incidents.findByEventId(939).orElseThrow();
+        var pending = incidents.find(current.id()).orElseThrow();
+        assertThat(pending.analysisStatus()).isEqualTo(AnalysisStatus.PENDING);
+        assertThat(pending.revision()).isGreaterThan(pending.analysis().episode().revision());
+        analysis().analyze(current.id());
+        assertThat(incidents.find(current.id()).orElseThrow().analysis().episode().previous())
+                .singleElement().satisfies(r -> assertThat(r.href()).isEqualTo("/api/incidents/" + earlier.id()));
+    }
+
+    @Test
     void repeatedDeliveryDoesNotDuplicateProblem() {
         IncidentService service = service(Duration.ofSeconds(60));
         service.onEvents(List.of(problem(401, "database", "db", 0), problem(402, "orders", "orders", 5)));
@@ -396,7 +413,7 @@ class IncidentServiceTest {
         schedulers.add(scheduler);
         return new IncidentService(incidents, scheduler, new GraphWindowMergePolicy(mergeWindow),
                 new ServiceGraphCache(new TagServiceGraphProvider(), source,
-                        Clock.fixed(T0, ZoneOffset.UTC)));
+                        Clock.fixed(T0, ZoneOffset.UTC)), props());
     }
 
     private AnalysisService analysis() {

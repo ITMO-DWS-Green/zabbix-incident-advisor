@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.Incident;
@@ -27,13 +28,15 @@ public class IncidentService {
     private final AnalysisScheduler scheduler;
     private final IncidentMergePolicy merge;
     private final ServiceGraphCache graph;
+    private final AdvisorProperties.Analysis analysis;
 
     public IncidentService(IncidentRepository incidents, AnalysisScheduler scheduler, IncidentMergePolicy merge,
-                           ServiceGraphCache graph) {
+                           ServiceGraphCache graph, AdvisorProperties properties) {
         this.incidents = incidents;
         this.scheduler = scheduler;
         this.merge = merge;
         this.graph = graph;
+        this.analysis = properties.analysis();
     }
 
     @Transactional
@@ -41,12 +44,14 @@ public class IncidentService {
         if (events.isEmpty()) return;
         incidents.lockIngestion();
         Set<UUID> scheduled = new LinkedHashSet<>();
+        Set<Long> changed = new LinkedHashSet<>();
         // При одинаковом времени закрываем старую проблему до открытия следующей.
         for (ZabbixEvent e : events.stream().sorted(Comparator.comparing(ZabbixEvent::time)
                 .thenComparing(ZabbixEvent::isProblem).thenComparingLong(ZabbixEvent::eventid)).toList()) {
-            if (e.isProblem()) onProblem(Problem.of(e), scheduled);
-            else if (e.problemEventId() != null) onRecovery(e.problemEventId(), e.time(), scheduled);
+            if (e.isProblem()) onProblem(Problem.of(e), scheduled, changed);
+            else if (e.problemEventId() != null) onRecovery(e.problemEventId(), e.time(), scheduled, changed);
         }
+        changed.forEach(id -> refreshRelated(id, scheduled));
         if (scheduled.isEmpty()) return;
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -57,7 +62,7 @@ public class IncidentService {
         }
     }
 
-    private void onProblem(Problem observation, Set<UUID> scheduled) {
+    private void onProblem(Problem observation, Set<UUID> scheduled, Set<Long> changed) {
         long id = observation.eventId();
         if (incidents.findByEventId(id).isPresent()) return;
         Optional<Instant> recovery = incidents.pendingRecovery(id);
@@ -69,14 +74,20 @@ public class IncidentService {
         var target = merge.mergeInto(problem, incidents.overlapping(window), graph.get());
         if (target.isPresent()) {
             Incident previous = target.get();
-            if (incidents.addProblem(previous.id(), problem).isPresent()) reschedule(previous, scheduled);
+            if (incidents.addProblem(previous.id(), problem).isPresent()) {
+                reschedule(previous, scheduled);
+                changed.add(id);
+            }
         } else {
-            incidents.createIfAbsent(Incident.open(UUID.randomUUID(), problem)).ifPresent(i -> scheduled.add(i.id()));
+            incidents.createIfAbsent(Incident.open(UUID.randomUUID(), problem)).ifPresent(i -> {
+                scheduled.add(i.id());
+                changed.add(id);
+            });
         }
         if (recovery.isPresent()) incidents.forgetRecovery(id);
     }
 
-    private void onRecovery(long eventId, Instant at, Set<UUID> scheduled) {
+    private void onRecovery(long eventId, Instant at, Set<UUID> scheduled, Set<Long> changed) {
         var existing = incidents.findByEventId(eventId);
         if (existing.isEmpty()) {
             incidents.rememberRecovery(eventId, at);
@@ -89,8 +100,33 @@ public class IncidentService {
         List<Problem> problems = original.problems().stream().map(x -> x.eventId() == eventId ? recovered : x).toList();
         List<Incident> groups = partition(original, problems, recovered);
         incidents.regroup(original, groups, recovered);
+        changed.add(eventId);
         reschedule(original, scheduled);
         groups.stream().skip(1).forEach(i -> scheduled.add(i.id()));
+    }
+
+    /** Поздний отдельный эпизод может уточнить уже выданное объяснение другого инцидента. */
+    private void refreshRelated(long eventId, Set<UUID> scheduled) {
+        Incident owner = incidents.findByEventId(eventId).orElseThrow();
+        Problem p = owner.problems().stream().filter(x -> x.eventId() == eventId).findFirst().orElseThrow();
+        var end = p.isOpen() ? p.startedAt() : p.resolvedAt();
+        var window = new TimeWindow(p.startedAt(), end.plus(analysis.lookback()).plusNanos(1000));
+        Set<UUID> affected = new LinkedHashSet<>();
+        for (Incident i : incidents.history(window, p.hostNames(), owner.id())) {
+            var result = i.analysis();
+            if (i.analysisStatus() == AnalysisStatus.RUNNING || (result != null &&
+                    (result.episode() == null || result.episode().loadWindow().to().isAfter(p.startedAt())))) {
+                affected.add(i.id());
+            }
+        }
+        if (!p.isOpen()) {
+            for (String host : p.hostNames()) {
+                incidents.nextAfterRecovery(owner.id(), p, host).ifPresent(i -> affected.add(i.id()));
+            }
+        }
+        for (UUID id : affected) {
+            if (incidents.invalidate(id)) scheduled.add(id);
+        }
     }
 
     /** Позднее OK может относиться к моменту до уже принятого повторного PROBLEM. Сохраняем ID первой части. */

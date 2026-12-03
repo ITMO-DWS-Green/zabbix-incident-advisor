@@ -74,7 +74,8 @@ class ZabbixContextSourceTest {
                 new HistoryRecord("7", end.getEpochSecond(), 501, "later", null, null, null, null));
         when(api.latestHistory(eq(ValueType.LOG), eq(List.of("7")), any(), any(), anyInt())).thenAnswer(call -> {
             long from = call.<Instant>getArgument(2).getEpochSecond(), till = call.<Instant>getArgument(3).getEpochSecond();
-            return rows.stream().filter(r -> r.clock() >= from && r.clock() <= till).limit(3).toList();
+            var inRange = rows.stream().filter(r -> r.clock() >= from && r.clock() <= till).toList();
+            return inRange.subList(Math.max(0, inRange.size() - 3), inRange.size());
         });
         var cfg = new AdvisorProperties(null, null, new AdvisorProperties.Analysis(null, null, null, null, 3, null),
                 null, null, null);
