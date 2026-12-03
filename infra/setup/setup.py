@@ -164,7 +164,7 @@ def create_stand_host(service, deps, groupid):
     if existing:
         hostid = existing[0]["hostid"]
         ensure_log_item(hostid, service)
-        ensure_team_tag(hostid, service)
+        ensure_stand_tags(hostid, service, deps)
         print(f"Хост {service} уже есть")
         return
     tags = [{"tag": "stand", "value": "test-server"}, {"tag": "team", "value": TEAMS[service]}]
@@ -207,13 +207,17 @@ def create_stand_host(service, deps, groupid):
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 
 
-def ensure_team_tag(hostid, service):
-    """Тег team нужен и на хостах, созданных прошлым запуском setup, — иначе оповещение не найдёт команду."""
-    tags = call("host.get", {"hostids": [hostid], "selectTags": "extend"})[0]["tags"]
-    if any(t["tag"] == "team" for t in tags):
-        return
-    call("host.update", {"hostid": hostid, "tags": tags + [{"tag": "team", "value": TEAMS[service]}]})
-    print(f"Хост {service}: добавлен тег team={TEAMS[service]}")
+def ensure_stand_tags(hostid, service, deps):
+    """Синхронизировать depends_on со схемой стенда, сохранив теги других настроек."""
+    existing = call("host.get", {"hostids": [hostid], "selectTags": ["tag", "value"]})[0]["tags"]
+    tags = [t for t in existing if t["tag"] != "depends_on"]
+    if not any(t["tag"] == "team" for t in tags):
+        tags.append({"tag": "team", "value": TEAMS[service]})
+    if deps:
+        tags.append({"tag": "depends_on", "value": ",".join(deps)})
+    if sorted((t["tag"], t["value"]) for t in tags) != sorted((t["tag"], t["value"]) for t in existing):
+        call("host.update", {"hostid": hostid, "tags": tags})
+        print(f"Хост {service}: обновлены теги стенда")
 
 
 def telegram_parameters():

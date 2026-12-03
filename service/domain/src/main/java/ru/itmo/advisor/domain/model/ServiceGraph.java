@@ -11,7 +11,11 @@ import java.util.Set;
  * Карта связей: какой сервис (хост Zabbix) кого вызывает.
  * Ребро «A → B» значит «A зависит от B»: сбой B виден у A.
  */
-public record ServiceGraph(Map<String, Set<String>> dependsOn) {
+public record ServiceGraph(Map<String, Set<String>> dependsOn, GraphSnapshot snapshot) {
+
+    public ServiceGraph(Map<String, Set<String>> dependsOn) {
+        this(dependsOn, null);
+    }
 
     public ServiceGraph {
         Map<String, Set<String>> copy = new LinkedHashMap<>();

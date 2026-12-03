@@ -44,7 +44,7 @@ flowchart LR
 
 | Интерфейс | Что делает | Модуль | Сейчас | Требования | Задачи |
 |---|---|---|---|---|---|
-| `ServiceGraphProvider` | Карта связей по хостам Zabbix | `analysis-graph` | тег `depends_on` | FR-03 | [#14](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/14) |
+| `ServiceGraphProvider` | Карта связей по хостам Zabbix | `analysis-graph` | `depends_on`, адресные логи, родительские span и [версия карты](../development.md#карта-вызовов) | FR-03 | [#14](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/14) |
 | `MetricDeviationDetector` | Отклонения метрик и момент их начала | `analysis-metrics` | медиана/MAD, устойчивое начало, часовая/недельная сезонность | FR-05, FR-06 | [#8](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/8) |
 | `LogEvidenceExtractor` | Характерные строки логов | `analysis-logs` | шаблоны строк, новые и участившиеся (`PatternLogEvidenceExtractor`) | FR-06 | [#10](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/10) |
 | `SuspectRanker` | Ранжированный список подозреваемых | `analysis-ranking` | время, сила, граф зависимостей и доказательства из логов | FR-05 | [#9](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/9) |

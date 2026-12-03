@@ -77,15 +77,19 @@ public class AnalysisService {
         AnalysisResult result;
         try {
             Instant now = clock.instant();
-            ServiceGraph graph = graphs.build(source.hosts());
-            IncidentContext context = source.load(incident, graph, now);
+            boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
+            Instant asOf = historical ? incident.resolvedAt() : now;
+            var catalog = source.catalog(asOf, historical);
+            ServiceGraph graph = graphs.build(source.discover(catalog, asOf, incident.hostNames()));
+            IncidentContext context = source.load(incident, graph, asOf);
             List<MetricDeviation> deviations = detector.detect(context);
             List<LogEvidence> logs = logExtractor.extract(context);
             List<Suspect> suspects = ranker.rank(context, deviations, logs);
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
             Instant completedAt = clock.instant();
-            result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation, completedAt);
+            result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
+                    completedAt, graphs.withMetricCandidates(graph, deviations));
             incidents.saveAnalysis(incidentId, result);
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());

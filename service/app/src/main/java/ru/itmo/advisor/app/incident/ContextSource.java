@@ -5,12 +5,14 @@ import java.util.List;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.ServiceGraph;
-import ru.itmo.advisor.domain.port.ServiceGraphProvider;
+import ru.itmo.advisor.domain.port.ServiceGraphProvider.Catalog;
+import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
 
-/** Откуда конвейер берёт данные для разбора. В работе — Zabbix, в тестах — подделка. */
+/** Откуда конвейер берёт данные для разбора. */
 public interface ContextSource {
+    Catalog catalog(Instant asOf, boolean historical);
 
-    List<ServiceGraphProvider.HostInfo> hosts();
+    Input discover(Catalog catalog, Instant asOf, List<String> incidentHosts);
 
     IncidentContext load(Incident incident, ServiceGraph graph, Instant now);
 }
