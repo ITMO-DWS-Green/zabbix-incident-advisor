@@ -16,7 +16,7 @@ import ru.itmo.advisor.domain.port.LogEvidenceExtractor;
 
 /**
  * Идея 2: из тысяч строк — несколько характерных. Строки приводятся к шаблонам (числа, id, время, UUID, IP
- * заменены), шаблоны считаются до «начала инцидента минус {@value #LEAD_MINUTES} мин» и после. Проблема в Zabbix
+ * заменены), шаблоны считаются до и после границы поиска симптомов. Проблема в Zabbix
  * появляется позже самого сбоя (триггеры усредняют значения), поэтому первые строки ошибок написаны ещё до
  * {@code startedAt}; та же граница у {@code BaselineDeviationDetector}. В доказательства попадают новые шаблоны
  * и те, что участились в {@value #SURGE_FACTOR} раз и больше. Если на сервисе таких нет — например, тот же сбой
@@ -32,7 +32,6 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     public static final int DEFAULT_MAX_PER_HOST = 5;
 
-    static final int LEAD_MINUTES = 5;
     static final int SURGE_FACTOR = 5;
     /** Меньше повторов — не «резкий рост», а случайность. */
     static final int SURGE_MIN_COUNT = 3;
@@ -71,9 +70,7 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     @Override
     public List<LogEvidence> extract(IncidentContext context) {
-        Instant boundary = splitPoint(context);
-        long beforeSeconds = seconds(context.window().from(), boundary);
-        long windowSeconds = seconds(boundary, context.window().to());
+        Instant boundary = context.symptomStart();
 
         Map<String, Map<String, Stats>> byHost = new LinkedHashMap<>();
         for (LogSeries series : context.logs()) {
@@ -92,7 +89,9 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
         List<LogEvidence> result = new ArrayList<>();
         byHost.values().forEach(patterns -> {
             List<Stats> chosen = top(patterns.values().stream()
-                    .filter(s -> s.inWindow > 0 && (s.before == 0 || s.surged(beforeSeconds, windowSeconds))));
+                    .filter(s -> s.inWindow > 0 && (s.before == 0 || s.surged(
+                            exposure(context, s, context.window().from(), boundary),
+                            exposure(context, s, boundary, context.window().to())))));
             if (chosen.isEmpty()) {
                 chosen = top(patterns.values().stream().filter(s -> s.rank == ERROR && s.inWindow >= SURGE_MIN_COUNT));
             }
@@ -113,12 +112,8 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
                 .toList();
     }
 
-    /** Короткий lookback не должен оставить базовую линию пустой: тогда любая строка выглядела бы новой. */
-    private static Instant splitPoint(IncidentContext context) {
-        Instant started = context.incident().startedAt();
-        Duration lead = Duration.ofMinutes(LEAD_MINUTES);
-        Duration half = Duration.between(context.window().from(), started).dividedBy(2);
-        return started.minus(lead.compareTo(half) < 0 ? lead : half);
+    public static String patternOf(String text) {
+        return parse(text).pattern();
     }
 
     /** Уровень и шаблон строки без префикса (время, уровень, сервис, trace id). */
@@ -151,6 +146,26 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     private static long seconds(Instant from, Instant to) {
         return Math.max(1, Duration.between(from, to).getSeconds());
+    }
+
+    /** Из знаменателя частоты вычитается объединение исключённых интервалов этого потока и шаблона. */
+    private static long exposure(IncidentContext context, Stats stats, Instant from, Instant to) {
+        if (context.episode() == null) return seconds(from, to);
+        var masks = context.episode().contextOnly().stream().filter(m -> m.kind().equals("LOG")
+                && m.host().equals(stats.host) && m.itemId().equals(stats.itemId)
+                && (m.pattern() == null || m.pattern().equals(stats.pattern)))
+                .map(m -> m.interval()).sorted(Comparator.comparing(w -> w.from())).toList();
+        Duration available = Duration.between(from, to);
+        Instant cursor = from;
+        for (var mask : masks) {
+            Instant start = mask.from().isAfter(cursor) ? mask.from() : cursor;
+            Instant end = mask.to().isBefore(to) ? mask.to() : to;
+            if (start.isBefore(end)) {
+                available = available.minus(Duration.between(start, end));
+                cursor = end;
+            }
+        }
+        return Math.max(1, available.getSeconds());
     }
 
     record Parsed(int rank, String pattern) {

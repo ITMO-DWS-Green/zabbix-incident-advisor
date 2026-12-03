@@ -1,69 +1,125 @@
 package ru.itmo.advisor.app.incident;
 
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.itmo.advisor.app.storage.IncidentRepository;
+import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
+import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.ZabbixEvent;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
 
-/**
- * События из коннектора. Проблема либо присоединяется к открытому инциденту (решает {@link IncidentMergePolicy}),
- * либо открывает новый инцидент с отложенным разбором. Восстановление закрывает проблему,
- * а инцидент — когда закрыты все его проблемы.
- */
+/** Один путь для коннектора и догона. Границы эпизодов определяются временем события в Zabbix. */
 @Service
 public class IncidentService {
-
-    private static final Logger LOG = LoggerFactory.getLogger(IncidentService.class);
-
     private final IncidentRepository incidents;
     private final AnalysisScheduler scheduler;
-    private final AnalysisService analysis;
     private final IncidentMergePolicy merge;
     private final ServiceGraphCache graph;
 
-    public IncidentService(IncidentRepository incidents, AnalysisScheduler scheduler, AnalysisService analysis,
-                           IncidentMergePolicy merge, ServiceGraphCache graph) {
+    public IncidentService(IncidentRepository incidents, AnalysisScheduler scheduler, IncidentMergePolicy merge,
+                           ServiceGraphCache graph) {
         this.incidents = incidents;
         this.scheduler = scheduler;
-        this.analysis = analysis;
         this.merge = merge;
         this.graph = graph;
     }
 
-    /** По одному: иначе две проблемы каскада, пришедшие одновременно, откроют два инцидента. */
-    public synchronized void onEvents(List<ZabbixEvent> events) {
-        for (ZabbixEvent e : events) {
-            if (e.isProblem()) {
-                onProblem(Problem.of(e));
-            } else if (e.problemEventId() != null) {
-                incidents.resolve(e.problemEventId(), e.time());
-            }
+    @Transactional
+    public void onEvents(List<ZabbixEvent> events) {
+        if (events.isEmpty()) return;
+        incidents.lockIngestion();
+        Set<UUID> scheduled = new LinkedHashSet<>();
+        // При одинаковом времени закрываем старую проблему до открытия следующей.
+        for (ZabbixEvent e : events.stream().sorted(Comparator.comparing(ZabbixEvent::time)
+                .thenComparing(ZabbixEvent::isProblem).thenComparingLong(ZabbixEvent::eventid)).toList()) {
+            if (e.isProblem()) onProblem(Problem.of(e), scheduled);
+            else if (e.problemEventId() != null) onRecovery(e.problemEventId(), e.time(), scheduled);
+        }
+        if (scheduled.isEmpty()) return;
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { scheduled.forEach(scheduler::scheduleDefault); }
+            });
+        } else {
+            scheduled.forEach(scheduler::scheduleDefault);
         }
     }
 
-    private void onProblem(Problem problem) {
-        if (incidents.findByEventId(problem.eventId()).isPresent()) {
-            return; // Zabbix повторил отправку
-        }
-        Optional<Incident> target = merge.mergeInto(problem, incidents.findOpen(), graph.get());
+    private void onProblem(Problem observation, Set<UUID> scheduled) {
+        long id = observation.eventId();
+        if (incidents.findByEventId(id).isPresent()) return;
+        Optional<Instant> recovery = incidents.pendingRecovery(id);
+        Problem problem = recovery.filter(t -> !t.isBefore(observation.startedAt()))
+                .map(observation::recoveredAt).orElse(observation);
+        Instant start = problem.startedAt();
+        // +1 мкс включает правую границу окна в запросе PostgreSQL.
+        var window = new TimeWindow(start, start.plus(merge.window().abs()).plusNanos(1000));
+        var target = merge.mergeInto(problem, incidents.overlapping(window), graph.get());
         if (target.isPresent()) {
-            incidents.addProblem(target.get().id(), problem).ifPresent(joined -> {
-                LOG.info("Проблема {} ({}) присоединена к инциденту {}: проблем {}", problem.eventId(),
-                        problem.triggerName(), joined.id(), joined.problems().size());
-                analysis.onProblemJoined(joined, problem.eventId());
-            });
+            Incident previous = target.get();
+            if (incidents.addProblem(previous.id(), problem).isPresent()) reschedule(previous, scheduled);
+        } else {
+            incidents.createIfAbsent(Incident.open(UUID.randomUUID(), problem)).ifPresent(i -> scheduled.add(i.id()));
+        }
+        if (recovery.isPresent()) incidents.forgetRecovery(id);
+    }
+
+    private void onRecovery(long eventId, Instant at, Set<UUID> scheduled) {
+        var existing = incidents.findByEventId(eventId);
+        if (existing.isEmpty()) {
+            incidents.rememberRecovery(eventId, at);
             return;
         }
-        incidents.createIfAbsent(Incident.open(UUID.randomUUID(), problem)).ifPresent(created -> {
-            LOG.info("Новый инцидент {}: {} на {}", created.id(), created.triggerName(), created.hostNames());
-            scheduler.scheduleDefault(created.id());
-        });
+        Incident original = existing.get();
+        Problem p = original.problems().stream().filter(x -> x.eventId() == eventId).findFirst().orElseThrow();
+        if (!p.isOpen() || at.isBefore(p.startedAt())) return;
+        Problem recovered = p.recoveredAt(at);
+        List<Problem> problems = original.problems().stream().map(x -> x.eventId() == eventId ? recovered : x).toList();
+        List<Incident> groups = partition(original, problems, recovered);
+        incidents.regroup(original, groups, recovered);
+        reschedule(original, scheduled);
+        groups.stream().skip(1).forEach(i -> scheduled.add(i.id()));
+    }
+
+    /** Позднее OK может относиться к моменту до уже принятого повторного PROBLEM. Сохраняем ID первой части. */
+    private List<Incident> partition(Incident original, List<Problem> problems, Problem recovered) {
+        if (problems.stream().noneMatch(p -> p.eventId() != recovered.eventId()
+                && !p.startedAt().isBefore(recovered.resolvedAt()))) {
+            return List.of(original.withProblems(problems));
+        }
+        List<Incident> groups = new ArrayList<>();
+        for (Problem p : problems) {
+            if (groups.isEmpty()) {
+                groups.add(original.withProblems(List.of(p)));
+            } else if (p.startedAt().isBefore(recovered.resolvedAt())) {
+                groups.set(0, groups.getFirst().withProblem(p));
+            } else {
+                var target = merge.mergeInto(p, groups, graph.get());
+                if (target.isPresent()) {
+                    int pos = groups.indexOf(target.get());
+                    groups.set(pos, target.get().withProblem(p));
+                } else {
+                    groups.add(Incident.open(UUID.randomUUID(), p));
+                }
+            }
+        }
+        return groups;
+    }
+
+    private static void reschedule(Incident previous, Set<UUID> scheduled) {
+        // У PENDING уже есть отложенный запуск; после перезапуска его подберёт resumePending.
+        if (previous.analysisStatus() != AnalysisStatus.PENDING) scheduled.add(previous.id());
     }
 }

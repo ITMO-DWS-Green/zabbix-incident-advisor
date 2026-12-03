@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
@@ -65,7 +66,13 @@ public class ZabbixContextSource implements ContextSource {
 
     @Override
     public IncidentContext load(Incident incident, ServiceGraph graph, Instant now) {
-        TimeWindow window = new TimeWindow(incident.startedAt().minus(cfg.lookback()), now);
+        return load(incident, graph, now, List.of());
+    }
+
+    @Override
+    public IncidentContext load(Incident incident, ServiceGraph graph, Instant now, List<Instant> boundaries) {
+        Instant end = incident.resolvedAt() != null && incident.resolvedAt().isBefore(now) ? incident.resolvedAt() : now;
+        TimeWindow window = new TimeWindow(incident.startedAt().minus(cfg.lookback()), end);
 
         Set<String> scope = new LinkedHashSet<>();
         for (String host : incident.hostNames()) {
@@ -96,8 +103,7 @@ public class ZabbixContextSource implements ContextSource {
             if (ids.isEmpty()) {
                 continue;
             }
-            groupByItem(zabbix.history(type, ids, window.from(), window.to(), cfg.historyLimit()).stream()
-                    .filter(r -> !time(r).isAfter(window.to())).toList())
+            groupByItem(history(window, boundaries, (from, till) -> zabbix.history(type, ids, from, till, cfg.historyLimit())))
                     .forEach((itemId, records) -> metrics.add(new MetricSeries(numeric.get(itemId),
                             records.stream().map(r -> new MetricSeries.Point(time(r), r.asDouble())).toList(),
                             trends.getOrDefault(itemId, List.of()))));
@@ -108,9 +114,8 @@ public class ZabbixContextSource implements ContextSource {
         // с начала окна отдал бы только старые строки и не оставил в разборе сам сбой.
         for (ValueType type : List.of(ValueType.LOG, ValueType.TEXT, ValueType.CHAR)) {
             for (String itemId : idsOf(logs, items, type)) {
-                List<HistoryRecord> records =
-                        zabbix.latestHistory(type, List.of(itemId), window.from(), window.to(), cfg.historyLimit()).stream()
-                                .filter(r -> !time(r).isAfter(window.to())).toList();
+                List<HistoryRecord> records = history(window, boundaries, (from, till) ->
+                        zabbix.latestHistory(type, List.of(itemId), from, till, cfg.historyLimit()));
                 if (!records.isEmpty()) {
                     logSeries.add(new LogSeries(logs.get(itemId),
                             records.stream().map(r -> new LogSeries.Line(time(r), r.value(), r.severity(), r.source()))
@@ -122,10 +127,28 @@ public class ZabbixContextSource implements ContextSource {
         return new IncidentContext(incident, window, graph, List.copyOf(scope), metrics, logSeries);
     }
 
+    /** Шум прошлого эпизода не должен израсходовать лимит записей для нормы и следующего сбоя. */
+    private List<HistoryRecord> history(TimeWindow window, List<Instant> boundaries,
+                                        BiFunction<Instant, Instant, List<HistoryRecord>> fetch) {
+        List<HistoryRecord> first = fetch.apply(window.from(), window.to());
+        var cuts = boundaries.stream().filter(t -> t.isAfter(window.from()) && t.isBefore(window.to())).toList();
+        if (first.size() < cfg.historyLimit() || cuts.isEmpty()) {
+            return first.stream().filter(r -> window.contains(time(r))).toList();
+        }
+        List<HistoryRecord> result = new ArrayList<>();
+        Instant from = window.from();
+        for (Instant to : java.util.stream.Stream.concat(cuts.stream(), java.util.stream.Stream.of(window.to())).toList()) {
+            TimeWindow slice = new TimeWindow(from, to);
+            fetch.apply(from, to.minusNanos(1)).stream().filter(r -> slice.contains(time(r))).forEach(result::add);
+            from = to;
+        }
+        return result;
+    }
+
     private Map<String, List<MetricSeries.HourlyTrend>> trends(Set<String> ids, Instant startedAt) {
         Map<String, List<MetricSeries.HourlyTrend>> result = new LinkedHashMap<>();
         // Only fully completed hours before the same five-minute lead used by the detector.
-        Instant end = startedAt.minus(Duration.ofMinutes(5)).truncatedTo(ChronoUnit.HOURS);
+        Instant end = startedAt.minus(IncidentContext.MAX_TRIGGER_LEAD).truncatedTo(ChronoUnit.HOURS);
         List<String> ordered = List.copyOf(ids);
         try {
             // Bound each response: at most 20 items × 28 days × 24 hourly records.

@@ -34,14 +34,23 @@ public record Incident(
         AnalysisStatus analysisStatus,
         AnalysisResult analysis,
         String analysisError,
-        List<Problem> problems) {
+        List<Problem> problems,
+        long revision) {
 
     public Incident {
         hosts = hosts == null ? List.of() : List.copyOf(hosts);
         tags = tags == null ? List.of() : List.copyOf(tags);
         problems = problems == null || problems.isEmpty()
                 ? List.of(new Problem(problemEventId, triggerName, severity, hosts, tags, startedAt, resolvedAt))
-                : problems.stream().sorted(Comparator.comparing(Problem::startedAt)).toList();
+                : problems.stream().sorted(Comparator.comparing(Problem::startedAt).thenComparingLong(Problem::eventId)).toList();
+        revision = Math.max(1, revision);
+    }
+
+    public Incident(UUID id, long problemEventId, String triggerName, int severity, List<HostRef> hosts,
+                    List<Tag> tags, Instant startedAt, Instant resolvedAt, IncidentStatus status,
+                    AnalysisStatus analysisStatus, AnalysisResult analysis, String analysisError, List<Problem> problems) {
+        this(id, problemEventId, triggerName, severity, hosts, tags, startedAt, resolvedAt, status,
+                analysisStatus, analysis, analysisError, problems, 1);
     }
 
     /** Инцидент из одной проблемы — как до объединения. */
@@ -55,7 +64,8 @@ public record Incident(
     /** Новый инцидент из первой проблемы: открыт, ждёт разбора. */
     public static Incident open(UUID id, Problem first) {
         return new Incident(id, first.eventId(), first.triggerName(), first.severity(), first.hosts(), first.tags(),
-                first.startedAt(), first.resolvedAt(), IncidentStatus.OPEN, AnalysisStatus.PENDING, null, null,
+                first.startedAt(), first.resolvedAt(), first.isOpen() ? IncidentStatus.OPEN : IncidentStatus.RESOLVED,
+                AnalysisStatus.PENDING, null, null,
                 List.of(first));
     }
 
@@ -64,7 +74,8 @@ public record Incident(
      * главной, статус — RESOLVED, когда закрыты все.
      */
     public Incident withProblems(List<Problem> newProblems) {
-        List<Problem> sorted = newProblems.stream().sorted(Comparator.comparing(Problem::startedAt)).toList();
+        List<Problem> sorted = newProblems.stream()
+                .sorted(Comparator.comparing(Problem::startedAt).thenComparingLong(Problem::eventId)).toList();
         Problem first = sorted.get(0);
         LinkedHashSet<HostRef> allHosts = new LinkedHashSet<>();
         LinkedHashSet<Tag> allTags = new LinkedHashSet<>();
@@ -81,7 +92,12 @@ public record Incident(
         return new Incident(id, first.eventId(), first.triggerName(), maxSeverity, List.copyOf(allHosts),
                 List.copyOf(allTags), first.startedAt(), resolved,
                 allResolved ? IncidentStatus.RESOLVED : IncidentStatus.OPEN, analysisStatus, analysis, analysisError,
-                sorted);
+                sorted, revision);
+    }
+
+    public Incident revised() {
+        return new Incident(id, problemEventId, triggerName, severity, hosts, tags, startedAt, resolvedAt, status,
+                AnalysisStatus.PENDING, analysis, null, problems, revision + 1);
     }
 
     /** Инцидент с ещё одной проблемой. */

@@ -56,7 +56,7 @@ class GraphWindowMergePolicyTest {
         // two-incidents: 5xx на database, через минуту — утечка памяти на gateway
         List<Incident> incidents = group(policy, STAND,
                 problem("database", 0), problem("orders", 10), problem("gateway", 15),
-                problem("gateway", 75));
+                problem("gateway", "memory", 75));
 
         assertThat(incidents).hasSize(2);
         assertThat(incidents.get(0).problems()).hasSize(3);
@@ -87,7 +87,8 @@ class GraphWindowMergePolicyTest {
         assertThat(policy.mergeInto(problem("database", 121), List.of(ongoing), STAND)).isEmpty();
         // поздний сбой на зависимом сервисе или там, где уже есть симптом, — не причина, а отдельный сбой
         assertThat(policy.mergeInto(problem("gateway", 64), List.of(ongoing), STAND)).isEmpty();
-        assertThat(policy.mergeInto(problem("orders", 64), List.of(ongoing), STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", "memory", 64), List.of(ongoing), STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", 640), List.of(ongoing), STAND)).contains(ongoing);
     }
 
     @Test
@@ -95,6 +96,16 @@ class GraphWindowMergePolicyTest {
         ServiceGraph graph = new ServiceGraph(Map.of("shop", Set.of("db"), "billing", Set.of("ledger")));
 
         assertThat(group(policy, graph, problem("db", 0), problem("ledger", 5))).hasSize(2);
+    }
+
+    @Test
+    void sharedDependencyAndDifferentSignalsOnOneHostAreInsufficientForMerging() {
+        var shared = new ServiceGraph(Map.of("a", Set.of("db"), "b", Set.of("db")));
+        assertThat(group(policy, shared, problem("a", 0), problem("b", 1))).hasSize(2);
+        assertThat(group(policy, shared, problem("a", "disk full", 0), problem("a", "bad certificate", 1))).hasSize(2);
+        var a = Incident.open(UUID.randomUUID(), problem("a", 0));
+        var b = Incident.open(UUID.randomUUID(), problem("b", 1));
+        assertThat(policy.mergeInto(problem("db", 2), List.of(a, b), shared)).isEmpty();
     }
 
     @Test
@@ -128,7 +139,11 @@ class GraphWindowMergePolicyTest {
     }
 
     private Problem problem(String host, int atSeconds) {
-        return new Problem(nextEventId++, host + ": проблема", 3, List.of(new HostRef(host, host)), List.of(),
+        return problem(host, host + ": проблема", atSeconds);
+    }
+
+    private Problem problem(String host, String name, int atSeconds) {
+        return new Problem(nextEventId++, name, 3, List.of(new HostRef(host, host)), List.of(),
                 T0.plusSeconds(atSeconds), null);
     }
 }

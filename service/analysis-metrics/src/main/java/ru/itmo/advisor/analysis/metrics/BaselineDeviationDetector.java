@@ -1,6 +1,5 @@
 package ru.itmo.advisor.analysis.metrics;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,12 +18,11 @@ import ru.itmo.advisor.domain.port.MetricDeviationDetector;
  */
 public class BaselineDeviationDetector implements MetricDeviationDetector {
 
-    private static final Duration LEAD = Duration.ofMinutes(5);
     private static final double SIGMAS = 3;
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
-        Instant split = context.incident().startedAt().minus(LEAD);
+        Instant split = context.symptomStart();
         List<MetricDeviation> result = new ArrayList<>();
         for (MetricSeries series : context.metrics()) {
             List<Double> before = series.points().stream()

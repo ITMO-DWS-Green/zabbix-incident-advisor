@@ -1,5 +1,6 @@
 package ru.itmo.advisor.domain.port;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import ru.itmo.advisor.domain.model.Incident;
@@ -11,6 +12,8 @@ import ru.itmo.advisor.domain.model.ServiceGraph;
  * и один разбор, независимые сбои — разные. Модуль analysis-ranking.
  */
 public interface IncidentMergePolicy {
+
+    Duration window();
 
     /**
      * @param problem новая проблема

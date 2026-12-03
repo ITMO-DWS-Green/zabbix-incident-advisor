@@ -49,7 +49,10 @@ public class AnalysisScheduler implements DisposableBean {
     @EventListener(ApplicationReadyEvent.class)
     public void resumePending() {
         var pending = new java.util.ArrayList<>(incidents.findByAnalysisStatus(AnalysisStatus.PENDING));
-        pending.addAll(incidents.findByAnalysisStatus(AnalysisStatus.RUNNING));
+        for (var interrupted : incidents.findByAnalysisStatus(AnalysisStatus.RUNNING)) {
+            incidents.setAnalysisStatus(interrupted.id(), AnalysisStatus.PENDING);
+            pending.add(interrupted);
+        }
         pending.forEach(i -> schedule(i.id(), Duration.ofSeconds(5)));
         if (!pending.isEmpty()) {
             LOG.info("Возобновлено разборов после перезапуска: {}", pending.size());

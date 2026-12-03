@@ -1,5 +1,7 @@
 package ru.itmo.advisor.domain.model;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -15,12 +17,26 @@ public record IncidentContext(
         ServiceGraph graph,
         List<String> scope,
         List<MetricSeries> metrics,
-        List<LogSeries> logs) {
+        List<LogSeries> logs,
+        EpisodeAnalysis episode) {
+
+    public static final Duration MAX_TRIGGER_LEAD = Duration.ofMinutes(5);
 
     public IncidentContext {
         scope = List.copyOf(scope);
         metrics = List.copyOf(metrics);
         logs = List.copyOf(logs);
+    }
+
+    public IncidentContext(Incident incident, TimeWindow window, ServiceGraph graph, List<String> scope,
+                           List<MetricSeries> metrics, List<LogSeries> logs) {
+        this(incident, window, graph, scope, metrics, logs, null);
+    }
+
+    /** Триггер может запаздывать. При короткой истории оставляем половину предыстории для оценки нормы. */
+    public Instant symptomStart() {
+        Duration half = Duration.between(window.from(), incident.startedAt()).dividedBy(2);
+        return incident.startedAt().minus(half.compareTo(MAX_TRIGGER_LEAD) < 0 ? half : MAX_TRIGGER_LEAD);
     }
 
     public List<MetricSeries> metricsOf(String host) {
