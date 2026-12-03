@@ -16,16 +16,18 @@ import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.MonitoredItem;
 import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
+import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 
 /** Отбирает наблюдения до вычисления нормы, шаблонов и первого отклонения. */
 final class EpisodeAttribution {
     private record Mask(UUID owner, String host, boolean log, String item, String pattern, TimeWindow interval,
-                        String reason) { }
+                        String reason, boolean disputedNeighbour) { }
     private record Count(Mask mask, String itemId, String kind) { }
 
     private final Map<String, List<Mask>> byHost = new HashMap<>();
@@ -38,7 +40,7 @@ final class EpisodeAttribution {
     }
 
     static IncidentContext apply(IncidentContext raw, List<Incident> recent, IncidentRepository incidents,
-                                 Duration flapWindow, int graphDepth) {
+                                 Duration flapWindow, int graphDepth, MetricDeviationDetector detector) {
         var attribution = new EpisodeAttribution();
         Instant historyStart = raw.metrics().stream().flatMap(s -> s.trends().stream())
                 .map(MetricSeries.HourlyTrend::start).min(Comparator.naturalOrder()).orElse(raw.window().from());
@@ -48,7 +50,10 @@ final class EpisodeAttribution {
                     .forEach(i -> history.put(i.id(), i));
         }
         recent.forEach(i -> history.put(i.id(), i));
-        history.values().forEach(i -> attribution.addMasks(raw, i, graphDepth));
+        boolean overlapsSearch = recent.stream().flatMap(i -> i.problems().stream()).anyMatch(p -> !p.isOpen()
+                && p.resolvedAt().isAfter(raw.symptomStart()) && !p.resolvedAt().isAfter(raw.incident().startedAt()));
+        List<MetricDeviation> candidates = overlapsSearch ? detector.detect(raw) : List.of();
+        history.values().forEach(i -> attribution.addMasks(raw, i, graphDepth, candidates));
         var metrics = raw.metrics().stream().map(s -> attribution.metrics(raw.window(), s)).toList();
         var logs = raw.logs().stream().map(s -> attribution.logs(raw.window(), s)).toList();
         List<EpisodeAnalysis.ContextSignal> excluded = new ArrayList<>();
@@ -82,7 +87,7 @@ final class EpisodeAttribution {
         return result;
     }
 
-    private void addMasks(IncidentContext raw, Incident other, int graphDepth) {
+    private void addMasks(IncidentContext raw, Incident other, int graphDepth, List<MetricDeviation> candidates) {
         Instant cutoff = raw.window().to();
         for (Problem p : other.problems()) {
             if (!p.startedAt().isBefore(cutoff)) continue;
@@ -111,8 +116,11 @@ final class EpisodeAttribution {
                             raw.graph().neighbourhood(h, graphDepth).contains(host))) continue;
                     TimeWindow disputed = new TimeWindow(later(start, raw.symptomStart()), end);
                     String reason = "Сосед хоста события " + p.eventId() + " до восстановления, принадлежность спорна";
-                    add(other, host, false, null, null, disputed, reason);
-                    add(other, host, true, null, null, disputed, reason);
+                    candidates.stream().filter(d -> host.equals(d.host()) && d.startedAt().isBefore(end))
+                            .forEach(d -> add(other, host, false, d.itemId(), null,
+                                    new TimeWindow(later(disputed.from(), d.startedAt()), end), reason + ", отклонение метрики"));
+                    byHost.computeIfAbsent(host, ignored -> new ArrayList<>())
+                            .add(new Mask(other.id(), host, true, null, null, disputed, reason + ", запись лога", true));
                 }
             }
         }
@@ -135,7 +143,7 @@ final class EpisodeAttribution {
     private void add(Incident other, String host, boolean log, String item, String pattern, TimeWindow w, String reason) {
         if (w.from() == null || !w.from().isBefore(w.to())) return;
         byHost.computeIfAbsent(host, ignored -> new ArrayList<>())
-                .add(new Mask(other.id(), host, log, item, pattern, w, reason));
+                .add(new Mask(other.id(), host, log, item, pattern, w, reason, false));
     }
 
     private List<Mask> matching(MonitoredItem item, boolean log) {
@@ -158,9 +166,9 @@ final class EpisodeAttribution {
         List<Mask> masks = matching(item, true).stream().filter(m -> m.interval().from().isBefore(window.to())
                 && window.from().isBefore(m.interval().to())).toList();
         for (Mask m : masks) counts.putIfAbsent(new Count(m, item.itemId(), "LOG"), 0);
-        boolean patterns = masks.stream().anyMatch(m -> m.pattern() != null);
+        boolean patterns = masks.stream().anyMatch(m -> m.pattern() != null || m.disputedNeighbour());
         var lines = series.lines().stream().filter(l -> window.contains(l.time()) && !excluded(masks, item, "LOG",
-                l.time(), null, patterns ? PatternLogEvidenceExtractor.patternOf(l.text()) : null)).toList();
+                l.time(), null, patterns ? PatternLogEvidenceExtractor.evidencePattern(l.text()) : null)).toList();
         return new LogSeries(item, lines);
     }
 
@@ -169,7 +177,7 @@ final class EpisodeAttribution {
         for (Mask m : masks) {
             boolean inside = until == null ? m.interval().contains(time)
                     : time.isBefore(m.interval().to()) && m.interval().from().isBefore(until);
-            if (inside && (m.pattern() == null || m.pattern().equals(pattern))) {
+            if (inside && (!m.disputedNeighbour() || pattern != null) && (m.pattern() == null || m.pattern().equals(pattern))) {
                 counts.merge(new Count(m, item.itemId(), kind), 1, Integer::sum);
                 excluded = true;
             }

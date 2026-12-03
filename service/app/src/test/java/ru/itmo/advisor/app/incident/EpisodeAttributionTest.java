@@ -6,8 +6,12 @@ import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.START;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
+import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -38,13 +42,34 @@ class EpisodeAttributionTest {
         var window = new TimeWindow(START.minusSeconds(900), START.plusSeconds(60));
         var raw = new IncidentContext(current, window, ServiceGraph.empty(), List.of("cache", "healthy"),
                 List.of(cpu, disk, healthy), List.of(logs));
-        var scoped = EpisodeAttribution.apply(raw, List.of(old), incidents, Duration.ofMinutes(1), 2);
+        var scoped = EpisodeAttribution.apply(raw, List.of(old), incidents, Duration.ofMinutes(1), 2, new RobustDeviationDetector());
 
         assertThat(scoped.metrics().getFirst().points()).isEmpty();
         assertThat(scoped.metrics()).contains(disk, healthy);
         assertThat(scoped.logs().getFirst().lines()).containsExactly(unrelated);
         assertThat(scoped.episode().contextOnly()).anyMatch(s -> "Timeout <N>".equals(s.pattern()) && s.observations() == 1);
         assertThat(scoped.episode().previous()).isEmpty();
+    }
+
+    @Test
+    void healthyMeasurementsAndInfoOnASharedNeighbourSurviveDuringThePreviousOutage() {
+        var old = episode(410, "db", START.minusSeconds(240), START.minusSeconds(120));
+        var current = episode(411, "orders", START, null);
+        var window = new TimeWindow(START.minusSeconds(900), START.plusSeconds(60));
+        var normal = IncidentFixtures.metricSeries("orders", "rps", window, Duration.ofSeconds(10), t -> 10);
+        var burst = IncidentFixtures.metricSeries("orders", "latency", window, Duration.ofSeconds(10),
+                t -> !t.isBefore(START.minusSeconds(230)) && t.isBefore(START.minusSeconds(120)) ? 90 : 10);
+        var rps = new MetricSeries(item("orders", "rps"), normal.points());
+        var latency = new MetricSeries(item("orders", "latency"), burst.points());
+        var info = new LogSeries.Line(START.minusSeconds(200), "INFO Health check", null, null);
+        var error = new LogSeries.Line(info.time(), "ERROR database timeout", null, null);
+        var logs = new LogSeries(item("orders", "app.log"), List.of(info, error));
+        var raw = new IncidentContext(current, window, new ServiceGraph(Map.of("orders", Set.of("db"))),
+                List.of("orders", "db"), List.of(rps, latency), List.of(logs));
+        var scoped = EpisodeAttribution.apply(raw, List.of(old), incidents, Duration.ofMinutes(1), 2, new RobustDeviationDetector());
+        assertThat(scoped.metrics()).contains(rps);
+        assertThat(scoped.metrics().getLast().points()).noneMatch(p -> p.value() == 90);
+        assertThat(scoped.logs().getFirst().lines()).containsExactly(info);
     }
 
     @Test
@@ -57,7 +82,7 @@ class EpisodeAttributionTest {
         var disk = new MetricSeries(item("db", "disk"), List.of(), List.of(earlier, affected));
         var window = new TimeWindow(START.minusSeconds(900), START.plusSeconds(60));
         var raw = new IncidentContext(current, window, ServiceGraph.empty(), List.of("db"), List.of(cpu, disk), List.of());
-        var scoped = EpisodeAttribution.apply(raw, List.of(), incidents, Duration.ofMinutes(1), 2);
+        var scoped = EpisodeAttribution.apply(raw, List.of(), incidents, Duration.ofMinutes(1), 2, new RobustDeviationDetector());
         assertThat(scoped.metrics().getFirst().trends()).containsExactly(earlier);
         assertThat(scoped.metrics().getLast()).isEqualTo(disk);
     }

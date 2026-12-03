@@ -86,7 +86,7 @@ public class AnalysisService {
             var history = incidents.history(window, scope, incidentId);
             IncidentContext raw = source.load(incident, graph, asOf, EpisodeAttribution.boundaries(history));
             IncidentContext context = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
-                    props.analysis().graphDepth());
+                    props.analysis().graphDepth(), detector);
             List<MetricDeviation> deviations = detector.detect(context);
             List<LogEvidence> logs = logExtractor.extract(context);
             List<Suspect> suspects = ranker.rank(context, deviations, logs);

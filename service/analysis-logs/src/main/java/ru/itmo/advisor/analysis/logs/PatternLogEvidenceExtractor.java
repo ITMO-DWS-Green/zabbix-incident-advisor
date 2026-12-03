@@ -112,8 +112,10 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
                 .toList();
     }
 
-    public static String patternOf(String text) {
-        return parse(text).pattern();
+    /** Пусто для уровней TRACE/DEBUG/INFO, которые не являются признаком сбоя. */
+    public static String evidencePattern(String text) {
+        Parsed parsed = parse(text);
+        return parsed.rank() == NOISE ? null : parsed.pattern();
     }
 
     /** Уровень и шаблон строки без префикса (время, уровень, сервис, trace id). */
