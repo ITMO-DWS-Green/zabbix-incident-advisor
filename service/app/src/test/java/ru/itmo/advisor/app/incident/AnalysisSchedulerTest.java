@@ -21,8 +21,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -35,6 +38,8 @@ import org.springframework.http.HttpStatusCode;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.app.api.IncidentController;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.AnalysisLocks;
+import ru.itmo.advisor.app.storage.AnalysisLocks.Lease;
 import ru.itmo.advisor.app.storage.FeedbackRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.Explanation;
@@ -54,10 +59,16 @@ class AnalysisSchedulerTest {
     private final InMemoryIncidentRepository incidents = new InMemoryIncidentRepository();
     private final ScheduledExecutorService executor = mock(ScheduledExecutorService.class);
     private final ZabbixWriter zabbix = mock(ZabbixWriter.class);
+    private final AnalysisLocks locks = mock(AnalysisLocks.class);
     private final List<Queued> queued = new ArrayList<>();
 
     @BeforeEach
     void captureTimers() {
+        Set<java.util.UUID> held = ConcurrentHashMap.newKeySet();
+        when(locks.tryAcquire(any())).thenAnswer(call -> {
+            java.util.UUID id = call.getArgument(0);
+            return held.add(id) ? Optional.<Lease>of(() -> held.remove(id)) : Optional.empty();
+        });
         when(executor.schedule(any(Runnable.class), anyLong(), eq(MILLISECONDS))).thenAnswer(call -> {
             ScheduledFuture<?> future = mock(ScheduledFuture.class);
             queued.add(new Queued(call.getArgument(0), call.getArgument(1), future));
@@ -202,7 +213,7 @@ class AnalysisSchedulerTest {
                 mock(MetricDeviationDetector.class), mock(LogEvidenceExtractor.class),
                 mock(SuspectRanker.class), (context, suspects, deviations, logs) -> new Explanation("5xx", "", "test"),
                 mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC));
-        return new AnalysisScheduler(analysis, incidents, Duration.ofSeconds(60), executor);
+        return new AnalysisScheduler(analysis, incidents, locks, Duration.ofSeconds(60), executor);
     }
 
     private static void await(CountDownLatch latch) {
