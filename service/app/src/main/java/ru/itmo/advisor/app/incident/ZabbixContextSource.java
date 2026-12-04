@@ -22,7 +22,8 @@ import ru.itmo.advisor.domain.model.MonitoredItem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
-import ru.itmo.advisor.domain.port.ServiceGraphProvider;
+import ru.itmo.advisor.domain.port.ServiceGraphProvider.Catalog;
+import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
 import ru.itmo.advisor.zabbix.ZabbixApi;
 import ru.itmo.advisor.zabbix.ZabbixApiException;
 import ru.itmo.advisor.zabbix.model.Host;
@@ -44,18 +45,22 @@ public class ZabbixContextSource implements ContextSource {
     private final ZabbixApi zabbix;
     private final AdvisorProperties.Analysis cfg;
 
-    public ZabbixContextSource(ZabbixApi zabbix, AdvisorProperties props) {
+    private final ZabbixGraphDiscovery graphs;
+
+    public ZabbixContextSource(ZabbixApi zabbix, AdvisorProperties props, ZabbixGraphDiscovery graphs) {
         this.zabbix = zabbix;
         this.cfg = props.analysis();
+        this.graphs = graphs;
     }
 
     @Override
-    public List<ServiceGraphProvider.HostInfo> hosts() {
-        return zabbix.hosts().stream()
-                .map(h -> new ServiceGraphProvider.HostInfo(h.host(), h.name(),
-                        h.tags().stream().map(t -> new Tag(t.tag(), t.value())).toList(),
-                        h.hostgroups().stream().map(Host.Group::name).toList()))
-                .toList();
+    public Catalog catalog(Instant asOf, boolean historical) {
+        return graphs.catalog(asOf, historical);
+    }
+
+    @Override
+    public Input discover(Catalog catalog, Instant asOf, List<String> incidentHosts) {
+        return graphs.discover(catalog, asOf, incidentHosts);
     }
 
     @Override
@@ -91,7 +96,8 @@ public class ZabbixContextSource implements ContextSource {
             if (ids.isEmpty()) {
                 continue;
             }
-            groupByItem(zabbix.history(type, ids, window.from(), window.to(), cfg.historyLimit()))
+            groupByItem(zabbix.history(type, ids, window.from(), window.to(), cfg.historyLimit()).stream()
+                    .filter(r -> !time(r).isAfter(window.to())).toList())
                     .forEach((itemId, records) -> metrics.add(new MetricSeries(numeric.get(itemId),
                             records.stream().map(r -> new MetricSeries.Point(time(r), r.asDouble())).toList(),
                             trends.getOrDefault(itemId, List.of()))));
@@ -103,7 +109,8 @@ public class ZabbixContextSource implements ContextSource {
         for (ValueType type : List.of(ValueType.LOG, ValueType.TEXT, ValueType.CHAR)) {
             for (String itemId : idsOf(logs, items, type)) {
                 List<HistoryRecord> records =
-                        zabbix.latestHistory(type, List.of(itemId), window.from(), window.to(), cfg.historyLimit());
+                        zabbix.latestHistory(type, List.of(itemId), window.from(), window.to(), cfg.historyLimit()).stream()
+                                .filter(r -> !time(r).isAfter(window.to())).toList();
                 if (!records.isEmpty()) {
                     logSeries.add(new LogSeries(logs.get(itemId),
                             records.stream().map(r -> new LogSeries.Line(time(r), r.value(), r.severity(), r.source()))

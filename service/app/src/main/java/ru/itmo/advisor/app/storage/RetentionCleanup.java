@@ -30,6 +30,14 @@ public class RetentionCleanup {
         jdbc.sql("DELETE FROM incident WHERE status = 'RESOLVED' AND resolved_at < :cutoff")
                 .param("cutoff", Timestamp.from(now.minus(retention.incidents())))
                 .update();
+        // Оставляем один опорный снимок перед началом срока хранения инцидентов.
+        jdbc.sql("""
+                DELETE FROM graph_catalog_observation WHERE observed_at < (
+                    SELECT max(observed_at) FROM graph_catalog_observation WHERE observed_at <= :cutoff)""")
+                .param("cutoff", Timestamp.from(now.minus(retention.incidents()))).update();
+        jdbc.sql("""
+                DELETE FROM graph_catalog c WHERE NOT EXISTS (
+                    SELECT 1 FROM graph_catalog_observation o WHERE o.fingerprint = c.fingerprint)""").update();
         jdbc.sql("DELETE FROM llm_audit WHERE created_at < :cutoff")
                 .param("cutoff", Timestamp.from(now.minus(retention.llmAudit())))
                 .update();

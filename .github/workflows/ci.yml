@@ -122,6 +122,16 @@ jobs:
           docker compose exec -T zabbix-web test -f /usr/share/zabbix/modules/incident-advisor/manifest.json
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка
         run: python3 infra/setup/e2e_test.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Обнаружение вызовов по реальной истории Zabbix без тегов
+        working-directory: service
+        env:
+          ADVISOR_GRAPH_STAND: "true"
+        run: ./gradlew :app:test --tests '*StandGraphReplayTest' --info
       - name: Логи при ошибке
         if: failure()
         run: |

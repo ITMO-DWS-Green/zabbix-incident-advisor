@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,9 +24,15 @@ import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
+import ru.itmo.advisor.app.storage.GraphCatalogRepository;
+import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.app.storage.LabelRepository;
 import ru.itmo.advisor.app.storage.RetentionCleanup;
+import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
+import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.FaultLabel;
+import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
 
 /** Сквозь HTTP и настоящую PostgreSQL: коннектор → инцидент → API интерфейса. Zabbix не нужен. */
 @SpringBootTest(properties = {
@@ -59,6 +66,41 @@ class ApiIntegrationTest {
 
     @Autowired
     LabelRepository labels;
+
+    @Autowired
+    GraphCatalogRepository catalogs;
+
+    @Autowired
+    IncidentRepository incidents;
+
+    @Test
+    @Transactional
+    void graphVersionsSurviveTagRemovalAndAreExposedOnTheIncident() throws Exception {
+        Instant first = Instant.parse("2025-01-02T10:00:00Z");
+        var hosts = List.of(IncidentFixtures.host("a", "b"), IncidentFixtures.host("b"));
+        catalogs.record(first, hosts);
+        catalogs.record(first.plusSeconds(10), hosts);
+        var removed = catalogs.record(first.plusSeconds(20), List.of(IncidentFixtures.host("a"), IncidentFixtures.host("b")));
+        var atRecovery = catalogs.at(first.plusSeconds(15)).orElseThrow();
+        assertThat(atRecovery.hosts()).isEqualTo(hosts);
+        assertThat(atRecovery.observedAt()).isEqualTo(first.plusSeconds(10));
+        assertThat(catalogs.at(first.plusSeconds(21))).contains(removed);
+        assertThat(catalogs.at(first.minusSeconds(1))).isEmpty();
+
+        var snapshot = new TagServiceGraphProvider().build(new Input(first.plusSeconds(15), atRecovery,
+                List.of(), List.of(), List.of())).snapshot();
+        var incident = IncidentFixtures.incident(46001, "a", "5xx", first);
+        incidents.createIfAbsent(incident);
+        incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(), List.of(),
+                List.of(), null, first, snapshot));
+        mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.analysis.graph.availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.analysis.graph.edges[0].caller").value("a"))
+                .andExpect(jsonPath("$.analysis.graph.edges[0].target").value("b"))
+                .andExpect(jsonPath("$.analysis.graph.edges[0].source").value("HOST_TAG"))
+                .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists());
+    }
 
     @Test
     @Transactional

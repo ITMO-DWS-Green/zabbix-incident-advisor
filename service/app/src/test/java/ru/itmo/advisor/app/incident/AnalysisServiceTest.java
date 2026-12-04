@@ -88,6 +88,34 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void resolvedIncidentUsesTheCatalogAndHistoryAtRecoveryEvenOnReanalysis() {
+        var open = incident(46, "gateway", "5xx", START);
+        incidents.createIfAbsent(open);
+        Instant end = START.plusSeconds(30);
+        incidents.resolve(46, end);
+        FakeSource timeline = new FakeSource() {
+            @Override
+            public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+                assertThat(historical).isTrue();
+                assertThat(asOf).isEqualTo(end);
+                return super.catalog(asOf, historical);
+            }
+
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                assertThat(now).isEqualTo(end);
+                return super.load(i, graph, now);
+            }
+        };
+        service(timeline).analyze(open.id());
+        var first = incidents.find(open.id()).orElseThrow().analysis().graph();
+        service(timeline).analyze(open.id());
+        assertThat(incidents.find(open.id()).orElseThrow().analysis().graph()).isEqualTo(first);
+        assertThat(first.asOf()).isEqualTo(end);
+        assertThat(first.edges()).allMatch(edge -> !edge.observedAt().isAfter(end));
+    }
+
+    @Test
     void failureIsStoredAndDoesNotThrow() {
         Incident incident = incident(43, "gateway", "x", START);
         incidents.createIfAbsent(incident);
@@ -189,6 +217,15 @@ class AnalysisServiceTest {
     static class FakeSource implements ContextSource {
 
         @Override
+        public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+            return new ServiceGraphProvider.Catalog(asOf, hosts());
+        }
+
+        @Override
+        public ServiceGraphProvider.Input discover(ServiceGraphProvider.Catalog catalog, Instant asOf, List<String> hosts) {
+            return new ServiceGraphProvider.Input(asOf, catalog, List.of(), List.of(), List.of());
+        }
+
         public List<ServiceGraphProvider.HostInfo> hosts() {
             return CascadeFixture.HOSTS;
         }
