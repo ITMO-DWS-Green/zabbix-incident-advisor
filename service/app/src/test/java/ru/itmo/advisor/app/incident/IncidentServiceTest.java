@@ -404,7 +404,8 @@ class IncidentServiceTest {
     }
 
     private IncidentService service(Duration mergeWindow, ContextSource source, AnalysisService analysis) {
-        AnalysisScheduler scheduler = new AnalysisScheduler(analysis, incidents, props()) {
+        AnalysisScheduler scheduler = new AnalysisScheduler(analysis, incidents,
+                org.mockito.Mockito.mock(ru.itmo.advisor.app.storage.AnalysisLocks.class), props()) {
             @Override
             public void scheduleDefault(UUID incidentId) {
                 scheduled.add(incidentId);

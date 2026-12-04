@@ -109,7 +109,7 @@ class AnalysisServiceTest {
         };
         service(timeline).analyze(open.id());
         var first = incidents.find(open.id()).orElseThrow().analysis().graph();
-        incidents.setAnalysisStatus(open.id(), AnalysisStatus.PENDING);
+        assertThat(incidents.queueAnalysis(open.id())).isTrue();
         service(timeline).analyze(open.id());
         assertThat(incidents.find(open.id()).orElseThrow().analysis().graph()).isEqualTo(first);
         assertThat(first.asOf()).isEqualTo(end);
@@ -152,7 +152,7 @@ class AnalysisServiceTest {
         assertThat(with.episode().previous()).singleElement().satisfies(r -> assertThat(r.incidentId()).isEqualTo(old.id()));
         assertThat(with.explanation().details()).contains(old.id().toString(), "Только контекст", "timeout");
         source.includeBurst = false;
-        incidents.setAnalysisStatus(current.id(), AnalysisStatus.PENDING);
+        assertThat(incidents.queueAnalysis(current.id())).isTrue();
         analysis.analyze(current.id());
         var without = incidents.find(current.id()).orElseThrow().analysis();
         assertThat(without.suspects()).isEqualTo(with.suspects());

@@ -1,6 +1,8 @@
 package ru.itmo.advisor.app.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +14,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -26,7 +30,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
+import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.incident.AnalysisScheduler;
 import ru.itmo.advisor.app.incident.AnalysisService;
+import ru.itmo.advisor.app.storage.AnalysisLocks;
 import ru.itmo.advisor.app.storage.GraphCatalogRepository;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.app.storage.LabelRepository;
@@ -82,8 +89,83 @@ class ApiIntegrationTest {
     @Autowired
     AnalysisService analysis;
 
+    @Autowired
+    AnalysisScheduler scheduler;
+
+    @Autowired
+    AnalysisLocks locks;
+
+    @Autowired
+    AdvisorProperties properties;
+
     @MockitoBean
     ZabbixApi zabbix;
+
+    @Test
+    void anotherInstanceRejectsReanalysisDuringPublicationAndDoesNotRecoverAnActiveRun() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, status, analysis_status)
+                VALUES (:id, 8401, '5xx', 3, now(), 'OPEN', 'PENDING')
+                """).param("id", id).update();
+        var running = new CountDownLatch(1);
+        var storeResult = new CountDownLatch(1);
+        var publishing = new CountDownLatch(1);
+        var finishPublication = new CountDownLatch(1);
+        AnalysisService worker = mock(AnalysisService.class);
+        doAnswer(call -> {
+            if (incidents.claimAnalysis(id).isEmpty()) {
+                return null;
+            }
+            running.countDown();
+            if (!storeResult.await(10, TimeUnit.SECONDS)) {
+                return null;
+            }
+            jdbc.sql("UPDATE incident SET analysis_status = 'DONE' WHERE id = :id").param("id", id).update();
+            publishing.countDown();
+            finishPublication.await(10, TimeUnit.SECONDS);
+            return null;
+        }).when(worker).analyze(id);
+        var first = new AnalysisScheduler(worker, incidents, locks, properties);
+        try {
+            assertThat(first.reanalyze(id)).isEqualTo(AnalysisScheduler.Reanalysis.ACCEPTED);
+            assertThat(running.await(10, TimeUnit.SECONDS)).isTrue();
+            scheduler.resumePending();
+            assertThat(incidents.find(id).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.RUNNING);
+
+            storeResult.countDown();
+            assertThat(publishing.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(incidents.find(id).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+            mvc.perform(post("/api/incidents/{id}/reanalyze", id).header("X-Advisor-Token", "ui"))
+                    .andExpect(status().isConflict());
+        } finally {
+            storeResult.countDown();
+            finishPublication.countDown();
+            first.destroy();
+            jdbc.sql("DELETE FROM incident WHERE id = :id").param("id", id).update();
+        }
+    }
+
+    @Test
+    @Transactional
+    void postgresOnlyLetsPendingAnalysisBeClaimedAndRunningAnalysisBlocksManualRequests() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, status, analysis_status)
+                VALUES (:id, 8400, '5xx', 3, now(), 'OPEN', 'PENDING')
+                """).param("id", id).update();
+
+        assertThat(incidents.claimAnalysis(id)).isPresent();
+        assertThat(incidents.claimAnalysis(id)).isEmpty();
+        mvc.perform(post("/api/incidents/{id}/reanalyze", id).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+        assertThat(incidents.requeueInterruptedAnalysis(id)).isTrue();
+        assertThat(incidents.claimAnalysis(id)).isPresent();
+
+        mvc.perform(post("/api/incidents/{id}/reanalyze", UUID.randomUUID()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     @Transactional
@@ -142,7 +224,7 @@ class ApiIntegrationTest {
         assertThat(incidents.find(firstId).orElseThrow().problemEventIds()).containsExactly(48101L);
         assertThat(incidents.claimAnalysis(firstId)).isPresent();
         assertThat(incidents.saveAnalysis(firstId, stale)).isFalse();
-        incidents.setAnalysisStatus(firstId, AnalysisStatus.PENDING);
+        assertThat(incidents.requeueInterruptedAnalysis(firstId)).isTrue();
         analysis.analyze(firstId);
         analysis.analyze(second.id());
         mvc.perform(get("/api/incidents/" + second.id()).header("X-Advisor-Token", "ui"))

@@ -64,7 +64,9 @@ public interface IncidentRepository {
 
     Optional<Incident> claimAnalysis(UUID id);
 
-    void setAnalysisStatus(UUID id, AnalysisStatus status);
+    boolean queueAnalysis(UUID id);
+
+    boolean requeueInterruptedAnalysis(UUID id);
 
     boolean saveAnalysis(UUID id, AnalysisResult result);
 
