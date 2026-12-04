@@ -17,14 +17,14 @@ import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 /** Median/MAD baseline; three consecutive, same-direction outliers confirm an onset. */
 public final class RobustDeviationDetector implements MetricDeviationDetector {
     // Zabbix's trigger can lag behind the actual fault. Never train on this interval.
-    public static final Duration LEAD = Duration.ofMinutes(5);
+    public static final Duration LEAD = IncidentContext.MAX_TRIGGER_LEAD;
     private static final int MIN_BASELINE = 5;
     private static final int RUN = 3;
     private static final double THRESHOLD = 3.5;
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
-        Instant split = context.incident().startedAt().minus(LEAD);
+        Instant split = context.symptomStart();
         List<MetricDeviation> result = new ArrayList<>();
         for (MetricSeries series : context.metrics()) {
             // Duplicate timestamps cannot confirm persistence. Sorting is defensive for custom sources.

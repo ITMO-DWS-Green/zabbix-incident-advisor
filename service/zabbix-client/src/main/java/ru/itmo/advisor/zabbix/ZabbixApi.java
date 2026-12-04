@@ -50,7 +50,9 @@ public class ZabbixApi {
 
     /** Все наблюдаемые хосты с тегами и группами. */
     public List<Host> hosts() {
-        return rpc.call("host.get", hostParams(), new TypeReference<>() { });
+        var params = hostParams();
+        params.put("selectInterfaces", List.of("ip", "dns"));
+        return rpc.call("host.get", params, new TypeReference<>() { });
     }
 
     public List<Host> hostsByName(Collection<String> names) {
@@ -68,6 +70,22 @@ public class ZabbixApi {
         p.put("monitored", true);
         p.put("selectTags", "extend");
         p.put("selectHosts", HOST_REF);
+        return rpc.call("item.get", p, new TypeReference<>() { });
+    }
+
+    /** Ограниченный каталог источников логов для первичного обнаружения связей. */
+    public List<Item> graphLogItems(Collection<String> hostIds, boolean taggedText, int limit) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("hostids", hostIds);
+        p.put("output", List.of("itemid", "hostid", "value_type"));
+        p.put("monitored", true);
+        p.put("filter", Map.of("value_type", taggedText ? List.of(ValueType.CHAR.code(), ValueType.TEXT.code())
+                : List.of(ValueType.LOG.code())));
+        if (taggedText) {
+            p.put("tags", List.of(Map.of("tag", "component", "value", "logs", "operator", 1)));
+        }
+        p.put("sortfield", "itemid");
+        p.put("limit", limit);
         return rpc.call("item.get", p, new TypeReference<>() { });
     }
 

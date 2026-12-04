@@ -48,13 +48,44 @@ class ZabbixContextSourceTest {
                         "ERROR [database] ChaosFilter - Unhandled exception: Pool exhausted", null, null, null, null)));
         when(zabbix.history(eq(ValueType.FLOAT), any(), any(), any(), anyInt())).thenReturn(List.of());
 
-        IncidentContext context = new ZabbixContextSource(zabbix, new AdvisorProperties(null, null, null, null, null, null))
+        IncidentContext context = new ZabbixContextSource(zabbix, new AdvisorProperties(null, null, null, null, null, null),
+                mock(ZabbixGraphDiscovery.class))
                 .load(incident(), new ServiceGraph(Map.of("database", Set.of())), NOW);
 
         assertThat(context.logs()).hasSize(1);
         assertThat(context.logsOf("database").get(0).lines())
                 .extracting(l -> l.text()).singleElement().asString().contains("Pool exhausted");
         assertThat(context.logs().get(0).item().key()).startsWith("log[");
+    }
+
+    @Test
+    void saturatedLogHistoryKeepsOtherIntervalsAndExcludesRecoveryNanosecond() {
+        var api = mock(ZabbixApi.class);
+        when(api.hostsByName(any())).thenReturn(List.of(new Host("10", "database", "database", List.of(), List.of())));
+        when(api.items(any())).thenReturn(List.of(item("7", ValueType.LOG, "log", List.of())));
+        var problem = incident();
+        Instant end = NOW.minusSeconds(1).plusNanos(500);
+        var closed = problem.withProblems(List.of(problem.problems().getFirst().recoveredAt(end)));
+        Instant oldEnd = NOW.minusSeconds(100);
+        var rows = List.of(new HistoryRecord("7", oldEnd.minusSeconds(30).getEpochSecond(), 0, "old", null, null, null, null),
+                new HistoryRecord("7", oldEnd.minusSeconds(20).getEpochSecond(), 0, "old", null, null, null, null),
+                new HistoryRecord("7", end.getEpochSecond(), 499, "current", null, null, null, null),
+                new HistoryRecord("7", end.getEpochSecond(), 500, "at recovery", null, null, null, null),
+                new HistoryRecord("7", end.getEpochSecond(), 501, "later", null, null, null, null));
+        when(api.latestHistory(eq(ValueType.LOG), eq(List.of("7")), any(), any(), anyInt())).thenAnswer(call -> {
+            long from = call.<Instant>getArgument(2).getEpochSecond(), till = call.<Instant>getArgument(3).getEpochSecond();
+            var inRange = rows.stream().filter(r -> r.clock() >= from && r.clock() <= till).toList();
+            return inRange.subList(Math.max(0, inRange.size() - 3), inRange.size());
+        });
+        var cfg = new AdvisorProperties(null, null, new AdvisorProperties.Analysis(null, null, null, null, 3, null),
+                null, null, null);
+        var raw = new ZabbixContextSource(api, cfg, mock(ZabbixGraphDiscovery.class))
+                .load(closed, ServiceGraph.empty(), NOW, List.of(oldEnd));
+        assertThat(raw.logs().getFirst().lines()).extracting(l -> l.text()).containsExactly("old", "old", "current");
+        assertThat(raw.window().to()).isEqualTo(end);
+        // Initial saturated response is replaced by the two slices. Only the capped final slice is uncertain.
+        assertThat(raw.logs().getFirst().missingHistory()).singleElement().satisfies(w ->
+                assertThat(w.from()).isEqualTo(oldEnd));
     }
 
     @Test
@@ -89,7 +120,8 @@ class ZabbixContextSourceTest {
     }
 
     private static IncidentContext source(ZabbixApi zabbix) {
-        return new ZabbixContextSource(zabbix, new AdvisorProperties(null, null, null, null, null, null))
+        return new ZabbixContextSource(zabbix, new AdvisorProperties(null, null, null, null, null, null),
+                mock(ZabbixGraphDiscovery.class))
                 .load(incident(), ServiceGraph.empty(), NOW);
     }
 

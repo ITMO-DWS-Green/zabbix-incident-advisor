@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import ru.itmo.advisor.domain.model.Explanation;
+import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
@@ -38,12 +39,29 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         String summary = suspects.isEmpty()
                 ? "Источник не определён: отклонений метрик не найдено."
                 : "Вероятный источник — " + suspects.get(0).host() + ". " + String.join("; ", suspects.get(0).reasons());
-        if (!llm.enabled()) {
-            return new Explanation(summary, facts, "template");
-        }
+        String intervals = episodeDetails(context.episode());
+        String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
+        if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
         Set<String> sensitive = new HashSet<>(context.scope());
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
-        return new Explanation(firstSentences(response.text()), response.text(), response.model());
+        return new Explanation(firstSentences(response.text()) + revision, response.text() + intervals, response.model());
+    }
+
+    private static String episodeDetails(EpisodeAnalysis e) {
+        if (e == null) return "";
+        var text = new StringBuilder("\n\nВерсия ").append(e.revision()).append(", события Zabbix ")
+                .append(e.problemEventIds()).append(".\nИстория от ").append(e.loadWindow().from())
+                .append(" до ").append(e.loadWindow().to()).append(". Норма до ").append(e.baselineWindow().to())
+                .append(", поиск симптомов с ").append(e.symptomWindow().from()).append(".\n");
+        e.previous().forEach(r -> text.append("Возможный ")
+                .append(r.kind().equals("POSSIBLE_FLAPPING") ? "дребезг" : "повтор")
+                .append(", эпизод ").append(r.incidentId()).append(". ").append(r.reason()).append(".\n"));
+        e.contextOnly().stream().filter(s -> s.observations() > 0).forEach(s -> text.append("Только контекст. ")
+                .append(s.host()).append(" / ").append(s.itemId()).append(s.pattern() == null ? "" : " / " + s.pattern())
+                .append(", эпизод ").append(s.incidentId()).append(", от ").append(s.interval().from())
+                .append(" до ").append(s.interval().to()).append(", наблюдений ").append(s.observations())
+                .append(". ").append(s.reason()).append(".\n"));
+        return text.toString();
     }
 
     private static String facts(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,
@@ -60,10 +78,25 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                 .append(" с ").append(d.startedAt()).append('\n'));
         if (!logs.isEmpty()) {
             sb.append("\nЛоги:\n");
-            sb.append(logs.stream().map(l -> "- " + l.host() + ": " + l.example() + " (" + l.count() + " раз)")
+            sb.append(logs.stream().map(l -> "- " + l.host() + ": " + l.example() + " (" + l.count() + " раз)" + comparison(l))
                     .collect(Collectors.joining("\n")));
         }
         return sb.toString();
+    }
+
+    private static String comparison(LogEvidence log) {
+        var a = log.assessment();
+        if (a == null) return "";
+        return ". " + a.reason() + ". Фон " + period(a.baseline()) + ", в эпизоде " + period(a.observed())
+                + ". " + a.limitation();
+    }
+
+    private static String period(LogEvidence.Period p) {
+        String value = "%d за %.1f с".formatted(p.count(), p.seconds());
+        if (p.perMinute() != null) value += " (%.2f/мин)".formatted(p.perMinute());
+        if (p.linesPerRequest() != null) value += ", %.3f строк/запрос".formatted(p.linesPerRequest());
+        if (p.serverErrorFraction() != null) value += ", %.2f%% запросов с 5xx".formatted(100 * p.serverErrorFraction());
+        return value;
     }
 
     private static String firstSentences(String text) {

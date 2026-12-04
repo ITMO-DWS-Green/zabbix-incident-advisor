@@ -157,6 +157,10 @@ def main():
         return any(e["host"] == "database" and "Unhandled exception" in e["example"] for e in evidence) and evidence
 
     evidence = wait("в разборе есть строка с исключением из database", log_evidence, 120)
+    for row in evidence:
+        assessment = row["assessment"]
+        assert assessment["observed"]["count"] == row["count"] and assessment["observed"]["seconds"] > 0
+        assert assessment["reason"] and assessment["limitation"] and assessment["strength"]
     noise = [e["example"] for e in evidence if " INFO " in e["example"]]
     if noise:
         sys.exit(f"в доказательствах из логов обычные INFO: {noise}")

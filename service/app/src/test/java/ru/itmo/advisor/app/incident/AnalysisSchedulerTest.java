@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.START;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.incident;
@@ -26,6 +27,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -147,7 +149,7 @@ class AnalysisSchedulerTest {
     void restartRecoversInterruptedAndPendingRunsOnce() {
         var interrupted = incidents.createIfAbsent(incident(841, "database", "interrupted", START)).orElseThrow().id();
         var pending = incidents.createIfAbsent(incident(842, "orders", "pending", START)).orElseThrow().id();
-        assertThat(incidents.tryStartAnalysis(interrupted)).isTrue();
+        assertThat(incidents.claimAnalysis(interrupted)).isPresent();
         var scheduler = scheduler(new AnalysisServiceTest.FakeSource());
 
         scheduler.resumePending();
@@ -159,6 +161,39 @@ class AnalysisSchedulerTest {
         verify(zabbix).comment(eq(842L), anyString());
         assertThat(incidents.find(interrupted).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.DONE);
         assertThat(incidents.find(pending).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+    }
+
+    @Test
+    void aNewRevisionArrivingDuringAnalysisIsProcessedAfterTheCurrentTask() {
+        var id = incidents.createIfAbsent(incident(843, "database", "5xx", START)).orElseThrow().id();
+        var runs = new AtomicInteger();
+        var schedulerRef = new AtomicReference<AnalysisScheduler>();
+        var scheduler = scheduler(new AnalysisServiceTest.FakeSource() {
+            @Override
+            public IncidentContext load(Incident incident, ServiceGraph graph, Instant now) {
+                if (runs.incrementAndGet() == 1) {
+                    assertThat(incidents.invalidate(id)).isTrue();
+                    schedulerRef.get().scheduleDefault(id);
+                    schedulerRef.get().scheduleDefault(id);
+                    assertThat(queued).hasSize(1);
+                }
+                return super.load(incident, graph, now);
+            }
+        });
+        schedulerRef.set(scheduler);
+        scheduler.scheduleDefault(id);
+        queued.getFirst().callback().run();
+
+        assertThat(queued).hasSize(2);
+        assertThat(incidents.find(id).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.PENDING);
+        verifyNoInteractions(zabbix);
+
+        queued.getLast().callback().run();
+        assertThat(runs.get()).isEqualTo(2);
+        verify(zabbix).comment(eq(843L), anyString());
+        var finished = incidents.find(id).orElseThrow();
+        assertThat(finished.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+        assertThat(finished.analysis().episode().revision()).isEqualTo(finished.revision());
     }
 
     private AnalysisScheduler scheduler(ContextSource source) {

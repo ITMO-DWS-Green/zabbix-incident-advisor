@@ -23,13 +23,14 @@ import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentStatus;
 import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.Tag;
+import ru.itmo.advisor.domain.model.TimeWindow;
 
 /** Инцидент — строка {@code incident} (шапка и разбор) и его проблемы в {@code incident_problem}. */
 @Repository
 public class JdbcIncidentRepository implements IncidentRepository {
 
     private static final String COLUMNS = "id, problem_event_id, trigger_name, severity, hosts, tags, started_at, "
-            + "resolved_at, status, analysis_status, analysis, analysis_error";
+            + "resolved_at, status, analysis_status, analysis, analysis_error, revision";
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
@@ -40,6 +41,84 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
+    public void lockIngestion() {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('advisor.incident.ingest'))").query((rs, n) -> 0).single();
+    }
+
+    @Override
+    public Optional<Instant> pendingRecovery(long eventId) {
+        return jdbc.sql("SELECT resolved_at FROM incident_pending_recovery WHERE event_id = :id").param("id", eventId)
+                .query((rs, n) -> rs.getTimestamp(1).toInstant()).optional();
+    }
+
+    @Override
+    public void rememberRecovery(long eventId, Instant at) {
+        jdbc.sql("""
+                INSERT INTO incident_pending_recovery (event_id, resolved_at) VALUES (:id, :at)
+                ON CONFLICT (event_id) DO NOTHING""").param("id", eventId).param("at", Timestamp.from(at)).update();
+    }
+
+    @Override
+    public void forgetRecovery(long eventId) {
+        jdbc.sql("DELETE FROM incident_pending_recovery WHERE event_id = :id").param("id", eventId).update();
+    }
+
+    @Override
+    public List<Incident> overlapping(TimeWindow window) {
+        return withProblems(jdbc.sql("SELECT " + COLUMNS + " FROM incident WHERE started_at < :till "
+                        + "AND (resolved_at IS NULL OR resolved_at > :since) ORDER BY started_at, id")
+                .param("since", Timestamp.from(window.from())).param("till", Timestamp.from(window.to()))
+                .query(this::map).list());
+    }
+
+    @Override
+    public List<Incident> history(TimeWindow window, List<String> scope, UUID except) {
+        if (scope.isEmpty()) return List.of();
+        return withProblems(jdbc.sql("SELECT " + COLUMNS + " " + """
+                 FROM incident WHERE id <> :id AND started_at < :till AND (resolved_at IS NULL OR resolved_at > :since)
+                   AND (EXISTS (SELECT 1 FROM jsonb_array_elements(hosts) h WHERE h->>'host' IN (:hosts))
+                     OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(analysis->'scope') s WHERE s IN (:hosts)))
+                 ORDER BY started_at, id""")
+                .param("id", except).param("hosts", scope).param("since", Timestamp.from(window.from()))
+                .param("till", Timestamp.from(window.to())).query(this::map).list());
+    }
+
+    @Override
+    public Optional<Incident> previous(UUID currentId, Problem problem, String host) {
+        return adjacent(currentId, problem, host, true);
+    }
+
+    @Override
+    public Optional<Incident> nextAfterRecovery(UUID currentId, Problem problem, String host) {
+        return adjacent(currentId, problem, host, false);
+    }
+
+    private Optional<Incident> adjacent(UUID currentId, Problem problem, String host, boolean previous) {
+        if (problem.triggerName().isBlank() && problem.signalTag().isEmpty()) return Optional.empty();
+        String boundary = previous ? "p.resolved_at <= :at" : "p.started_at >= :at";
+        String order = previous ? "p.resolved_at DESC, p.event_id DESC" : "p.started_at, p.event_id";
+        return jdbc.sql("""
+                SELECT p.incident_id FROM incident_problem p
+                WHERE p.incident_id <> :id AND %s AND p.hosts @> CAST(:host AS jsonb)
+                  AND coalesce((SELECT (t->>'tag') || '=' || (t->>'value') FROM jsonb_array_elements(p.tags) t
+                                WHERE t->>'tag' IN ('itemid', 'metric', 'error_pattern') AND trim(t->>'value') <> ''
+                                ORDER BY array_position(ARRAY['itemid','metric','error_pattern'], t->>'tag') LIMIT 1),
+                               'trigger=' || p.trigger_name) = :signature
+                ORDER BY %s LIMIT 1""".formatted(boundary, order))
+                .param("id", currentId).param("at", Timestamp.from(previous ? problem.startedAt() : problem.resolvedAt()))
+                .param("host", write(List.of(Map.of("host", host)))).param("signature", problem.signature())
+                .query(UUID.class).optional().flatMap(this::find);
+    }
+
+    @Override
+    public boolean invalidate(UUID id) {
+        return jdbc.sql("""
+                UPDATE incident SET revision = revision + 1, analysis_status = 'PENDING', analysis_error = NULL,
+                                    updated_at = now()
+                WHERE id = :id AND analysis_status <> 'PENDING'""").param("id", id).update() == 1;
+    }
+
+    @Override
     @Transactional
     public Optional<Incident> createIfAbsent(Incident i) {
         for (Problem p : i.problems()) {
@@ -47,7 +126,13 @@ public class JdbcIncidentRepository implements IncidentRepository {
                 return Optional.empty();
             }
         }
-        int inserted = jdbc.sql("""
+        if (insertHeader(i) != 1) return Optional.empty();
+        i.problems().forEach(p -> insertProblem(i.id(), p));
+        return Optional.of(i);
+    }
+
+    private int insertHeader(Incident i) {
+        return jdbc.sql("""
                         INSERT INTO incident (id, problem_event_id, trigger_name, severity, hosts, tags, started_at,
                                               resolved_at, status, analysis_status)
                         VALUES (:id, :eventId, :name, :severity, CAST(:hosts AS jsonb), CAST(:tags AS jsonb),
@@ -64,11 +149,6 @@ public class JdbcIncidentRepository implements IncidentRepository {
                 .param("status", i.status().name())
                 .param("analysisStatus", i.analysisStatus().name())
                 .update();
-        if (inserted != 1) {
-            return Optional.empty();
-        }
-        i.problems().forEach(p -> insertProblem(i.id(), p));
-        return Optional.of(i);
     }
 
     @Override
@@ -78,7 +158,7 @@ public class JdbcIncidentRepository implements IncidentRepository {
         if (incident.isEmpty() || insertProblem(incidentId, problem) != 1) {
             return Optional.empty();
         }
-        Incident updated = incident.get().withProblem(problem);
+        Incident updated = incident.get().withProblem(problem).revised();
         updateHeader(updated);
         return Optional.of(updated);
     }
@@ -132,12 +212,14 @@ public class JdbcIncidentRepository implements IncidentRepository {
 
     @Override
     @Transactional
-    public void resolve(long eventId, Instant resolvedAt) {
-        int updated = jdbc.sql("UPDATE incident_problem SET resolved_at = :at WHERE event_id = :e "
-                        + "AND resolved_at IS NULL")
-                .param("at", Timestamp.from(resolvedAt)).param("e", eventId).update();
-        if (updated == 1) {
-            findByEventId(eventId).ifPresent(i -> updateHeader(i.withProblems(i.problems())));
+    public void regroup(Incident original, List<Incident> groups, Problem recovered) {
+        jdbc.sql("UPDATE incident_problem SET resolved_at = :at WHERE event_id = :e")
+                .param("at", Timestamp.from(recovered.resolvedAt())).param("e", recovered.eventId()).update();
+        updateHeader(groups.getFirst().revised());
+        for (Incident part : groups.subList(1, groups.size())) {
+            if (insertHeader(part) != 1) throw new IllegalStateException("Конфликт при разделении эпизода");
+            jdbc.sql("UPDATE incident_problem SET incident_id = :newId WHERE incident_id = :id AND event_id IN (:ids)")
+                    .param("newId", part.id()).param("id", original.id()).param("ids", part.problemEventIds()).update();
         }
     }
 
@@ -149,13 +231,6 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public boolean tryStartAnalysis(UUID id) {
-        return jdbc.sql("UPDATE incident SET analysis_status = 'RUNNING', updated_at = now() "
-                        + "WHERE id = :id AND analysis_status = 'PENDING'")
-                .param("id", id).update() == 1;
-    }
-
-    @Override
     public boolean requeueInterruptedAnalysis(UUID id) {
         return jdbc.sql("UPDATE incident SET analysis_status = 'PENDING', updated_at = now() "
                         + "WHERE id = :id AND analysis_status = 'RUNNING'")
@@ -163,17 +238,26 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public void saveAnalysis(UUID id, AnalysisResult result) {
-        jdbc.sql("UPDATE incident SET analysis = CAST(:a AS jsonb), analysis_status = 'DONE', analysis_error = NULL, "
-                        + "updated_at = now() WHERE id = :id")
-                .param("a", write(result)).param("id", id).update();
+    @Transactional
+    public Optional<Incident> claimAnalysis(UUID id) {
+        lockIngestion();
+        int changed = jdbc.sql("UPDATE incident SET analysis_status = 'RUNNING' WHERE id = :id "
+                        + "AND analysis_status = 'PENDING'").param("id", id).update();
+        return changed == 1 ? find(id) : Optional.empty();
     }
 
     @Override
-    public void saveFailure(UUID id, String error) {
+    public boolean saveAnalysis(UUID id, AnalysisResult result) {
+        return jdbc.sql("UPDATE incident SET analysis = CAST(:a AS jsonb), analysis_status = 'DONE', analysis_error = NULL, "
+                        + "updated_at = now() WHERE id = :id AND revision = :revision AND analysis_status = 'RUNNING'")
+                .param("a", write(result)).param("id", id).param("revision", result.episode().revision()).update() == 1;
+    }
+
+    @Override
+    public void saveFailure(UUID id, long revision, String error) {
         jdbc.sql("UPDATE incident SET analysis_status = 'FAILED', analysis_error = :e, updated_at = now() "
-                        + "WHERE id = :id")
-                .param("e", error).param("id", id).update();
+                        + "WHERE id = :id AND revision = :r AND analysis_status = 'RUNNING'")
+                .param("e", error).param("id", id).param("r", revision).update();
     }
 
     private boolean problemExists(long eventId) {
@@ -204,7 +288,8 @@ public class JdbcIncidentRepository implements IncidentRepository {
         jdbc.sql("""
                         UPDATE incident SET problem_event_id = :eventId, trigger_name = :name, severity = :severity,
                                hosts = CAST(:hosts AS jsonb), tags = CAST(:tags AS jsonb), started_at = :startedAt,
-                               resolved_at = :resolvedAt, status = :status, updated_at = now()
+                               resolved_at = :resolvedAt, status = :status, updated_at = now(),
+                               revision = :revision, analysis_status = 'PENDING', analysis_error = NULL
                         WHERE id = :id""")
                 .param("id", i.id())
                 .param("eventId", i.problemEventId())
@@ -215,6 +300,7 @@ public class JdbcIncidentRepository implements IncidentRepository {
                 .param("startedAt", Timestamp.from(i.startedAt()))
                 .param("resolvedAt", timestamp(i.resolvedAt()))
                 .param("status", i.status().name())
+                .param("revision", i.revision())
                 .update();
     }
 
@@ -231,7 +317,7 @@ public class JdbcIncidentRepository implements IncidentRepository {
                         Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
         return incidents.stream().map(i -> new Incident(i.id(), i.problemEventId(), i.triggerName(), i.severity(),
                 i.hosts(), i.tags(), i.startedAt(), i.resolvedAt(), i.status(), i.analysisStatus(), i.analysis(),
-                i.analysisError(), byIncident.get(i.id()))).toList();
+                i.analysisError(), byIncident.get(i.id()), i.revision())).toList();
     }
 
     private Problem mapProblem(ResultSet rs) throws SQLException {
@@ -261,7 +347,7 @@ public class JdbcIncidentRepository implements IncidentRepository {
                 IncidentStatus.valueOf(rs.getString("status")),
                 AnalysisStatus.valueOf(rs.getString("analysis_status")),
                 analysis == null ? null : read(analysis, new TypeReference<AnalysisResult>() { }),
-                rs.getString("analysis_error"));
+                rs.getString("analysis_error"), null, rs.getLong("revision"));
     }
 
     private static Timestamp timestamp(Instant t) {

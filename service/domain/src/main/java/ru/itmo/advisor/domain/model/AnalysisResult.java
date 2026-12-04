@@ -11,13 +11,27 @@ public record AnalysisResult(
         List<MetricDeviation> deviations,
         List<LogEvidence> logEvidence,
         Explanation explanation,
-        Instant completedAt) {
+        Instant completedAt,
+        GraphSnapshot graph,
+        EpisodeAnalysis episode) {
 
     public AnalysisResult {
         scope = scope == null ? List.of() : List.copyOf(scope);
         suspects = suspects == null ? List.of() : List.copyOf(suspects);
         deviations = deviations == null ? List.of() : List.copyOf(deviations);
         logEvidence = logEvidence == null ? List.of() : List.copyOf(logEvidence);
+    }
+
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt, GraphSnapshot graph) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, null);
+    }
+
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, null);
     }
 
     /** Старые результаты не содержат достоверного времени завершения. */

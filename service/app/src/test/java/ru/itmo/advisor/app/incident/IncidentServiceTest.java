@@ -142,6 +142,79 @@ class IncidentServiceTest {
     }
 
     @Test
+    void recoverySplitsEvenBriefFlappingAndDuplicatesDoNotChangeTheVersion() {
+        var service = service(Duration.ofSeconds(60));
+        var start = problem(901, "orders", "timeout", -35);
+        var ok = recovery(901, -20);
+        var next = problem(902, "orders", "timeout", -19);
+        service.onEvents(List.of(next, start, ok));
+        var old = incidents.findByEventId(901).orElseThrow();
+        var second = incidents.findByEventId(902).orElseThrow();
+        assertThat(second.id()).isNotEqualTo(old.id());
+        service.onEvents(List.of(ok, next, start));
+        assertThat(incidents.findByEventId(901)).contains(old);
+        assertThat(incidents.findByEventId(902)).contains(second);
+        analysis().analyze(second.id());
+        assertThat(incidents.find(second.id()).orElseThrow().analysis().episode().previous())
+                .singleElement().satisfies(r -> {
+                    assertThat(r.kind()).isEqualTo("POSSIBLE_FLAPPING");
+                    assertThat(r.incidentId()).isEqualTo(old.id());
+                });
+    }
+
+    @Test
+    void lateRecoverySeparatesTwoObservationsPreviouslyContinuousAcrossTelemetryGap() {
+        var service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(910, "database", "pool exhausted", -420)));
+        var id = incidents.findByEventId(910).orElseThrow().id();
+        service.onEvents(List.of(problem(911, "database", "pool exhausted", -180)));
+        assertThat(incidents.find(id).orElseThrow().problemEventIds()).containsExactly(910L, 911L);
+        analysis().analyze(id);
+        service.onEvents(List.of(recovery(910, -300)));
+        var first = incidents.find(id).orElseThrow();
+        var next = incidents.findByEventId(911).orElseThrow();
+        assertThat(next.id()).isNotEqualTo(id);
+        assertThat(first.problemEventIds()).containsExactly(910L);
+        assertThat(first.resolvedAt()).isEqualTo(T0.minusSeconds(300));
+        assertThat(first.revision()).isGreaterThan(first.analysis().episode().revision());
+        analysis().analyze(next.id());
+        assertThat(incidents.find(next.id()).orElseThrow().analysis().episode().previous())
+                .singleElement().satisfies(r -> assertThat(r.kind()).isEqualTo("POSSIBLE_REPEAT"));
+    }
+
+    @Test
+    void recoveryDeliveredBeforeProblemSurvivesServiceRecreationAndLateProblemUsesEventTime() {
+        service(Duration.ofSeconds(60)).onEvents(List.of(recovery(921, -300)));
+        var service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(921, "database", "latency", -420),
+                problem(922, "database", "latency", -180)));
+        var first = incidents.findByEventId(921).orElseThrow();
+        var second = incidents.findByEventId(922).orElseThrow();
+        service.onEvents(List.of(recovery(923, -380), problem(923, "orders", "timeout", -410)));
+        assertThat(incidents.findByEventId(923).orElseThrow().id()).isEqualTo(first.id());
+        assertThat(incidents.find(first.id()).orElseThrow().resolvedAt()).isEqualTo(T0.minusSeconds(300));
+        assertThat(incidents.find(second.id()).orElseThrow().problemEventIds()).containsExactly(922L);
+        assertThat(incidents.pendingRecovery(921)).isEmpty();
+    }
+
+    @Test
+    void lateEarlierEpisodeRefreshesTheNextPublishedRepeatEvenOutsideLookback() {
+        var service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(940, "database", "timeout", 0)));
+        var current = incidents.findByEventId(940).orElseThrow();
+        analysis().analyze(current.id());
+        assertThat(incidents.find(current.id()).orElseThrow().analysis().episode().previous()).isEmpty();
+        service.onEvents(List.of(problem(939, "database", "timeout", -3600), recovery(939, -3540)));
+        var earlier = incidents.findByEventId(939).orElseThrow();
+        var pending = incidents.find(current.id()).orElseThrow();
+        assertThat(pending.analysisStatus()).isEqualTo(AnalysisStatus.PENDING);
+        assertThat(pending.revision()).isGreaterThan(pending.analysis().episode().revision());
+        analysis().analyze(current.id());
+        assertThat(incidents.find(current.id()).orElseThrow().analysis().episode().previous())
+                .singleElement().satisfies(r -> assertThat(r.href()).isEqualTo("/api/incidents/" + earlier.id()));
+    }
+
+    @Test
     void repeatedDeliveryDoesNotDuplicateProblem() {
         IncidentService service = service(Duration.ofSeconds(60));
         service.onEvents(List.of(problem(401, "database", "db", 0), problem(402, "orders", "orders", 5)));
@@ -185,7 +258,7 @@ class IncidentServiceTest {
     }
 
     @Test
-    void problemJoiningAnalyzedIncidentGetsExistingAnalysisWithoutNewRun() {
+    void lateProblemCreatesANewAnalysisVersionForTheJoinedEvent() {
         IncidentService service = service(Duration.ofSeconds(60));
         service.onEvents(List.of(problem(701, "gateway", "gateway: доля 5xx", 0)));
         UUID id = incidents.findAll().get(0).id();
@@ -193,10 +266,14 @@ class IncidentServiceTest {
 
         service.onEvents(List.of(problem(702, "database", "database: задержка", 40)));
 
+        assertThat(incidents.find(id).orElseThrow().analysisStatus()).isEqualTo(AnalysisStatus.PENDING);
+        assertThat(comments).doesNotContainKey(702L);
+        analysis().analyze(id);
         assertThat(incidents.find(id).orElseThrow().problemEventIds()).containsExactly(701L, 702L);
         assertThat(comments).containsOnlyKeys(701L, 702L);
-        assertThat(comments.get(702L)).singleElement().asString().startsWith(AnalysisService.COMMENT_PREFIX);
-        assertThat(scheduled).hasSize(1);
+        assertThat(comments.get(702L)).singleElement().asString().contains("Версия 2");
+        assertThat(incidents.find(id).orElseThrow().analysis().episode().problemEventIds()).containsExactly(701L, 702L);
+        assertThat(scheduled).containsExactly(id, id);
     }
 
     @Test
@@ -334,9 +411,9 @@ class IncidentServiceTest {
             }
         };
         schedulers.add(scheduler);
-        return new IncidentService(incidents, scheduler, analysis, new GraphWindowMergePolicy(mergeWindow),
+        return new IncidentService(incidents, scheduler, new GraphWindowMergePolicy(mergeWindow),
                 new ServiceGraphCache(new TagServiceGraphProvider(), source,
-                        Clock.fixed(T0, ZoneOffset.UTC)));
+                        Clock.fixed(T0, ZoneOffset.UTC)), props());
     }
 
     private AnalysisService analysis() {

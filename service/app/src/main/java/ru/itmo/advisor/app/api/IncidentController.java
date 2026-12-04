@@ -63,7 +63,7 @@ public class IncidentController {
     public record Details(UUID id, long problemEventId, String triggerName, int severity, List<HostRef> hosts,
                           List<Tag> tags, Instant startedAt, Instant resolvedAt, IncidentStatus status,
                           AnalysisStatus analysisStatus, String analysisError, AnalysisResult analysis,
-                          List<Feedback> feedback, List<Problem> problems) {
+                          List<Feedback> feedback, List<Problem> problems, long revision) {
     }
 
     public record FeedbackRequest(@NotNull Feedback.Verdict verdict, String actualSource, String comment) {
@@ -79,7 +79,7 @@ public class IncidentController {
         return incidents.find(id)
                 .map(i -> new Details(i.id(), i.problemEventId(), i.triggerName(), i.severity(), i.hosts(), i.tags(),
                         i.startedAt(), i.resolvedAt(), i.status(), i.analysisStatus(), i.analysisError(),
-                        i.analysis(), feedback.findByIncident(i.id()), i.problems()))
+                        i.analysis(), feedback.findByIncident(i.id()), i.problems(), i.revision()))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }

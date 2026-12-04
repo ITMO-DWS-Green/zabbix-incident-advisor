@@ -34,6 +34,7 @@ import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
+import ru.itmo.advisor.domain.model.LogSeries;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
@@ -85,6 +86,78 @@ class AnalysisServiceTest {
         assertThat(evidence).noneMatch(e -> e.example().contains(" INFO "));
         assertThat(incidents.find(incident.id()).orElseThrow().analysis().explanation().details())
                 .contains("Логи:").contains("Deadlock detected");
+    }
+
+    @Test
+    void resolvedIncidentUsesTheCatalogAndHistoryAtRecoveryEvenOnReanalysis() {
+        var open = incident(46, "gateway", "5xx", START);
+        Instant end = START.plusSeconds(30);
+        incidents.createIfAbsent(open.withProblems(List.of(open.problems().getFirst().recoveredAt(end))));
+        FakeSource timeline = new FakeSource() {
+            @Override
+            public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+                assertThat(historical).isTrue();
+                assertThat(asOf).isEqualTo(end);
+                return super.catalog(asOf, historical);
+            }
+
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                assertThat(now).isEqualTo(end);
+                return super.load(i, graph, now);
+            }
+        };
+        service(timeline).analyze(open.id());
+        var first = incidents.find(open.id()).orElseThrow().analysis().graph();
+        assertThat(incidents.queueAnalysis(open.id())).isTrue();
+        service(timeline).analyze(open.id());
+        assertThat(incidents.find(open.id()).orElseThrow().analysis().graph()).isEqualTo(first);
+        assertThat(first.asOf()).isEqualTo(end);
+        assertThat(first.edges()).allMatch(edge -> !edge.observedAt().isAfter(end));
+    }
+
+    @Test
+    void changingFirstBurstCannotChangeSourceOrOnsetOfSecondEpisode() {
+        Instant firstStart = START.minusSeconds(420), recovery = START.minusSeconds(300), repeat = START.minusSeconds(180);
+        var old = incident(930, "orders", "timeout", firstStart);
+        incidents.createIfAbsent(old.withProblems(List.of(old.problems().getFirst().recoveredAt(recovery))));
+        var current = incident(931, "orders", "timeout", repeat);
+        incidents.createIfAbsent(current);
+
+        class Replay extends FakeSource {
+            boolean includeBurst = true;
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(repeat.minusSeconds(900), now);
+                var lines = new ArrayList<LogSeries.Line>();
+                if (includeBurst) {
+                    for (int n = 0; n < 100; n++) lines.add(new LogSeries.Line(firstStart.plusSeconds(n),
+                            "ERROR Timeout on request " + n, null, null));
+                }
+                lines.add(new LogSeries.Line(repeat.plusSeconds(5), "ERROR Timeout on request 222", null, null));
+                var metrics = List.of(IncidentFixtures.sustainedChange("database", "latency", window,
+                        repeat.minusSeconds(20), 10, 200));
+                return context(i, window, graph, List.of("database", "orders", "gateway"), metrics,
+                        List.of(IncidentFixtures.logSeries("orders", lines)));
+            }
+        }
+        var source = new Replay();
+        var analysis = service(source);
+        analysis.analyze(current.id());
+        var with = incidents.find(current.id()).orElseThrow().analysis();
+        assertThat(with.topSuspect()).isEqualTo("database");
+        assertThat(with.suspects().getFirst().firstDeviationAt()).isEqualTo(repeat.minusSeconds(20));
+        assertThat(with.logEvidence()).singleElement().satisfies(l -> assertThat(l.firstSeen()).isEqualTo(repeat.plusSeconds(5)));
+        assertThat(with.episode().contextOnly()).anyMatch(s -> s.incidentId().equals(old.id()) && s.observations() == 100);
+        assertThat(with.episode().previous()).singleElement().satisfies(r -> assertThat(r.incidentId()).isEqualTo(old.id()));
+        assertThat(with.explanation().details()).contains(old.id().toString(), "Только контекст", "timeout");
+        source.includeBurst = false;
+        assertThat(incidents.queueAnalysis(current.id())).isTrue();
+        analysis.analyze(current.id());
+        var without = incidents.find(current.id()).orElseThrow().analysis();
+        assertThat(without.suspects()).isEqualTo(with.suspects());
+        assertThat(without.logEvidence()).isEqualTo(with.logEvidence());
+        assertThat(without.deviations()).isEqualTo(with.deviations());
     }
 
     @Test
@@ -189,6 +262,15 @@ class AnalysisServiceTest {
     static class FakeSource implements ContextSource {
 
         @Override
+        public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+            return new ServiceGraphProvider.Catalog(asOf, hosts());
+        }
+
+        @Override
+        public ServiceGraphProvider.Input discover(ServiceGraphProvider.Catalog catalog, Instant asOf, List<String> hosts) {
+            return new ServiceGraphProvider.Input(asOf, catalog, List.of(), List.of(), List.of());
+        }
+
         public List<ServiceGraphProvider.HostInfo> hosts() {
             return CascadeFixture.HOSTS;
         }

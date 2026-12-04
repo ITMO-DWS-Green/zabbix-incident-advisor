@@ -1,6 +1,6 @@
 package ru.itmo.advisor.analysis.logs;
 
-import java.time.Duration;
+import java.util.HashSet;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,30 +12,16 @@ import java.util.regex.Pattern;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.TimeWindow;
+import ru.itmo.advisor.domain.model.LogEvidence.Assessment;
+import ru.itmo.advisor.domain.model.LogEvidence.Strength;
 import ru.itmo.advisor.domain.port.LogEvidenceExtractor;
 
-/**
- * Идея 2: из тысяч строк — несколько характерных. Строки приводятся к шаблонам (числа, id, время, UUID, IP
- * заменены), шаблоны считаются до «начала инцидента минус {@value #LEAD_MINUTES} мин» и после. Проблема в Zabbix
- * появляется позже самого сбоя (триггеры усредняют значения), поэтому первые строки ошибок написаны ещё до
- * {@code startedAt}; та же граница у {@code BaselineDeviationDetector}. В доказательства попадают новые шаблоны
- * и те, что участились в {@value #SURGE_FACTOR} раз и больше. Если на сервисе таких нет — например, тот же сбой
- * повторился через несколько минут после прошлого и его шаблоны уже есть в базовой линии, — берутся его частые
- * ERROR (не меньше {@value #SURGE_MIN_COUNT} повторов) без отметки «новая». Обычные INFO и ниже не берутся
- * никогда; на сервис — не больше {@code maxPerHost}, ERROR раньше WARN.
- *
- * <p>Уровень берётся из текста строки (формат Spring Boot и похожие): у файловых {@code log[]}-элементов Zabbix
- * поле severity пустое. Строка без распознанного уровня годится как доказательство, только если она новая или
- * участилась.
- */
+/** Groups distinct deliveries, then compares rates on clean exposure from the episode. */
 public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     public static final int DEFAULT_MAX_PER_HOST = 5;
 
-    static final int LEAD_MINUTES = 5;
-    static final int SURGE_FACTOR = 5;
-    /** Меньше повторов — не «резкий рост», а случайность. */
-    static final int SURGE_MIN_COUNT = 3;
     private static final int MAX_EXAMPLE = 300;
     /** Уровень стоит в начале строки, после даты; дальше по тексту те же слова — уже часть сообщения. */
     private static final int LEVEL_SEARCH_LIMIT = 80;
@@ -44,6 +30,7 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
     private static final int UNKNOWN = 1;
     private static final int WARN = 2;
     private static final int ERROR = 3;
+    private static final int CRITICAL = 4;
 
     private static final Pattern LEVEL =
             Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL|SEVERE)\\b");
@@ -71,54 +58,100 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     @Override
     public List<LogEvidence> extract(IncidentContext context) {
-        Instant boundary = splitPoint(context);
-        long beforeSeconds = seconds(context.window().from(), boundary);
-        long windowSeconds = seconds(boundary, context.window().to());
-
-        Map<String, Map<String, Stats>> byHost = new LinkedHashMap<>();
+        Map<String, List<LogEvidence>> byHost = new LinkedHashMap<>();
         for (LogSeries series : context.logs()) {
-            Map<String, Stats> patterns = byHost.computeIfAbsent(series.item().host(), h -> new LinkedHashMap<>());
-            for (LogSeries.Line line : series.lines()) {
-                Parsed parsed = parse(line.text());
-                if (parsed.rank() == NOISE) {
-                    continue;
-                }
-                patterns.computeIfAbsent(series.item().itemId() + '\0' + parsed.pattern(),
-                                k -> new Stats(series.item().host(), series.item().itemId(), parsed.pattern()))
-                        .add(line, parsed.rank(), line.time().isBefore(boundary));
+            String host = series.item().host();
+            var traffic = new LogRateWindow.Traffic(context.metricsOf(host));
+            Map<String, List<LogSeries.Line>> patterns = new LinkedHashMap<>();
+            var seen = new HashSet<LogSeries.Line>();
+            for (var line : series.lines()) {
+                if (!context.window().contains(line.time()) || !seen.add(line)) continue;
+                String pattern = evidencePattern(line.text());
+                if (pattern != null && !pattern.isBlank()) patterns.computeIfAbsent(pattern, k -> new ArrayList<>()).add(line);
             }
+            var candidates = byHost.computeIfAbsent(host, k -> new ArrayList<>());
+            patterns.forEach((pattern, lines) -> {
+                var evidence = assess(context, series, pattern, lines, traffic);
+                if (evidence != null) candidates.add(evidence);
+            });
         }
+        return byHost.values().stream().flatMap(candidates -> candidates.stream().sorted(
+                Comparator.comparing((LogEvidence e) -> e.assessment().strength())
+                        .thenComparingInt(e -> -parse(e.example()).rank())
+                        .thenComparingInt(e -> -e.count()).thenComparing(LogEvidence::firstSeen)
+                        .thenComparing(LogEvidence::pattern)).limit(maxPerHost)).toList();
+    }
 
-        List<LogEvidence> result = new ArrayList<>();
-        byHost.values().forEach(patterns -> {
-            List<Stats> chosen = top(patterns.values().stream()
-                    .filter(s -> s.inWindow > 0 && (s.before == 0 || s.surged(beforeSeconds, windowSeconds))));
-            if (chosen.isEmpty()) {
-                chosen = top(patterns.values().stream().filter(s -> s.rank == ERROR && s.inWindow >= SURGE_MIN_COUNT));
+    private static LogEvidence assess(IncidentContext context, LogSeries series, String pattern,
+                                      List<LogSeries.Line> lines, LogRateWindow.Traffic traffic) {
+        Instant split = context.symptomStart();
+        var masks = new ArrayList<>(series.missingHistory());
+        if (context.episode() != null) context.episode().contextOnly().stream()
+                .filter(m -> m.kind().equals("LOG") && m.host().equals(series.item().host())
+                        && m.itemId().equals(series.item().itemId()) && (m.pattern() == null || m.pattern().equals(pattern)))
+                .forEach(m -> masks.add(m.interval()));
+        masks.sort(Comparator.comparing(TimeWindow::from));
+        var after = new TimeWindow(split, context.window().to());
+        var cleanAfter = LogRateWindow.clean(after, masks);
+        var current = lines.stream().filter(l -> cleanAfter.stream().anyMatch(w -> w.contains(l.time())))
+                .sorted(Comparator.comparing(LogSeries.Line::time)).toList();
+        if (current.isEmpty()) return null;
+
+        var times = lines.stream().map(LogSeries.Line::time).sorted().toList();
+        var before = new TimeWindow(context.window().from(), split);
+        var baseline = new LogRateWindow(before, LogRateWindow.clean(before, masks), times, traffic);
+        var observed = new LogRateWindow(after, cleanAfter, times, traffic);
+        var b = baseline.period;
+        var o = observed.period;
+        double spread = baseline.spread();
+        double mean = b.perMinute() == null ? 0 : b.perMinute();
+        double threshold = mean + Math.max(3, Math.max(mean / 2, 2 * spread));
+        int run = observed.longestRun(threshold);
+        boolean fresh = b.count() == 0 && b.seconds() >= 60;
+        var critical = current.stream().filter(l -> parse(l.text()).rank() == CRITICAL).findFirst();
+        Strength strength;
+        String reason;
+        if (critical.isPresent() && (fresh || o.count() <= 2 && b.count() <= 2)) {
+            strength = Strength.STRONG;
+            reason = "Критический уровень записи";
+        } else if (b.seconds() < 60) {
+            strength = Strength.CONTEXT;
+            reason = "Меньше минуты чистой истории для сравнения";
+        } else if (fresh) {
+            strength = Strength.MODERATE;
+            reason = "Шаблон впервые появился на чистом интервале";
+        } else if (run >= 2 && o.perMinute() >= threshold) {
+            if (b.linesPerRequest() != null && o.linesPerRequest() != null
+                    && o.linesPerRequest() <= b.linesPerRequest() * 1.2
+                    && (b.serverErrorFraction() == null || o.serverErrorFraction() == null
+                        || o.serverErrorFraction() <= b.serverErrorFraction() * 1.2)) {
+                strength = Strength.CONTEXT;
+                reason = "Рост числа записей объясним ростом нагрузки";
+            } else {
+                strength = Strength.STRONG;
+                reason = "Устойчивый рост частоты сверх обычного разброса";
             }
-            chosen.forEach(s -> result.add(new LogEvidence(s.host, s.itemId, s.pattern, s.example, s.inWindow,
-                    s.firstSeen, s.before == 0)));
-        });
-        return result;
+        } else if (b.count() == 1 && o.count() == 2 && o.perMinute() > mean && parse(current.getFirst().text()).rank() >= ERROR) {
+            strength = Strength.CONTEXT;
+            reason = "Слишком мало повторов для вывода о росте";
+        } else {
+            return null;
+        }
+        String limitation = b.estimatedRequests() == null || o.estimatedRequests() == null
+                ? "Известна только частота во времени: недостаточно данных о запросах"
+                : "Объём запросов оценён по RPS. Один запрос может породить несколько строк";
+        if (!series.missingHistory().isEmpty()) limitation += ". Исключена усечённая история Zabbix";
+        var sample = critical.orElse(current.getFirst());
+        String example = sample.text().strip();
+        if (example.length() > MAX_EXAMPLE) example = example.substring(0, MAX_EXAMPLE - 1) + "…";
+        return new LogEvidence(series.item().host(), series.item().itemId(), pattern, example, o.count(),
+                current.getFirst().time(), fresh, new Assessment(b, o, spread, run, strength, reason, limitation));
     }
 
-    private List<Stats> top(java.util.stream.Stream<Stats> candidates) {
-        return candidates
-                .sorted(Comparator.comparingInt((Stats s) -> -s.rank)
-                        .thenComparing(s -> s.before != 0)
-                        .thenComparingInt(s -> -s.inWindow)
-                        .thenComparing(s -> s.firstSeen)
-                        .thenComparing(s -> s.pattern))
-                .limit(maxPerHost)
-                .toList();
-    }
-
-    /** Короткий lookback не должен оставить базовую линию пустой: тогда любая строка выглядела бы новой. */
-    private static Instant splitPoint(IncidentContext context) {
-        Instant started = context.incident().startedAt();
-        Duration lead = Duration.ofMinutes(LEAD_MINUTES);
-        Duration half = Duration.between(context.window().from(), started).dividedBy(2);
-        return started.minus(lead.compareTo(half) < 0 ? lead : half);
+    /** Пусто для уровней TRACE/DEBUG/INFO, которые не являются признаком сбоя. */
+    public static String evidencePattern(String text) {
+        Parsed parsed = parse(text);
+        return parsed.rank() == NOISE ? null : parsed.pattern();
     }
 
     /** Уровень и шаблон строки без префикса (время, уровень, сервис, trace id). */
@@ -145,12 +178,9 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
         return switch (level) {
             case "TRACE", "DEBUG", "INFO" -> NOISE;
             case "WARN", "WARNING" -> WARN;
+            case "FATAL", "CRITICAL" -> CRITICAL;
             default -> ERROR;
         };
-    }
-
-    private static long seconds(Instant from, Instant to) {
-        return Math.max(1, Duration.between(from, to).getSeconds());
     }
 
     record Parsed(int rank, String pattern) {
@@ -162,43 +192,4 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
         }
     }
 
-    private static final class Stats {
-        final String host;
-        final String itemId;
-        final String pattern;
-        int rank;
-        int before;
-        int inWindow;
-        Instant firstSeen;
-        String example;
-
-        Stats(String host, String itemId, String pattern) {
-            this.host = host;
-            this.itemId = itemId;
-            this.pattern = pattern;
-        }
-
-        void add(LogSeries.Line line, int lineRank, boolean beforeIncident) {
-            rank = Math.max(rank, lineRank);
-            if (beforeIncident) {
-                before++;
-                return;
-            }
-            inWindow++;
-            if (firstSeen == null || line.time().isBefore(firstSeen)) {
-                firstSeen = line.time();
-                example = shorten(line.text().strip());
-            }
-        }
-
-        /** Частота в окне инцидента выросла не меньше чем в {@link #SURGE_FACTOR} раз против времени до него. */
-        boolean surged(long beforeSeconds, long windowSeconds) {
-            return inWindow >= SURGE_MIN_COUNT
-                    && (long) inWindow * beforeSeconds >= (long) SURGE_FACTOR * before * windowSeconds;
-        }
-
-        private static String shorten(String s) {
-            return s.length() <= MAX_EXAMPLE ? s : s.substring(0, MAX_EXAMPLE - 1) + "…";
-        }
-    }
 }

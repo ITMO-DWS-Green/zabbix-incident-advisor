@@ -60,6 +60,7 @@ public class AnalysisScheduler implements DisposableBean {
     private static final class Task {
         private final boolean automatic;
         private boolean started;
+        private boolean needsReschedule;
         private ScheduledFuture<?> future;
 
         private Task(boolean automatic) {
@@ -68,8 +69,12 @@ public class AnalysisScheduler implements DisposableBean {
     }
 
     public synchronized void scheduleDefault(UUID incidentId) {
-        if (!tasks.containsKey(incidentId)) {
+        Task current = tasks.get(incidentId);
+        if (current == null) {
             schedule(incidentId, delay, true);
+        } else if (current.started) {
+            // Ingestion may have invalidated the running revision and left a replacement pending.
+            current.needsReschedule = true;
         }
     }
 
@@ -129,6 +134,9 @@ public class AnalysisScheduler implements DisposableBean {
         } finally {
             synchronized (this) {
                 tasks.remove(incidentId, task);
+                if (task.needsReschedule) {
+                    schedule(incidentId, delay, true);
+                }
             }
         }
     }
