@@ -20,19 +20,25 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
+import ru.itmo.advisor.app.incident.AnalysisService;
 import ru.itmo.advisor.app.storage.GraphCatalogRepository;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.app.storage.LabelRepository;
 import ru.itmo.advisor.app.storage.RetentionCleanup;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisResult;
+import ru.itmo.advisor.domain.model.AnalysisStatus;
+import ru.itmo.advisor.domain.model.EpisodeAnalysis;
+import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.FaultLabel;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
+import ru.itmo.advisor.zabbix.ZabbixApi;
 
 /** Сквозь HTTP и настоящую PostgreSQL: коннектор → инцидент → API интерфейса. Zabbix не нужен. */
 @SpringBootTest(properties = {
@@ -73,6 +79,12 @@ class ApiIntegrationTest {
     @Autowired
     IncidentRepository incidents;
 
+    @Autowired
+    AnalysisService analysis;
+
+    @MockitoBean
+    ZabbixApi zabbix;
+
     @Test
     @Transactional
     void graphVersionsSurviveTagRemovalAndAreExposedOnTheIncident() throws Exception {
@@ -91,8 +103,12 @@ class ApiIntegrationTest {
                 List.of(), List.of(), List.of())).snapshot();
         var incident = IncidentFixtures.incident(46001, "a", "5xx", first);
         incidents.createIfAbsent(incident);
+        var window = new TimeWindow(first, first.plusSeconds(15));
+        var episode = new EpisodeAnalysis(1, incident.problemEventIds(), window, new TimeWindow(first, first),
+                window, List.of(), List.of());
+        assertThat(incidents.claimAnalysis(incident.id())).isPresent();
         incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(), List.of(),
-                List.of(), null, first, snapshot));
+                List.of(), null, first, snapshot, episode));
         mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysis.graph.availability").value("AVAILABLE"))
@@ -100,6 +116,56 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.analysis.graph.edges[0].target").value("b"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].source").value("HOST_TAG"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists());
+        jdbc.sql("UPDATE incident SET analysis = analysis - 'episode' WHERE id = :id").param("id", incident.id()).update();
+        assertThat(incidents.find(incident.id()).orElseThrow().analysis().episode()).isNull();
+    }
+
+    @Test
+    @Transactional
+    void delayedRecoverySplitsPersistedEpisodesAndApiExplainsTheRepeat() throws Exception {
+        String observation = """
+                {"clock":%d,"value":1,"eventid":%d,"name":"%s","hosts":[{"host":"episode-test","name":"API"}],
+                 "tags":[{"tag":"metric","value":"latency"}]}
+                """.replace("\n", "");
+        events(observation.formatted(1750000000, 48101, "latency above threshold"));
+        events(observation.formatted(1750000240, 48102, "renamed trigger"));
+        UUID firstId = incidents.findByEventId(48101).orElseThrow().id();
+        assertThat(incidents.findByEventId(48102).orElseThrow().id()).isEqualTo(firstId);
+        analysis.analyze(firstId);
+        var stale = incidents.find(firstId).orElseThrow().analysis();
+
+        String ok = "{\"clock\":1750000120,\"value\":0,\"eventid\":48103,\"p_eventid\":48101}";
+        events(ok);
+        events(ok);
+        var second = incidents.findByEventId(48102).orElseThrow();
+        assertThat(second.id()).isNotEqualTo(firstId);
+        assertThat(incidents.find(firstId).orElseThrow().problemEventIds()).containsExactly(48101L);
+        assertThat(incidents.claimAnalysis(firstId)).isPresent();
+        assertThat(incidents.saveAnalysis(firstId, stale)).isFalse();
+        incidents.setAnalysisStatus(firstId, AnalysisStatus.PENDING);
+        analysis.analyze(firstId);
+        analysis.analyze(second.id());
+        mvc.perform(get("/api/incidents/" + second.id()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.analysis.episode.previous[0].incidentId").value(firstId.toString()))
+                .andExpect(jsonPath("$.analysis.episode.previous[0].href").value("/api/incidents/" + firstId))
+                .andExpect(jsonPath("$.analysis.episode.previous[0].kind").value("POSSIBLE_REPEAT"))
+                .andExpect(jsonPath("$.analysis.episode.previous[0].previousEventId").value(48101))
+                .andExpect(jsonPath("$.analysis.episode.previous[0].reason",
+                        org.hamcrest.Matchers.containsString("metric=latency")))
+                .andExpect(jsonPath("$.analysis.explanation.details", org.hamcrest.Matchers.containsString(firstId.toString())));
+        assertThat(incidents.find(firstId).orElseThrow().analysis().episode().loadWindow().to())
+                .isEqualTo(Instant.ofEpochSecond(1750000120));
+    }
+
+    @Test
+    @Transactional
+    void orphanRecoveryIsDurableUntilItsProblemArrives() throws Exception {
+        events("{\"clock\":1750000070,\"value\":0,\"eventid\":48203,\"p_eventid\":48201}");
+        assertThat(incidents.pendingRecovery(48201)).contains(Instant.ofEpochSecond(1750000070));
+        events("{\"clock\":1750000000,\"value\":1,\"eventid\":48201,\"name\":\"disk\",\"hosts\":[{\"host\":\"disk-test\"}]}");
+        assertThat(incidents.findByEventId(48201).orElseThrow().resolvedAt()).isEqualTo(Instant.ofEpochSecond(1750000070));
+        assertThat(incidents.pendingRecovery(48201)).isEmpty();
     }
 
     @Test
@@ -206,15 +272,15 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$[0].status").value("RESOLVED"));
     }
 
-    /** Zabbix в тесте нет, карта связей пустая — объединяются проблемы одного хоста. */
+    /** Два порога одной метрики на одном хосте доступны и при пустой карте. */
     @Test
     void relatedProblemsAreOneIncidentResolvedWithTheLastProblem() throws Exception {
         events("""
-                {"clock":1761700000,"ns":0,"value":1,"eventid":2001,"name":"payments: задержка выше 1 с","severity":2,"hosts":[{"host":"payments","name":"payments"}],"tags":[]}
-                {"clock":1761700020,"ns":0,"value":1,"eventid":2002,"name":"payments: доля 5xx выше 10%","severity":3,"hosts":[{"host":"payments","name":"payments"}],"tags":[]}
+                {"clock":1761700000,"ns":0,"value":1,"eventid":2001,"name":"payments: задержка выше 1 с","severity":2,"hosts":[{"host":"payments","name":"payments"}],"tags":[{"tag":"metric","value":"latency"}]}
+                {"clock":1761700020,"ns":0,"value":1,"eventid":2002,"name":"payments: задержка выше 3 с","severity":3,"hosts":[{"host":"payments","name":"payments"}],"tags":[{"tag":"metric","value":"latency"}]}
                 """);
         events("""
-                {"clock":1761700020,"ns":0,"value":1,"eventid":2002,"name":"payments: доля 5xx выше 10%","severity":3,"hosts":[{"host":"payments","name":"payments"}],"tags":[]}
+                {"clock":1761700020,"ns":0,"value":1,"eventid":2002,"name":"payments: задержка выше 3 с","severity":3,"hosts":[{"host":"payments","name":"payments"}],"tags":[{"tag":"metric","value":"latency"}]}
                 """);
 
         JsonNode incident = incidentWithEvent(2001);
@@ -224,7 +290,7 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/incidents/" + id).header("X-Advisor-Token", "ui"))
                 .andExpect(jsonPath("$.problems.length()").value(2))
                 .andExpect(jsonPath("$.problems[1].eventId").value(2002))
-                .andExpect(jsonPath("$.problems[1].triggerName").value("payments: доля 5xx выше 10%"));
+                .andExpect(jsonPath("$.problems[1].triggerName").value("payments: задержка выше 3 с"));
 
         events("{\"clock\":1761700100,\"ns\":0,\"value\":0,\"eventid\":2003,\"p_eventid\":2001}\n");
         assertThat(incidentWithEvent(2001).get("status").asText()).isEqualTo("OPEN");
