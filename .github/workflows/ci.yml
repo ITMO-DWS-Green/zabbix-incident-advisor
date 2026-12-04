@@ -121,7 +121,7 @@ jobs:
         run: |
           image_context=$(mktemp -d)
           cp "$(find service/app/build/libs -name '*.jar' ! -name '*-plain.jar')" "$image_context/app.jar"
-          image=$(docker compose config --images advisor | head -1)
+          image=$(docker compose config --format json | jq -er '.services.advisor.image // (.name + "-advisor")')
           docker build --target prebuilt -t "$image" -f service/Dockerfile "$image_context"
           docker compose --profile stand build gateway
           docker compose --profile stand up -d --no-build
