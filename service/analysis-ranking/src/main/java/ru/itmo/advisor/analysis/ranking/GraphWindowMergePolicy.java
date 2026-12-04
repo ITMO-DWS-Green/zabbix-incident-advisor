@@ -46,8 +46,30 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
             return Optional.empty();
         }
         return open.stream()
-                .filter(i -> cascade(problem, i, graph) || lateCause(problem, i, graph))
+                .filter(i -> cascade(problem, i, graph) || lateCause(problem, i, graph)
+                        || sameTriggerContinuation(problem, i))
                 .min(Comparator.comparing(Incident::startedAt));
+    }
+
+    /**
+     * Тот же триггер на том же хосте, пока старая проблема ещё открыта — непрерывный сбой (#108).
+     * Разрыв в телеметрии не дробит эпизод: повторное срабатывание того же триггера без восстановления
+     * — та же проблема, даже если время вышло за окно объединения. Если прежняя проблема уже закрылась,
+     * новое срабатывание — новый инцидент.
+     */
+    private boolean sameTriggerContinuation(Problem problem, Incident incident) {
+        for (Problem existing : incident.problems()) {
+            if (existing.isOpen() && existing.triggerName().equals(problem.triggerName())
+                    && sharesHost(existing, problem)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean sharesHost(Problem a, Problem b) {
+        List<String> hosts = b.hostNames();
+        return a.hostNames().stream().anyMatch(hosts::contains);
     }
 
     private boolean cascade(Problem problem, Incident incident, ServiceGraph graph) {

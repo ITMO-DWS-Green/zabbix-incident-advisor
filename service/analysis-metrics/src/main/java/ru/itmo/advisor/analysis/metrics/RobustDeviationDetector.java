@@ -4,13 +4,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import ru.itmo.advisor.domain.model.IncidentContext;
+import ru.itmo.advisor.domain.model.MetricBasis;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 
@@ -21,11 +24,13 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
     private static final int MIN_BASELINE = 5;
     private static final int RUN = 3;
     private static final double THRESHOLD = 3.5;
+    // #110: счётчик, выросший не быстрее опорного счётчика трафика (в пределах 10 %), — не сбой, а объём.
+    private static final double TRAFFIC_TOLERANCE = 1.1;
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
         Instant split = context.incident().startedAt().minus(LEAD);
-        List<MetricDeviation> result = new ArrayList<>();
+        List<Candidate> candidates = new ArrayList<>();
         for (MetricSeries series : context.metrics()) {
             // Duplicate timestamps cannot confirm persistence. Sorting is defensive for custom sources.
             Map<Instant, MetricSeries.Point> unique = new TreeMap<>();
@@ -38,6 +43,14 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             }
             Baseline raw = baseline(baseline);
             Seasonal seasonal = new Seasonal(series.trends(), split);
+
+            // #109: окно загрязнено — сбой начался раньше окна, чистой базы нет, но есть сезонная норма.
+            MetricDeviation old = oldFault(series, raw, seasonal, unique.values(), split);
+            if (old != null) {
+                candidates.add(new Candidate(series.item().kind(), old));
+                continue;
+            }
+
             List<MetricSeries.Point> residuals = baseline.stream().filter(p -> seasonal.at(p.time()) != null)
                     .map(p -> new MetricSeries.Point(p.time(), p.value() - seasonal.at(p.time()).center())).toList();
             Baseline residual = residuals.size() >= MIN_BASELINE ? baseline(residuals) : null;
@@ -45,13 +58,23 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             MetricSeries.Point first = null, previous = null;
             int count = 0, direction = 0;
             double firstExpected = 0, runStrength = 0;
+            MetricBasis firstBasis = MetricBasis.RAW;
             for (MetricSeries.Point point : unique.values()) {
                 if (point.time().isBefore(split)) {
                     continue;
                 }
                 Stats slot = residual == null ? null : seasonal.at(point.time());
-                double expected = slot == null ? raw.expected(point.time()) : slot.center() + residual.expected(point.time());
-                double spread = slot == null ? raw.spread() : Math.max(residual.spread(), slot.spread());
+                MetricBasis basis;
+                double expected, spread;
+                if (slot == null) {
+                    basis = MetricBasis.RAW;
+                    expected = raw.expected(point.time());
+                    spread = raw.spread();
+                } else {
+                    basis = seasonal.basis(point.time());
+                    expected = slot.center() + residual.expected(point.time());
+                    spread = Math.max(residual.spread(), slot.spread());
+                }
                 double scale = Math.max(spread, Math.max(Math.abs(expected) * 0.05, 1e-9));
                 double z = (point.value() - expected) / scale;
                 if (!Double.isFinite(z) || Math.abs(z) <= THRESHOLD) {
@@ -65,6 +88,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                         || Duration.between(previous.time(), point.time()).toMillis() / 1000.0 > maxGap) {
                     first = point;
                     firstExpected = expected;
+                    firstBasis = basis;
                     count = 0;
                     direction = sign;
                     runStrength = Double.POSITIVE_INFINITY;
@@ -73,16 +97,125 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                 count++;
                 runStrength = Math.min(runStrength, Math.abs(z));
                 if (count == RUN) {
-                    result.add(new MetricDeviation(series.item().host(), series.item().itemId(),
-                            series.item().name(), series.item().units(), firstExpected, first.value(),
-                            first.time(), runStrength));
+                    candidates.add(new Candidate(series.item().kind(), new MetricDeviation(
+                            series.item().host(), series.item().itemId(), series.item().name(),
+                            series.item().units(), firstExpected, first.value(), first.time(), runStrength, firstBasis)));
                     break;
                 }
             }
         }
-        result.sort(Comparator.comparing(MetricDeviation::startedAt)
-                .thenComparing(MetricDeviation::host).thenComparing(MetricDeviation::itemId));
-        return result;
+        Map<String, Double> traffic = trafficFactors(candidates);
+        return candidates.stream()
+                .filter(c -> !followsTraffic(c, traffic))
+                .map(Candidate::deviation)
+                .sorted(Comparator.comparing(MetricDeviation::startedAt)
+                        .thenComparing(MetricDeviation::host).thenComparing(MetricDeviation::itemId))
+                .toList();
+    }
+
+    private record Candidate(MetricKind kind, MetricDeviation deviation) { }
+
+    /**
+     * #110: множитель роста опорного счётчика трафика на хосте. Опорный счётчик — самый крупный по
+     * объёму {@link MetricKind#COUNTER} (наибольшее {@code expected}; запросы/байты численно больше
+     * счётчика ошибок), а его рост и есть «трафик вырос в N раз». Возвращается {@code host → N}
+     * только для роста вверх ({@code N > 1}).
+     */
+    private static Map<String, Double> trafficFactors(List<Candidate> candidates) {
+        Map<String, Double> factors = new HashMap<>();
+        Map<String, Double> dominantExpected = new HashMap<>();
+        for (Candidate c : candidates) {
+            if (c.kind() != MetricKind.COUNTER) {
+                continue;
+            }
+            MetricDeviation d = c.deviation();
+            if (!(d.expected() > 0) || !(d.actual() > d.expected())) {
+                continue;
+            }
+            String host = d.host();
+            if (d.expected() > dominantExpected.getOrDefault(host, 0.0)) {
+                dominantExpected.put(host, d.expected());
+                factors.put(host, d.actual() / d.expected());
+            }
+        }
+        return factors;
+    }
+
+    /** Счётчик, выросший не быстрее трафика, — объём, а не собственный сбой сервиса (#110). */
+    private static boolean followsTraffic(Candidate candidate, Map<String, Double> traffic) {
+        if (candidate.kind() != MetricKind.COUNTER) {
+            return false;
+        }
+        MetricDeviation d = candidate.deviation();
+        if (!(d.expected() > 0) || !(d.actual() > d.expected())) {
+            return false;
+        }
+        Double factor = traffic.get(d.host());
+        return factor != null && d.actual() / d.expected() <= factor * TRAFFIC_TOLERANCE;
+    }
+
+    /**
+     * #109: старое обнаружение. Окно загрязнено (его уровень далёк от сезонной нормы), но по длинной
+     * истории виден момент начала непрерывного сбоя — отдаём отклонение с нормой из сезонности и
+     * началом из трендов. Без сезонности или без чистой истории возвращает null (честная неопределённость).
+     */
+    private static MetricDeviation oldFault(MetricSeries series, Baseline raw, Seasonal seasonal,
+                                            Collection<MetricSeries.Point> points, Instant split) {
+        Stats slot = seasonal.at(split);
+        if (slot == null) {
+            return null;
+        }
+        double rawLevel = raw.expected(split);
+        double scale = Math.max(slot.spread(), Math.max(Math.abs(slot.center()) * 0.05, 1e-9));
+        if (Math.abs(rawLevel - slot.center()) <= THRESHOLD * scale) {
+            return null;
+        }
+        Instant onset = onsetFromTrends(seasonal, series.trends(), split);
+        if (onset == null) {
+            return null;
+        }
+        List<Double> post = new ArrayList<>();
+        for (MetricSeries.Point p : points) {
+            if (!p.time().isBefore(split) && Double.isFinite(p.value())) {
+                post.add(p.value());
+            }
+        }
+        if (post.isEmpty()) {
+            return null;
+        }
+        double faultLevel = median(post);
+        Stats onsetSlot = seasonal.at(onset);
+        double expected = onsetSlot == null ? slot.center() : onsetSlot.center();
+        double spread = onsetSlot == null ? slot.spread() : onsetSlot.spread();
+        double strength = Math.abs(faultLevel - expected) / Math.max(spread, Math.max(Math.abs(expected) * 0.05, 1e-9));
+        return new MetricDeviation(series.item().host(), series.item().itemId(), series.item().name(),
+                series.item().units(), expected, faultLevel, onset, strength, seasonal.basis(split));
+    }
+
+    /** Первый час непрерывного отклонения, тянущегося до split; null без текущего сбоя или чистой нормы. */
+    private static Instant onsetFromTrends(Seasonal seasonal, List<MetricSeries.HourlyTrend> trends, Instant split) {
+        List<MetricSeries.HourlyTrend> ordered = trends.stream()
+                .filter(t -> !t.start().isAfter(split) && t.samples() > 0 && Double.isFinite(t.avg()))
+                .sorted(Comparator.comparing(MetricSeries.HourlyTrend::start))
+                .toList();
+        if (ordered.isEmpty() || !deviates(ordered.get(ordered.size() - 1), seasonal)) {
+            return null;
+        }
+        for (int i = ordered.size() - 2; i >= 0; i--) {
+            if (!deviates(ordered.get(i), seasonal)) {
+                return ordered.get(i + 1).start();
+            }
+        }
+        return null;
+    }
+
+    private static boolean deviates(MetricSeries.HourlyTrend trend, Seasonal seasonal) {
+        Stats slot = seasonal.at(trend.start());
+        if (slot == null) {
+            return false;
+        }
+        double scale = Math.max(slot.spread(), Math.max(Math.abs(slot.center()) * 0.05, 1e-9));
+        return Math.abs(trend.avg() - slot.center()) > THRESHOLD * scale;
     }
 
     /** Bounded Theil–Sen slope: a few historical outliers do not turn a ramp into a fault. */
@@ -170,6 +303,17 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         Stats at(Instant time) {
             var hour = time.atZone(ZoneOffset.UTC);
             return weekly.getOrDefault(hour.getDayOfWeek().getValue() * 24 + hour.getHour(), daily.get(hour.getHour()));
+        }
+
+        MetricBasis basis(Instant time) {
+            var hour = time.atZone(ZoneOffset.UTC);
+            if (weekly.containsKey(hour.getDayOfWeek().getValue() * 24 + hour.getHour())) {
+                return MetricBasis.WEEKLY;
+            }
+            if (daily.containsKey(hour.getHour())) {
+                return MetricBasis.DAILY;
+            }
+            return null;
         }
     }
 }
