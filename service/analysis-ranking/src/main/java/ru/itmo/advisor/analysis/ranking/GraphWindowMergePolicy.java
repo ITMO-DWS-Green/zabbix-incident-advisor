@@ -8,6 +8,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
@@ -34,6 +36,8 @@ import ru.itmo.advisor.domain.port.IncidentMergePolicy;
  */
 public class GraphWindowMergePolicy implements IncidentMergePolicy {
 
+    private static final Logger LOG = LoggerFactory.getLogger(GraphWindowMergePolicy.class);
+
     private final Duration window;
 
     public GraphWindowMergePolicy(Duration window) {
@@ -56,15 +60,31 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
      * Разрыв в телеметрии не дробит эпизод: повторное срабатывание того же триггера без восстановления
      * — та же проблема, даже если время вышло за окно объединения. Если прежняя проблема уже закрылась,
      * новое срабатывание — новый инцидент.
+     *
+     * <p>Время здесь не ограничено: «залипшая» открытая проблема поглощает срабатывания того же триггера
+     * неограниченно долго. Объединения за пределами даже «поздней причины» ({@code 2 × window}) логируем —
+     * так застой телеметрии (события не закрываются) виден в логах.
      */
     private boolean sameTriggerContinuation(Problem problem, Incident incident) {
         for (Problem existing : incident.problems()) {
             if (existing.isOpen() && existing.triggerName().equals(problem.triggerName())
                     && sharesHost(existing, problem)) {
+                logBeyondWindow(problem, incident);
                 return true;
             }
         }
         return false;
+    }
+
+    /** Продолжение за пределами временных правил — признак застоя телеметрии, делаем видимым. */
+    private void logBeyondWindow(Problem problem, Incident incident) {
+        Duration since = Duration.between(incident.startedAt(), problem.startedAt());
+        if (since.compareTo(window.multipliedBy(2)) > 0) {
+            LOG.info("Срабатывание {} на {} присоединено к инциденту {} как продолжение того же сбоя: "
+                            + "прошло {} с начала инцидента (окно объединения {}) — проверьте, "
+                            + "закрываются ли события триггера",
+                    problem.triggerName(), problem.hostNames(), incident.id(), since, window);
+        }
     }
 
     private static boolean sharesHost(Problem a, Problem b) {

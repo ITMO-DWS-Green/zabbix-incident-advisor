@@ -184,12 +184,17 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             return null;
         }
         double faultLevel = median(post);
+        // Норма и basis — из одного слота: если onset попал в другой сезонный слот, чем split,
+        // норма берётся по onset, и basis должен описывать именно её (#109).
         Stats onsetSlot = seasonal.at(onset);
-        double expected = onsetSlot == null ? slot.center() : onsetSlot.center();
-        double spread = onsetSlot == null ? slot.spread() : onsetSlot.spread();
+        boolean normFromOnset = onsetSlot != null;
+        Stats normSlot = normFromOnset ? onsetSlot : slot;
+        double expected = normSlot.center();
+        double spread = normSlot.spread();
         double strength = Math.abs(faultLevel - expected) / Math.max(spread, Math.max(Math.abs(expected) * 0.05, 1e-9));
+        MetricBasis basis = seasonal.basis(normFromOnset ? onset : split);
         return new MetricDeviation(series.item().host(), series.item().itemId(), series.item().name(),
-                series.item().units(), expected, faultLevel, onset, strength, seasonal.basis(split));
+                series.item().units(), expected, faultLevel, onset, strength, basis);
     }
 
     /** Первый час непрерывного отклонения, тянущегося до split; null без текущего сбоя или чистой нормы. */

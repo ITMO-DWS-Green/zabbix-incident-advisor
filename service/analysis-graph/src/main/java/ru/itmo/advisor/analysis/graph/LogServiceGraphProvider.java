@@ -61,10 +61,12 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
             edges.putIfAbsent(host.host(), new LinkedHashSet<>());
         }
 
-        Set<String> names = new LinkedHashSet<>();
+        // Имена хостов известны до цикла по логам — компилируем по одному паттерну на хост,
+        // а не на каждую пару (строка лога × имя хоста).
+        Map<String, Pattern> namePatterns = new LinkedHashMap<>();
         for (HostInfo host : hosts) {
             if (!isAmbiguous(host.host())) {
-                names.add(host.host());
+                namePatterns.put(host.host(), hostPattern(host.host()));
             }
         }
 
@@ -75,8 +77,9 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
                 if (!DEPENDENCY_SIGNAL.matcher(text).find()) {
                     continue;
                 }
-                for (String to : names) {
-                    if (to.equals(from) || !mentions(text, to)) {
+                for (Map.Entry<String, Pattern> name : namePatterns.entrySet()) {
+                    String to = name.getKey();
+                    if (to.equals(from) || !name.getValue().matcher(text).find()) {
                         continue;
                     }
                     edges.computeIfAbsent(from, k -> new LinkedHashSet<>()).add(to);
@@ -93,8 +96,7 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
     }
 
     /** Имя хоста как отдельное слово, без учёта регистра. */
-    private static boolean mentions(String text, String host) {
-        return Pattern.compile("\\b" + Pattern.quote(host) + "\\b", Pattern.CASE_INSENSITIVE)
-                .matcher(text).find();
+    private static Pattern hostPattern(String host) {
+        return Pattern.compile("\\b" + Pattern.quote(host) + "\\b", Pattern.CASE_INSENSITIVE);
     }
 }

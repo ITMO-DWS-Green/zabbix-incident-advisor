@@ -155,6 +155,15 @@ public class EvaluationRunService {
                         .map(host -> new Suspect(host, 0, null, List.of())).toList(), List.of(), List.of(), null,
                         input.completedAt()) : null;
         return new Incident(input.id(), 0, "", 0, List.of(), List.of(), input.startedAt(), null,
-                IncidentStatus.OPEN, AnalysisStatus.valueOf(input.analysisStatus()), analysis, null, problems);
+                IncidentStatus.OPEN, analysisStatus(input.analysisStatus()), analysis, null, problems);
+    }
+
+    /** Значение из БД — только из множества {@link AnalysisStatus}, иначе понятная ошибка вместо 500. */
+    private static AnalysisStatus analysisStatus(String value) {
+        try {
+            return AnalysisStatus.valueOf(value);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new Validation("Повреждённые данные: некорректный analysis_status");
+        }
     }
 }
