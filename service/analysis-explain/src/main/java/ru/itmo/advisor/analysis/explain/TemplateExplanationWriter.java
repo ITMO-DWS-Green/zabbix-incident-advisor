@@ -78,10 +78,25 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                 .append(" с ").append(d.startedAt()).append('\n'));
         if (!logs.isEmpty()) {
             sb.append("\nЛоги:\n");
-            sb.append(logs.stream().map(l -> "- " + l.host() + ": " + l.example() + " (" + l.count() + " раз)")
+            sb.append(logs.stream().map(l -> "- " + l.host() + ": " + l.example() + " (" + l.count() + " раз)" + comparison(l))
                     .collect(Collectors.joining("\n")));
         }
         return sb.toString();
+    }
+
+    private static String comparison(LogEvidence log) {
+        var a = log.assessment();
+        if (a == null) return "";
+        return ". " + a.reason() + ". Фон " + period(a.baseline()) + ", в эпизоде " + period(a.observed())
+                + ". " + a.limitation();
+    }
+
+    private static String period(LogEvidence.Period p) {
+        String value = "%d за %.1f с".formatted(p.count(), p.seconds());
+        if (p.perMinute() != null) value += " (%.2f/мин)".formatted(p.perMinute());
+        if (p.linesPerRequest() != null) value += ", %.3f строк/запрос".formatted(p.linesPerRequest());
+        if (p.serverErrorFraction() != null) value += ", %.2f%% запросов с 5xx".formatted(100 * p.serverErrorFraction());
+        return value;
     }
 
     private static String firstSentences(String text) {

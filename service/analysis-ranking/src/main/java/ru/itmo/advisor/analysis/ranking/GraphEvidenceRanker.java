@@ -36,7 +36,7 @@ public final class GraphEvidenceRanker implements SuspectRanker {
             }
         }
         for (LogEvidence log : logs) {
-            if (scope.contains(log.host()) && log.count() > 0 && context.window().contains(log.firstSeen())) {
+            if (log.supportsRanking() && scope.contains(log.host()) && log.count() > 0 && context.window().contains(log.firstSeen())) {
                 Evidence e = evidence.computeIfAbsent(log.host(), k -> new Evidence());
                 e.logs.add(log);
                 // An existing pattern's first line does not date its increase in frequency.

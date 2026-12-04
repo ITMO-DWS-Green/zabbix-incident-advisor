@@ -83,6 +83,9 @@ class ZabbixContextSourceTest {
                 .load(closed, ServiceGraph.empty(), NOW, List.of(oldEnd));
         assertThat(raw.logs().getFirst().lines()).extracting(l -> l.text()).containsExactly("old", "old", "current");
         assertThat(raw.window().to()).isEqualTo(end);
+        // Initial saturated response is replaced by the two slices. Only the capped final slice is uncertain.
+        assertThat(raw.logs().getFirst().missingHistory()).singleElement().satisfies(w ->
+                assertThat(w.from()).isEqualTo(oldEnd));
     }
 
     @Test

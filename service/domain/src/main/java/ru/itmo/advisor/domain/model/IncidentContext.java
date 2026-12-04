@@ -35,8 +35,12 @@ public record IncidentContext(
 
     /** Триггер может запаздывать. При короткой истории оставляем половину предыстории для оценки нормы. */
     public Instant symptomStart() {
-        Duration half = Duration.between(window.from(), incident.startedAt()).dividedBy(2);
-        return incident.startedAt().minus(half.compareTo(MAX_TRIGGER_LEAD) < 0 ? half : MAX_TRIGGER_LEAD);
+        return symptomStart(window, incident.startedAt());
+    }
+
+    public static Instant symptomStart(TimeWindow window, Instant startedAt) {
+        Duration half = Duration.between(window.from(), startedAt).dividedBy(2);
+        return startedAt.minus(half.compareTo(MAX_TRIGGER_LEAD) < 0 ? half : MAX_TRIGGER_LEAD);
     }
 
     public List<MetricSeries> metricsOf(String host) {

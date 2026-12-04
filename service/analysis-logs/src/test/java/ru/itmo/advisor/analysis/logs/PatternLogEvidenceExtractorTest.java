@@ -67,7 +67,7 @@ class PatternLogEvidenceExtractorTest {
     }
 
     @Test
-    void repeatedFaultStillShowsItsErrorsWhenThePatternIsAlreadyInTheBaseline() {
+    void fallingErrorRateDoesNotImplicateHost() {
         // прошлый сбой закончился минуты назад: его строки в базовой линии, роста в 5 раз нет
         Lines database = new Lines("database");
         for (int s = -840; s < -400; s += 2) {
@@ -75,11 +75,7 @@ class PatternLogEvidenceExtractorTest {
         }
         database.every(0, 3, "ERROR", "r.i.t.chaos.ChaosFilter", "Unhandled exception while processing GET /api/orders/{n}: Deadlock");
 
-        assertThat(extractor.extract(context(database))).singleElement().satisfies(e -> {
-            assertThat(e.newInWindow()).isFalse();
-            assertThat(e.count()).isEqualTo(21);
-            assertThat(e.example()).contains(" ERROR [database] ");
-        });
+        assertThat(extractor.extract(context(database))).isEmpty();
     }
 
     @Test
@@ -111,13 +107,13 @@ class PatternLogEvidenceExtractorTest {
     void patternThatSurgedIsEvidenceButNotNew() {
         Lines orders = new Lines("orders");
         orders.every(-840, 90, "WARN", "r.i.t.client.Retry", "Retry {n} for payments");
-        orders.every(0, 3, "WARN", "r.i.t.client.Retry", "Retry {n} for payments");
+        for (int t = -240; t < 60; t += 3) orders.at(t, "WARN", "r.i.t.client.Retry", "Retry {n} for payments");
 
         List<LogEvidence> evidence = extractor.extract(context(orders));
 
         assertThat(evidence).singleElement().satisfies(e -> {
             assertThat(e.newInWindow()).isFalse();
-            assertThat(e.count()).isEqualTo(25);
+            assertThat(e.count()).isEqualTo(104);
             assertThat(e.pattern()).isEqualTo("Retry <N> for payments");
         });
     }
