@@ -5,18 +5,20 @@ import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.START;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.WINDOW;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.incident;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.logSeries;
+import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.sustainedChange;
 
-import java.util.List;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
+import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.CallObservation;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogSeries;
-import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.*;
@@ -29,9 +31,14 @@ class DependencyEvidenceTest {
 
     @Test
     void twoClientsWithMissingDatabaseTelemetryGiveWeakerHypothesisThanDirectMetric() {
-        var replay = replay(List.of(DB, ORDERS, PAYMENTS), List.of(),
-                series("orders", FAILURE, 200), series("payments", FAILURE, 1));
-        var indirect = replay.rank(List.of()).getFirst();
+        var databaseLatency = sustainedChange("database", "Latency", WINDOW, START, 10, 300);
+        var withTelemetry = replay(List.of(DB, ORDERS, PAYMENTS), List.of(),
+                series("orders", FAILURE, 200), series("payments", FAILURE, 1),
+                series("database", "ERROR Pool exhausted", 1));
+        var full = withTelemetry.withTelemetry(List.of(databaseLatency), withTelemetry.context.logs());
+        var replay = full.withTelemetry(List.of(), full.context.logs().stream()
+                .filter(s -> !s.item().host().equals("database")).toList());
+        var indirect = replay.rank().getFirst();
         assertThat(indirect.host()).isEqualTo("database");
         assertThat(indirect.hypothesis().location()).isEqualTo(Suspect.Location.SERVICE);
         assertThat(indirect.hypothesis().telemetry()).isEqualTo(Suspect.Telemetry.NO_DATA);
@@ -39,19 +46,20 @@ class DependencyEvidenceTest {
         assertThat(indirect.hypothesis().alternatives()).contains("Общий прокси");
         assertThat(replay.calls()).hasSize(2).allMatch(CallObservation::independentEdge);
 
-        var direct = replay.rank(List.of(new MetricDeviation("database", "m", "Latency", "ms",
-                10, 300, START, 15))).getFirst();
+        var direct = full.rank().getFirst();
         assertThat(direct.host()).isEqualTo("database");
         assertThat(direct.hypothesis().telemetry()).isEqualTo(Suspect.Telemetry.DIRECT_SIGNAL);
         assertThat(direct.score()).isGreaterThan(indirect.score());
+        assertThat(direct.reasons()).anyMatch(r -> r.contains("Latency")).noneMatch(r -> r.contains("нет метрик"));
+        assertThat(indirect.reasons()).anyMatch(r -> r.contains("нет метрик и логов database"));
     }
 
     @Test
     void concurrentSuccessSeparatesClientPathFromDatabaseFailure() {
         var result = replay(List.of(DB, ORDERS, PAYMENTS), List.of(), series("orders", FAILURE, 50),
                 series("payments", "INFO downstream db.internal responded 200", 1));
-        assertThat(result.rank(List.of()).getFirst().hypothesis().location()).isEqualTo(Suspect.Location.PATH);
-        assertThat(result.rank(List.of())).noneMatch(s -> s.host().equals("database"));
+        assertThat(result.rank().getFirst().hypothesis().location()).isEqualTo(Suspect.Location.PATH);
+        assertThat(result.rank()).noneMatch(s -> s.host().equals("database"));
         assertThat(result.calls()).anyMatch(c -> c.caller().equals("payments") && c.kind() == CallObservation.Kind.SUCCESS);
     }
 
@@ -62,7 +70,7 @@ class DependencyEvidenceTest {
                 series("orders", FAILURE, 1), series("payments", FAILURE, 1));
         assertThat(result.calls()).allSatisfy(c -> assertThat(c.targets()).extracting(CallObservation.Target::host)
                 .containsExactly("database", "replica"));
-        assertThat(result.rank(List.of())).allMatch(s -> s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA);
+        assertThat(result.rank()).allMatch(s -> s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA);
     }
 
     @Test
@@ -74,7 +82,7 @@ class DependencyEvidenceTest {
             assertThat(c.independentEdge()).isFalse();
             assertThat(c.firstSeen()).isEqualTo(c.lastSeen());
         });
-        assertThat(result.rank(List.of())).noneMatch(s -> s.host().equals("database"));
+        assertThat(result.rank()).noneMatch(s -> s.host().equals("database"));
     }
 
     @Test
@@ -83,10 +91,21 @@ class DependencyEvidenceTest {
                 series("orders", "ERROR timeout traceId=123", 1),
                 series("payments", "ERROR downstream db.internal responded 400", 1));
         assertThat(result.calls()).singleElement().satisfies(c -> assertThat(c.kind()).isEqualTo(CallObservation.Kind.CLIENT_ERROR));
-        assertThat(result.rank(List.of())).noneMatch(s -> s.host().equals("database"));
+        assertThat(result.rank()).noneMatch(s -> s.host().equals("database"));
         var empty = replay(List.of(DB, ORDERS, PAYMENTS), List.of());
         assertThat(empty.calls()).isEmpty();
-        assertThat(empty.rank(List.of())).singleElement().satisfies(s -> assertThat(s.score()).isEqualTo(0.1));
+        assertThat(empty.rank()).singleElement().satisfies(s -> assertThat(s.score()).isEqualTo(0.1));
+    }
+
+    @Test
+    void sharedTraceIdWithoutAddressOrSpanRelationshipDoesNotImplicateDatabase() {
+        var replay = replay(List.of(DB, ORDERS, PAYMENTS), List.of(),
+                series("orders", "{\"traceId\":\"shared\",\"spanId\":\"orders\",\"message\":\"timeout\"}", 1),
+                series("payments", "{\"traceId\":\"shared\",\"spanId\":\"payments\",\"message\":\"timeout\"}", 1));
+        assertThat(replay.calls()).isEmpty();
+        assertThat(replay.context.graph().dependencies("orders")).containsExactly("database");
+        assertThat(replay.rank()).noneMatch(s -> s.host().equals("database"));
+        assertThat(replay.rank()).allMatch(s -> s.score() < 0.4);
     }
 
     @Test
@@ -94,14 +113,14 @@ class DependencyEvidenceTest {
         var replay = replay(List.of(DB, ORDERS, PAYMENTS), List.of(), series("orders", FAILURE, 1),
                 logSeries("payments", List.of(new LogSeries.Line(START.minusSeconds(150), FAILURE, null, null))));
         assertThat(replay.calls()).hasSize(2);
-        assertThat(replay.rank(List.of())).noneMatch(s -> s.host().equals("database"));
+        assertThat(replay.rank()).noneMatch(s -> s.host().equals("database"));
     }
 
     @Test
     void resultJsonCarriesReasonsObserversAndResolutionSources() throws Exception {
         var replay = replay(List.of(DB, ORDERS, PAYMENTS), List.of(),
                 series("orders", FAILURE, 1), series("payments", FAILURE, 1));
-        var result = new AnalysisResult(START, replay.context.scope(), replay.rank(List.of()), List.of(), List.of(),
+        var result = new AnalysisResult(START, replay.context.scope(), replay.rank(), List.of(), List.of(),
                 null, START, replay.context.graph().snapshot(), null, replay.calls());
         var json = new ObjectMapper().findAndRegisterModules();
         var publicResult = json.readTree(json.writeValueAsBytes(result));
@@ -122,7 +141,13 @@ class DependencyEvidenceTest {
 
     private static Replay replay(List<HostInfo> hosts, List<Call> edges, LogSeries... streams) {
         var catalog = new Catalog(WINDOW.from(), hosts);
-        var graph = new TagServiceGraphProvider().build(new Input(WINDOW.to(), catalog, edges, List.of(), List.of()));
+        var parser = new GraphLogReader(new ObjectMapper());
+        for (var stream : streams) {
+            for (var line : stream.lines()) {
+                parser.read(stream.item().host(), stream.item().itemId(), line.time(), line.text());
+            }
+        }
+        var graph = new TagServiceGraphProvider().build(new Input(WINDOW.to(), catalog, edges, parser.spans, List.of()));
         var context = new IncidentContext(incident(5, "orders", "5xx", START), WINDOW, graph,
                 hosts.stream().map(HostInfo::host).toList(), List.of(), List.of(streams));
         return new Replay(context, catalog);
@@ -133,7 +158,13 @@ class DependencyEvidenceTest {
             return DependencyEvidence.observe(context, catalog, new PatternLogEvidenceExtractor().extract(context));
         }
 
-        List<Suspect> rank(List<MetricDeviation> deviations) {
+        Replay withTelemetry(List<MetricSeries> metrics, List<LogSeries> logs) {
+            return new Replay(new IncidentContext(context.incident(), context.window(), context.graph(),
+                    context.scope(), metrics, logs), catalog);
+        }
+
+        List<Suspect> rank() {
+            var deviations = new RobustDeviationDetector().detect(context);
             var logs = new PatternLogEvidenceExtractor().extract(context);
             var direct = new GraphEvidenceRanker().rank(context, deviations, logs);
             return DependencyEvidence.localize(context, deviations, logs, calls(), direct);
