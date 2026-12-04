@@ -75,6 +75,16 @@ class LogGrowthReplayTest {
     }
 
     @Test
+    void risingMeasured5xxSharePreventsLoadOnlyConclusion() {
+        var c = replay(STABLE, DOUBLE, 10, 20);
+        var points = c.metrics().getLast().points().stream().map(p -> new MetricSeries.Point(p.time(),
+                p.time().isBefore(SPLIT) ? 0.1 : 0.3)).toList();
+        var metrics = List.of(c.metrics().getFirst(), metric("testserver.error_rate", points));
+        var e = extract(new IncidentContext(c.incident(), c.window(), c.graph(), c.scope(), metrics, c.logs())).getFirst();
+        assertThat(e.assessment().strength()).isEqualTo(LogEvidence.Strength.STRONG);
+    }
+
+    @Test
     void longerObservationAndMissingDenominator() {
         var e = extract(replay(STABLE, new int[]{100,100,100,100,100,100,100,100}, 10, 0)).getFirst();
         assertThat(e.supportsRanking()).isTrue();

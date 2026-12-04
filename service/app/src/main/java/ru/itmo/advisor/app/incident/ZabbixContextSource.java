@@ -122,7 +122,10 @@ public class ZabbixContextSource implements ContextSource {
                     if (rows.size() >= cfg.historyLimit()) {
                         // history.get sorts by whole seconds. The oldest returned second can be partial.
                         long oldest = rows.stream().mapToLong(HistoryRecord::clock).min().orElseThrow();
-                        missing.add(new TimeWindow(from, Instant.ofEpochSecond(oldest + 1)));
+                        Instant incompleteUntil = Instant.ofEpochSecond(oldest + 1);
+                        Instant sliceEnd = till.isBefore(window.to()) ? till.plusNanos(1) : window.to();
+                        if (incompleteUntil.isAfter(sliceEnd)) incompleteUntil = sliceEnd;
+                        if (from.isBefore(incompleteUntil)) missing.add(new TimeWindow(from, incompleteUntil));
                     }
                     return rows;
                 }, missing::clear);
