@@ -109,17 +109,30 @@ public class ZabbixContextSource implements ContextSource {
                             trends.getOrDefault(itemId, List.of()))));
         }
 
+        var logBoundaries = new ArrayList<>(boundaries);
+        logBoundaries.add(IncidentContext.symptomStart(window, incident.startedAt()));
         List<LogSeries> logSeries = new ArrayList<>();
         // По одному элементу и самые свежие: у шумного сбоя строк десятки тысяч, общий лимит на все сервисы
         // с начала окна отдал бы только старые строки и не оставил в разборе сам сбой.
         for (ValueType type : List.of(ValueType.LOG, ValueType.TEXT, ValueType.CHAR)) {
             for (String itemId : idsOf(logs, items, type)) {
-                List<HistoryRecord> records = history(window, boundaries, (from, till) ->
-                        zabbix.latestHistory(type, List.of(itemId), from, till, cfg.historyLimit()));
+                List<TimeWindow> missing = new ArrayList<>();
+                List<HistoryRecord> records = history(window, logBoundaries, (from, till) -> {
+                    var rows = zabbix.latestHistory(type, List.of(itemId), from, till, cfg.historyLimit());
+                    if (rows.size() >= cfg.historyLimit()) {
+                        // history.get sorts by whole seconds. The oldest returned second can be partial.
+                        long oldest = rows.stream().mapToLong(HistoryRecord::clock).min().orElseThrow();
+                        Instant incompleteUntil = Instant.ofEpochSecond(oldest + 1);
+                        Instant sliceEnd = till.isBefore(window.to()) ? till.plusNanos(1) : window.to();
+                        if (incompleteUntil.isAfter(sliceEnd)) incompleteUntil = sliceEnd;
+                        if (from.isBefore(incompleteUntil)) missing.add(new TimeWindow(from, incompleteUntil));
+                    }
+                    return rows;
+                }, missing::clear);
                 if (!records.isEmpty()) {
                     logSeries.add(new LogSeries(logs.get(itemId),
                             records.stream().map(r -> new LogSeries.Line(time(r), r.value(), r.severity(), r.source()))
-                                    .toList()));
+                                    .toList(), missing));
                 }
             }
         }
@@ -130,11 +143,17 @@ public class ZabbixContextSource implements ContextSource {
     /** Шум прошлого эпизода не должен израсходовать лимит записей для нормы и следующего сбоя. */
     private List<HistoryRecord> history(TimeWindow window, List<Instant> boundaries,
                                         BiFunction<Instant, Instant, List<HistoryRecord>> fetch) {
+        return history(window, boundaries, fetch, () -> {});
+    }
+
+    private List<HistoryRecord> history(TimeWindow window, List<Instant> boundaries,
+                                        BiFunction<Instant, Instant, List<HistoryRecord>> fetch, Runnable beforeRefetch) {
         List<HistoryRecord> first = fetch.apply(window.from(), window.to());
-        var cuts = boundaries.stream().filter(t -> t.isAfter(window.from()) && t.isBefore(window.to())).toList();
+        var cuts = boundaries.stream().filter(t -> t.isAfter(window.from()) && t.isBefore(window.to())).distinct().sorted().toList();
         if (first.size() < cfg.historyLimit() || cuts.isEmpty()) {
             return first.stream().filter(r -> window.contains(time(r))).toList();
         }
+        beforeRefetch.run();
         List<HistoryRecord> result = new ArrayList<>();
         Instant from = window.from();
         for (Instant to : java.util.stream.Stream.concat(cuts.stream(), java.util.stream.Stream.of(window.to())).toList()) {

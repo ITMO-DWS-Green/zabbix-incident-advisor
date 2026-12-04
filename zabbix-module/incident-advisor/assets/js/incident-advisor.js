@@ -748,9 +748,9 @@
 						a.deviations.map(m => [el('b', {}, m.host), m.metric, fmtNumber(m.expected),
 							el('span', {class: 'ia-strong-bad'}, fmtNumber(m.actual) + (m.units ? ' ' + m.units : '')),
 							this.offsetCell(d, m.startedAt)]), true),
-					this.tableSection('logs', 'Строки логов', a.logEvidence.length, ['Сервис', 'Строка', 'Раз', ''],
+					this.tableSection('logs', 'Строки логов', a.logEvidence.length, ['Сервис', 'Строка', 'Раз', 'Основание'],
 						a.logEvidence.map(l => [el('b', {}, l.host), el('code', {class: 'ia-code'}, l.example), l.count,
-							l.newInWindow ? pill('новая', 'warn') : '']), a.logEvidence.length > 0),
+							l.assessment ? l.assessment.reason + '. ' + l.assessment.limitation : (l.newInWindow ? pill('новая', 'warn') : '')]), a.logEvidence.length > 0),
 					a.explanation && a.explanation.details
 						? el('details', {class: 'ia-details', 'data-key': 'explain'},
 							el('summary', {}, 'Подробное объяснение'),

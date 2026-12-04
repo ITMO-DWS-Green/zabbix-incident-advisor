@@ -130,7 +130,7 @@ final class EpisodeAttribution {
         if (knownThrough == null || knownThrough.isAfter(cutoff)) return;
         saved.deviations().forEach(d -> add(other, d.host(), false, d.itemId(), null,
                 evidenceInterval(other, d.host(), d.startedAt(), cutoff), "Отклонение в разборе эпизода"));
-        saved.logEvidence().forEach(l -> add(other, l.host(), true, l.itemId(), l.pattern(),
+        saved.logEvidence().stream().filter(l -> l.supportsRanking()).forEach(l -> add(other, l.host(), true, l.itemId(), l.pattern(),
                 evidenceInterval(other, l.host(), l.firstSeen(), cutoff), "Шаблон ошибки в разборе эпизода"));
     }
 
@@ -169,7 +169,7 @@ final class EpisodeAttribution {
         boolean patterns = masks.stream().anyMatch(m -> m.pattern() != null || m.disputedNeighbour());
         var lines = series.lines().stream().filter(l -> window.contains(l.time()) && !excluded(masks, item, "LOG",
                 l.time(), null, patterns ? PatternLogEvidenceExtractor.evidencePattern(l.text()) : null)).toList();
-        return new LogSeries(item, lines);
+        return new LogSeries(item, lines, series.missingHistory());
     }
 
     private boolean excluded(List<Mask> masks, MonitoredItem item, String kind, Instant time, Instant until, String pattern) {
