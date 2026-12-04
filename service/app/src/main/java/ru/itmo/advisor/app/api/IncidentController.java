@@ -3,9 +3,9 @@ package ru.itmo.advisor.app.api;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -85,13 +85,13 @@ public class IncidentController {
     }
 
     @PostMapping("/{id}/reanalyze")
-    public ResponseEntity<Void> reanalyze(@PathVariable UUID id) {
-        if (incidents.find(id).isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
-        incidents.setAnalysisStatus(id, AnalysisStatus.PENDING);
-        scheduler.schedule(id, Duration.ZERO);
-        return ResponseEntity.accepted().build();
+    public ResponseEntity<?> reanalyze(@PathVariable UUID id) {
+        return switch (scheduler.reanalyze(id)) {
+            case ACCEPTED -> ResponseEntity.accepted().build();
+            case BUSY -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("error", "Разбор уже запланирован или выполняется"));
+            case NOT_FOUND -> ResponseEntity.notFound().build();
+        };
     }
 
     @PostMapping("/{id}/feedback")

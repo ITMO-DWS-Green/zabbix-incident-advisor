@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.app.storage.LabelRepository;
 import ru.itmo.advisor.app.storage.RetentionCleanup;
 import ru.itmo.advisor.domain.model.FaultLabel;
@@ -59,6 +60,30 @@ class ApiIntegrationTest {
 
     @Autowired
     LabelRepository labels;
+
+    @Autowired
+    IncidentRepository incidents;
+
+    @Test
+    @Transactional
+    void postgresOnlyLetsPendingAnalysisBeClaimedAndRunningAnalysisBlocksManualRequests() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, status, analysis_status)
+                VALUES (:id, 8400, '5xx', 3, now(), 'OPEN', 'PENDING')
+                """).param("id", id).update();
+
+        assertThat(incidents.tryStartAnalysis(id)).isTrue();
+        assertThat(incidents.tryStartAnalysis(id)).isFalse();
+        mvc.perform(post("/api/incidents/{id}/reanalyze", id).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").isNotEmpty());
+        assertThat(incidents.requeueInterruptedAnalysis(id)).isTrue();
+        assertThat(incidents.tryStartAnalysis(id)).isTrue();
+
+        mvc.perform(post("/api/incidents/{id}/reanalyze", UUID.randomUUID()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isNotFound());
+    }
 
     @Test
     @Transactional

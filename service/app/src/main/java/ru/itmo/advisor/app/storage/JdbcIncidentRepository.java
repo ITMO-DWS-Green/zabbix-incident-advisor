@@ -142,9 +142,24 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public void setAnalysisStatus(UUID id, AnalysisStatus status) {
-        jdbc.sql("UPDATE incident SET analysis_status = :s, updated_at = now() WHERE id = :id")
-                .param("s", status.name()).param("id", id).update();
+    public boolean queueAnalysis(UUID id) {
+        return jdbc.sql("UPDATE incident SET analysis_status = 'PENDING', updated_at = now() "
+                        + "WHERE id = :id AND analysis_status IN ('PENDING', 'DONE', 'FAILED')")
+                .param("id", id).update() == 1;
+    }
+
+    @Override
+    public boolean tryStartAnalysis(UUID id) {
+        return jdbc.sql("UPDATE incident SET analysis_status = 'RUNNING', updated_at = now() "
+                        + "WHERE id = :id AND analysis_status = 'PENDING'")
+                .param("id", id).update() == 1;
+    }
+
+    @Override
+    public boolean requeueInterruptedAnalysis(UUID id) {
+        return jdbc.sql("UPDATE incident SET analysis_status = 'PENDING', updated_at = now() "
+                        + "WHERE id = :id AND analysis_status = 'RUNNING'")
+                .param("id", id).update() == 1;
     }
 
     @Override

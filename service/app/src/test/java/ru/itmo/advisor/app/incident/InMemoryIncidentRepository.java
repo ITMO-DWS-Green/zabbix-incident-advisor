@@ -85,9 +85,28 @@ class InMemoryIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public void setAnalysisStatus(UUID id, AnalysisStatus s) {
+    public boolean queueAnalysis(UUID id) {
+        return transition(id, AnalysisStatus.PENDING, AnalysisStatus.PENDING, AnalysisStatus.DONE,
+                AnalysisStatus.FAILED);
+    }
+
+    @Override
+    public boolean tryStartAnalysis(UUID id) {
+        return transition(id, AnalysisStatus.RUNNING, AnalysisStatus.PENDING);
+    }
+
+    @Override
+    public boolean requeueInterruptedAnalysis(UUID id) {
+        return transition(id, AnalysisStatus.PENDING, AnalysisStatus.RUNNING);
+    }
+
+    private synchronized boolean transition(UUID id, AnalysisStatus next, AnalysisStatus... allowed) {
         Incident i = byId.get(id);
-        byId.put(id, with(i, s, i.analysis(), i.analysisError()));
+        if (i == null || !List.of(allowed).contains(i.analysisStatus())) {
+            return false;
+        }
+        byId.put(id, with(i, next, i.analysis(), i.analysisError()));
+        return true;
     }
 
     @Override

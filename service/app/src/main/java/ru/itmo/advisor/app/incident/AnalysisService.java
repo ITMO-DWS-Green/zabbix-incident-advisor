@@ -70,10 +70,9 @@ public class AnalysisService {
 
     public void analyze(UUID incidentId) {
         Incident incident = incidents.find(incidentId).orElse(null);
-        if (incident == null) {
+        if (incident == null || !incidents.tryStartAnalysis(incidentId)) {
             return;
         }
-        incidents.setAnalysisStatus(incidentId, AnalysisStatus.RUNNING);
         AnalysisResult result;
         try {
             Instant now = clock.instant();

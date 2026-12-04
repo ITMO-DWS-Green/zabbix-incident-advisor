@@ -41,7 +41,11 @@ public interface IncidentRepository {
     /** Закрыть проблему; инцидент закрывается, когда закрыты все его проблемы. */
     void resolve(long problemEventId, Instant resolvedAt);
 
-    void setAnalysisStatus(UUID id, AnalysisStatus status);
+    boolean queueAnalysis(UUID id);
+
+    boolean tryStartAnalysis(UUID id);
+
+    boolean requeueInterruptedAnalysis(UUID id);
 
     void saveAnalysis(UUID id, AnalysisResult result);
 
