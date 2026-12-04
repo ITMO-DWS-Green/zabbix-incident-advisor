@@ -89,12 +89,14 @@ public class AnalysisService {
                     props.analysis().graphDepth(), detector);
             List<MetricDeviation> deviations = detector.detect(context);
             List<LogEvidence> logs = logExtractor.extract(context);
-            List<Suspect> suspects = ranker.rank(context, deviations, logs);
+            var calls = DependencyEvidence.observe(context, catalog, logs);
+            List<Suspect> suspects = DependencyEvidence.localize(context, deviations, logs, calls,
+                    ranker.rank(context, deviations, logs));
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
             Instant completedAt = clock.instant();
             result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
-                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode());
+                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode(), calls);
             if (!incidents.saveAnalysis(incidentId, result)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());

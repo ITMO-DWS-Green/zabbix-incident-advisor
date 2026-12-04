@@ -788,11 +788,12 @@
 					el('span', {class: 'ia-rank'}, n + 1),
 					el('div', {class: 'ia-suspect-main'},
 						el('div', {class: 'ia-suspect-row'},
-							el('span', {class: 'ia-suspect-host'}, s.host),
+							el('span', {class: 'ia-suspect-host'}, s.hypothesis?.location === 'PATH'
+								? s.host + ' → ' + s.hypothesis.target : s.host),
 							s.firstDeviationAt ? el('span', {class: 'ia-muted'}, 'отклонился ', this.offsetCell(d, s.firstDeviationAt)) : null,
 							el('span', {class: 'ia-suspect-score'}, fmtNumber(s.score))),
 						el('div', {class: 'ia-bar'}, el('span', {style: `width:${Math.max(4, s.score / max * 100)}%`})),
-						s.reasons && s.reasons.length ? el('div', {class: 'ia-suspect-reasons'}, s.reasons.join(' · ')) : null)))));
+						s.reasons && s.reasons.length ? el('div', {class: 'ia-suspect-reasons'}, [...s.reasons, ...(s.hypothesis?.alternatives || [])].join(' · ')) : null)))));
 		}
 
 		offsetCell(d, iso) {

@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -37,8 +36,8 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
         builder.readTags();
         for (Call call : input.calls()) {
             if (builder.fresh(call.time())) {
-                String peer = endpoint(call.target());
-                builder.observe(call.caller(), peer, builder.aliases.getOrDefault(peer, Set.of()),
+                String peer = EndpointAliases.normalize(call.target());
+                builder.observe(call.caller(), peer, builder.aliases.resolve(peer),
                         Source.ADDRESSED_LOG, call.time(), "item " + call.itemId() + ", peer " + peer);
             }
         }
@@ -52,7 +51,7 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
 
     private static final class Builder {
         final Input input;
-        final Map<String, Set<String>> aliases = new HashMap<>();
+        final EndpointAliases aliases;
         final Set<String> hosts = new LinkedHashSet<>();
         final Map<String, Set<String>> configured = new HashMap<>();
         final Map<Pair, Edge> edges = new LinkedHashMap<>();
@@ -60,6 +59,7 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
 
         Builder(Input input) {
             this.input = input;
+            this.aliases = new EndpointAliases(input.catalog(), input.asOf());
         }
 
         void readTags() {
@@ -68,13 +68,8 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
             }
             for (HostInfo host : input.catalog().hosts()) {
                 hosts.add(host.host());
-                alias(host.host(), host.host());
-                alias(host.name(), host.host());
-                host.addresses().forEach(address -> alias(address, host.host()));
                 for (var tag : host.tags()) {
-                    if ("service_alias".equals(tag.tag())) {
-                        split(tag.value()).forEach(value -> alias(value, host.host()));
-                    } else if (TAG.equals(tag.tag())) {
+                    if (TAG.equals(tag.tag())) {
                         configured.computeIfAbsent(host.host(), k -> new LinkedHashSet<>()).addAll(split(tag.value()));
                     }
                 }
@@ -89,13 +84,6 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
                             "Техническое имя из depends_on отсутствует в каталоге");
                 }
             }));
-        }
-
-        void alias(String value, String host) {
-            String name = endpoint(value);
-            if (!name.isEmpty()) {
-                aliases.computeIfAbsent(name, k -> new LinkedHashSet<>()).add(host);
-            }
         }
 
         boolean fresh(Instant time) {
@@ -197,26 +185,6 @@ public class TagServiceGraphProvider implements ServiceGraphProvider {
     private static List<String> split(String value) {
         return value == null ? List.of() : Arrays.stream(value.split(",")).map(String::trim)
                 .filter(s -> !s.isEmpty()).toList();
-    }
-
-    /** Сравниваем только имя/IP узла; URL, порт и завершающая точка DNS не определяют сервис. */
-    private static String endpoint(String value) {
-        if (value == null) {
-            return "";
-        }
-        String host = value.trim().toLowerCase(Locale.ROOT);
-        int scheme = host.indexOf("://");
-        if (scheme >= 0) {
-            host = host.substring(scheme + 3);
-        }
-        host = host.split("[/?#]", 2)[0];
-        host = host.substring(host.lastIndexOf('@') + 1);
-        if (host.startsWith("[") && host.contains("]")) {
-            host = host.substring(1, host.indexOf(']'));
-        } else if (host.indexOf(':') == host.lastIndexOf(':')) {
-            host = host.replaceFirst(":\\d+$", "");
-        }
-        return host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
     }
 
     @Override
