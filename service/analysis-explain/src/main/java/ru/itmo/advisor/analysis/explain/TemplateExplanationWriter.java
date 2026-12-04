@@ -23,7 +23,8 @@ public class TemplateExplanationWriter implements ExplanationWriter {
 
     private static final String SYSTEM = """
             Ты помогаешь дежурному инженеру. Перепиши факты о сбое коротко и по-русски.
-            Используй только переданные факты, ничего не добавляй. Первая фраза — вероятный источник.
+            Используй только переданные факты, ничего не добавляй. Первая фраза — локализация сбоя или указание, что данных недостаточно.
+            Сохраняй различие между гипотезой о сервисе и гипотезой о пути вызова.
             """;
 
     private final LlmClient llm;
@@ -38,7 +39,8 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         String facts = facts(context, suspects, deviations, logs);
         String summary = suspects.isEmpty()
                 ? "Источник не определён: отклонений метрик не найдено."
-                : "Вероятный источник — " + suspects.get(0).host() + ". " + String.join("; ", suspects.get(0).reasons());
+                : (suspects.get(0).hypothesis() == null ? "Вероятный источник — " : "Гипотеза — ")
+                        + location(suspects.get(0)) + ". " + String.join("; ", suspects.get(0).reasons());
         String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
         if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
@@ -70,7 +72,7 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         sb.append("Проблема: ").append(context.incident().triggerName()).append('\n');
         sb.append("Сервисы в разборе: ").append(String.join(", ", context.scope())).append("\n\n");
         sb.append("Подозреваемые:\n");
-        suspects.forEach(s -> sb.append("- ").append(s.host()).append(", отклонение с ").append(s.firstDeviationAt())
+        suspects.forEach(s -> sb.append("- ").append(location(s)).append(", отклонение с ").append(s.firstDeviationAt())
                 .append(": ").append(String.join("; ", s.reasons())).append('\n'));
         sb.append("\nОтклонения метрик:\n");
         deviations.forEach(d -> sb.append("- ").append(d.host()).append(" / ").append(d.metric())
@@ -82,6 +84,16 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                     .collect(Collectors.joining("\n")));
         }
         return sb.toString();
+    }
+
+    private static String location(Suspect suspect) {
+        if (suspect.hypothesis() == null) return suspect.host();
+        var h = suspect.hypothesis();
+        return switch (h.location()) {
+            case SERVICE -> suspect.host();
+            case PATH -> "путь " + suspect.host() + " → " + h.target();
+            case INSUFFICIENT_DATA -> "недостаточно данных по " + suspect.host();
+        };
     }
 
     private static String comparison(LogEvidence log) {

@@ -13,13 +13,21 @@ public record AnalysisResult(
         Explanation explanation,
         Instant completedAt,
         GraphSnapshot graph,
-        EpisodeAnalysis episode) {
+        EpisodeAnalysis episode,
+        List<CallObservation> callObservations) {
 
     public AnalysisResult {
+        callObservations = callObservations == null ? List.of() : List.copyOf(callObservations);
         scope = scope == null ? List.of() : List.copyOf(scope);
         suspects = suspects == null ? List.of() : List.copyOf(suspects);
         deviations = deviations == null ? List.of() : List.copyOf(deviations);
         logEvidence = logEvidence == null ? List.of() : List.copyOf(logEvidence);
+    }
+
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt, GraphSnapshot graph, EpisodeAnalysis episode) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, episode, List.of());
     }
 
     public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,

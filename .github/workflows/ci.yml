@@ -109,8 +109,22 @@ jobs:
       ADVISOR_ANALYSIS_DELAY: 20s
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Собрать advisor с кэшем Gradle
+        working-directory: service
+        run: ./gradlew :app:bootJar
       - name: Поднять всё
-        run: docker compose --profile stand up -d --build
+        run: |
+          image_context=$(mktemp -d)
+          cp "$(find service/app/build/libs -name '*.jar' ! -name '*-plain.jar')" "$image_context/app.jar"
+          image=$(docker compose config --format json | jq -er '.services.advisor.image // (.name + "-advisor")')
+          docker build --target prebuilt -t "$image" -f service/Dockerfile "$image_context"
+          docker compose --profile stand build gateway
+          docker compose --profile stand up -d --no-build
       - name: Настройка Zabbix через API
         run: |
           code=$(docker wait "$(docker compose ps -aq setup)")
@@ -122,11 +136,6 @@ jobs:
           docker compose exec -T zabbix-web test -f /usr/share/zabbix/modules/incident-advisor/manifest.json
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка
         run: python3 infra/setup/e2e_test.py
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v4
       - name: Обнаружение вызовов по реальной истории Zabbix без тегов
         working-directory: service
         env:
