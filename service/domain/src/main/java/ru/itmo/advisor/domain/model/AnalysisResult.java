@@ -30,4 +30,9 @@ public record AnalysisResult(
     public String topSuspect() {
         return suspects.isEmpty() ? null : suspects.get(0).host();
     }
+
+    /** Машинный вид ответа, выводится из списка подозреваемых и их оценок. */
+    public AnswerKind answerKind() {
+        return AnswerKind.classify(suspects);
+    }
 }

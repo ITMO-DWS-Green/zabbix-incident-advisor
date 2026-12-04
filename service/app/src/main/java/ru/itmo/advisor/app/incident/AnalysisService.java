@@ -79,6 +79,13 @@ public class AnalysisService {
             Instant now = clock.instant();
             ServiceGraph graph = graphs.build(source.hosts());
             IncidentContext context = source.load(incident, graph, now);
+            // #14: связи из логов дополняют граф, когда тегов нет; scope не расширяем,
+            // чтобы не перечитывать Zabbix — достроенные рёбра уточняют ранжирование в уже загруженном scope.
+            ServiceGraph enriched = graphs.build(source.hosts(), context.logs());
+            if (!enriched.equals(graph)) {
+                context = new IncidentContext(context.incident(), context.window(), enriched,
+                        context.scope(), context.metrics(), context.logs());
+            }
             List<MetricDeviation> deviations = detector.detect(context);
             List<LogEvidence> logs = logExtractor.extract(context);
             List<Suspect> suspects = ranker.rank(context, deviations, logs);

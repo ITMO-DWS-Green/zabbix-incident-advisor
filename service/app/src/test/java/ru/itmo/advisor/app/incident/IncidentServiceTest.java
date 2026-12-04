@@ -170,6 +170,21 @@ class IncidentServiceTest {
     }
 
     @Test
+    void problemAfterRecoveryCreatesNewIncidentNotMergedIntoResolvedOne() {
+        IncidentService service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(901, "database", "database: задержка", 0)));
+        service.onEvents(List.of(recovery(901, 50)));
+
+        // Новый сбой после восстановления — отдельный ID, даже в пределах окна объединения.
+        service.onEvents(List.of(problem(902, "database", "database: задержка снова", 55)));
+
+        assertThat(incidents.findAll()).hasSize(2);
+        assertThat(incidents.findAll()).extracting(Incident::status)
+                .containsExactlyInAnyOrder(IncidentStatus.RESOLVED, IncidentStatus.OPEN);
+        assertThat(incidents.findByEventId(902)).isPresent();
+    }
+
+    @Test
     void analysisRunsOnceAndCommentsEveryProblem() {
         IncidentService service = service(Duration.ofSeconds(60));
         service.onEvents(List.of(problem(601, "gateway", "gateway: доля 5xx", 0),

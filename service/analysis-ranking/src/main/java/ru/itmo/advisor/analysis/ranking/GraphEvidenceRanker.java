@@ -42,6 +42,12 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                 // An existing pattern's first line does not date its increase in frequency.
                 Instant onset = log.newInWindow() ? log.firstSeen() : context.incident().startedAt();
                 e.observeOnset(onset);
+                // Молчащая зависимость (#111): лог зависимого прямо называет её — косвенное доказательство.
+                for (String dependency : context.graph().dependencies(log.host())) {
+                    if (!dependency.equals(log.host()) && mentions(log, dependency)) {
+                        evidence.computeIfAbsent(dependency, k -> new Evidence()).addIndirect(log, onset);
+                    }
+                }
             }
         }
         if (evidence.isEmpty()) {
@@ -59,8 +65,11 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                     .map(x -> x.getValue().first).min(Comparator.naturalOrder()).orElse(e.first);
             double timing = 1 / (1 + Math.max(0, Duration.between(earliest, e.first).toMillis() / 1000.0) / 120);
             double strength = e.metrics.stream().mapToDouble(d -> d.score() / (d.score() + 3.5)).max().orElse(0);
-            double logWeight = e.logs.stream().mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
-                    * (l.newInWindow() ? 1 : 0.5)).max().orElse(0);
+            double logWeight = Math.max(
+                    e.logs.stream().mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
+                            * (l.newInWindow() ? 1 : 0.5)).max().orElse(0),
+                    e.indirectLogs.stream().mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
+                            * (l.newInWindow() ? 1 : 0.5)).max().orElse(0));
             List<String> explained = new ArrayList<>(), causes = new ArrayList<>();
             evidence.forEach((other, o) -> {
                 if (other.equals(host)) return;
@@ -88,6 +97,8 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                             .thenComparing(LogEvidence::pattern)).limit(2)
                     .forEach(l -> reasons.add("В логах " + l.count() + " записей"
                             + (l.newInWindow() ? " нового шаблона: " : " шаблона: ") + shortText(l.pattern())));
+            e.indirectLogs.stream().sorted(Comparator.comparingInt(LogEvidence::count).reversed())
+                    .forEach(l -> reasons.add("Косвенное указание в логах " + l.host() + ": " + shortText(l.pattern())));
             result.add(new Suspect(host, score, e.first, reasons));
         });
         result.sort(Comparator.comparingDouble(Suspect::score).reversed()
@@ -109,15 +120,32 @@ public final class GraphEvidenceRanker implements SuspectRanker {
     private static Instant earlier(Instant a, Instant b) { return a == null || b.isBefore(a) ? b : a; }
     private static String number(double n) { return String.format(java.util.Locale.ROOT, "%.3g", n); }
     private static String shortText(String text) { return text.length() > 160 ? text.substring(0, 157) + "..." : text; }
+
+    /** Упоминает ли доказательство в логе имя сервиса как отдельное слово. */
+    private static boolean mentions(LogEvidence log, String host) {
+        return containsWord(log.pattern(), host) || containsWord(log.example(), host);
+    }
+
+    private static boolean containsWord(String text, String word) {
+        return text != null && java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(word) + "\\b")
+                .matcher(text).find();
+    }
+
     private static final class Evidence {
         private Instant first;
         private Instant latestOnset;
+        private final List<MetricDeviation> metrics = new ArrayList<>();
+        private final List<LogEvidence> logs = new ArrayList<>();
+        private final List<LogEvidence> indirectLogs = new ArrayList<>();
 
         private void observeOnset(Instant onset) {
             first = earlier(first, onset);
             if (latestOnset == null || onset.isAfter(latestOnset)) latestOnset = onset;
         }
-        private final List<MetricDeviation> metrics = new ArrayList<>();
-        private final List<LogEvidence> logs = new ArrayList<>();
+
+        private void addIndirect(LogEvidence log, Instant onset) {
+            indirectLogs.add(log);
+            observeOnset(onset);
+        }
     }
 }

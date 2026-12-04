@@ -53,14 +53,36 @@ class GraphWindowMergePolicyTest {
 
     @Test
     void independentFaultLaterOnRelatedServiceIsSecondIncident() {
-        // two-incidents: 5xx на database, через минуту — утечка памяти на gateway
+        // two-incidents: 5xx на database, через минуту — утечка памяти на gateway (другой триггер)
         List<Incident> incidents = group(policy, STAND,
                 problem("database", 0), problem("orders", 10), problem("gateway", 15),
-                problem("gateway", 75));
+                problem("gateway", 75, "gateway: утечка памяти"));
 
         assertThat(incidents).hasSize(2);
         assertThat(incidents.get(0).problems()).hasSize(3);
         assertThat(incidents.get(1).hostNames()).containsExactly("gateway");
+    }
+
+    @Test
+    void telemetryGapDoesNotSplitContinuousSameTriggerFailure() {
+        // Непрерывный сбой: разрыв в телеметрии даёт повторное срабатывание того же триггера через 120 с
+        // (вдвое больше окна) без восстановления — это тот же эпизод, а не новый инцидент.
+        List<Incident> incidents = group(policy, STAND,
+                problem("database", 0), problem("database", 120));
+
+        assertThat(incidents).singleElement()
+                .satisfies(i -> assertThat(i.problems()).hasSize(2));
+    }
+
+    @Test
+    void sameTriggerAfterRecoveryIsNewIncident() {
+        // Восстановление закрыло проблему — повторное срабатывание того же триггера уже новый эпизод.
+        Problem database = problem("database", 0);
+        Incident resolved = Incident.open(UUID.randomUUID(), database)
+                .withProblems(List.of(new Problem(database.eventId(), database.triggerName(), 3, database.hosts(),
+                        List.of(), database.startedAt(), T0.plusSeconds(50))));
+
+        assertThat(policy.mergeInto(problem("database", 70), List.of(resolved), STAND)).isEmpty();
     }
 
     @Test
@@ -87,7 +109,8 @@ class GraphWindowMergePolicyTest {
         assertThat(policy.mergeInto(problem("database", 121), List.of(ongoing), STAND)).isEmpty();
         // поздний сбой на зависимом сервисе или там, где уже есть симптом, — не причина, а отдельный сбой
         assertThat(policy.mergeInto(problem("gateway", 64), List.of(ongoing), STAND)).isEmpty();
-        assertThat(policy.mergeInto(problem("orders", 64), List.of(ongoing), STAND)).isEmpty();
+        // тот же хост, но другой триггер — новый сбой, а не продолжение эпизода
+        assertThat(policy.mergeInto(problem("orders", 64, "orders: новая проблема"), List.of(ongoing), STAND)).isEmpty();
     }
 
     @Test
@@ -128,7 +151,11 @@ class GraphWindowMergePolicyTest {
     }
 
     private Problem problem(String host, int atSeconds) {
-        return new Problem(nextEventId++, host + ": проблема", 3, List.of(new HostRef(host, host)), List.of(),
+        return problem(host, atSeconds, host + ": проблема");
+    }
+
+    private Problem problem(String host, int atSeconds, String trigger) {
+        return new Problem(nextEventId++, trigger, 3, List.of(new HostRef(host, host)), List.of(),
                 T0.plusSeconds(atSeconds), null);
     }
 }
