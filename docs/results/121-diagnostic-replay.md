@@ -68,7 +68,7 @@ docker compose --profile stand up -d --build
 python3 infra/setup/e2e_test.py
 ```
 
-После подготовки стенда открыть [Incident Advisor в Zabbix](http://localhost:8070/zabbix.php?action=incidentadvisor.view), выбрать свежий инцидент и проверить подозреваемых, причины и источники рёбер графа. Затем сравнить с `analysis.diagnosis`, `analysis.graph.edges` и `analysis.callObservations` в API:
+После подготовки стенда открыть [Incident Advisor в Zabbix](http://localhost:8070/zabbix.php?action=incidentadvisor.view), выбрать свежий инцидент и проверить разделы «Вывод» и «Подозреваемые». Происхождение рёбер графа и наблюдения клиентов доступны через API в `analysis.graph.edges` и `analysis.callObservations`, а тип диагноза — в `analysis.diagnosis`.
 
 ```bash
 curl -fsS -H 'X-Advisor-Token: dev-ui-token' 'http://localhost:8095/api/incidents?limit=5'
