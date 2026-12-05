@@ -1,0 +1,41 @@
+name: Контрольная топология №121
+on:
+  push:
+    branches: [feature/121-holdout-verification]
+permissions:
+  contents: read
+jobs:
+  holdout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Собрать зафиксированную версию сервиса и test-server
+        run: |
+          ./service/gradlew -p service :app:bootJar
+          image_context=$(mktemp -d)
+          cp "$(find service/app/build/libs -name '*.jar' ! -name '*-plain.jar')" "$image_context/app.jar"
+          docker build --target prebuilt -t advisor-121-holdout-advisor:local -f service/Dockerfile "$image_context"
+          docker compose --profile stand build gateway
+          docker compose --profile stand config --format json > holdout-121/compose-base.json
+      - name: Прогнать шесть сценариев на отдельной схеме
+        run: python3 -u holdout-121/holdout.py
+      - name: Сохранить матрицу и результаты
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: holdout-121-results
+          path: |
+            holdout-121/manifest.json
+            holdout-121/run-d.json
+            holdout-121/results.json
+      - name: Диагностика в случае ошибки стенда
+        if: failure()
+        run: |
+          docker compose -f holdout-121/compose-d.json --profile stand ps --all
+          docker compose -f holdout-121/compose-d.json logs --no-log-prefix --tail 40 setup advisor zabbix-server

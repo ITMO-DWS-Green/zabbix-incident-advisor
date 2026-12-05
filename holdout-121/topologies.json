@@ -1,0 +1,78 @@
+{
+  "a": {
+    "label": "Исходный каскад",
+    "map": {
+      "gateway": [
+        "orders"
+      ],
+      "orders": [
+        "payments",
+        "database"
+      ],
+      "payments": [
+        "database"
+      ],
+      "database": []
+    },
+    "rps": {
+      "gateway": 10
+    },
+    "configured": true,
+    "project": "advisor-eval30-a",
+    "ports": {
+      "gateway": 18190,
+      "advisor": 18195,
+      "zabbix-web": 18170
+    }
+  },
+  "b": {
+    "label": "Обратная цепочка",
+    "map": {
+      "database": [
+        "payments"
+      ],
+      "payments": [
+        "orders"
+      ],
+      "orders": [
+        "gateway"
+      ],
+      "gateway": []
+    },
+    "rps": {
+      "database": 10
+    },
+    "configured": true,
+    "project": "advisor-eval30-b",
+    "ports": {
+      "gateway": 18290,
+      "advisor": 18295,
+      "zabbix-web": 18270
+    }
+  },
+  "c": {
+    "label": "Два независимых клиента и отдельный сервис",
+    "map": {
+      "orders": [
+        "gateway"
+      ],
+      "payments": [
+        "gateway"
+      ],
+      "gateway": [],
+      "database": []
+    },
+    "rps": {
+      "orders": 7,
+      "payments": 7,
+      "database": 5
+    },
+    "configured": false,
+    "project": "advisor-eval30-c",
+    "ports": {
+      "gateway": 18390,
+      "advisor": 18395,
+      "zabbix-web": 18370
+    }
+  }
+}
