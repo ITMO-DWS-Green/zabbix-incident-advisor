@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-MARKER = re.compile(r"\bScenario (?:[A-Z_]+ (?:started|finished)|switched to NORMAL)\b")
+MARKER = re.compile(r"\bScenario (?:[A-Z0-9_]+ (?:started|finished)|switched to NORMAL)\b")
 
 
 def load(path):
