@@ -26,8 +26,12 @@ cases = [
 runner.save('manifest.json', {'topology':group, 'cases':cases})
 cfg = json.loads((root / 'compose-base.json').read_text())
 cfg['name'] = 'advisor-121-holdout'
+for resource in ('networks', 'volumes'):
+    for spec in cfg[resource].values():
+        spec.pop('name', None)
 for role, port in group['ports'].items():
     cfg['services'][role]['ports'][0]['published'] = str(port)
+    cfg['services'][role]['ports'][0]['host_ip'] = '127.0.0.1'
 for host, edges in group['map'].items():
     env = cfg['services'][host]['environment']
     env['TESTSERVER_DOWNSTREAM'] = ','.join(edges)
@@ -36,7 +40,10 @@ for host, edges in group['map'].items():
         'logging': {'level': {'ru.itmo.testserver.chaos.ChaosService': 'ERROR'}}
     })
 cfg['services']['advisor']['image'] = 'advisor-121-holdout-advisor:local'
-cfg['services']['setup']['environment']['EVAL_STAND_TOPOLOGY'] = json.dumps({h:[] for h in group['map']})
+setup = cfg['services']['setup']
+setup['environment']['EVAL_STAND_TOPOLOGY'] = json.dumps({h:[] for h in group['map']})
+setup['command'] = ['python', '-u', '-c', "import json, os, sys; sys.path.insert(0, '/setup'); "
+                    "import setup; setup.STAND = json.loads(os.environ['EVAL_STAND_TOPOLOGY']); setup.main()"]
 runner.save('compose-d.json', cfg)
 if sys.argv[1:] == ['--prepare']:
     sys.exit(0)
