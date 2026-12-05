@@ -183,26 +183,27 @@ def create_stand_host(service, deps, groupid):
         "hostid": hostid, "name": "Статус test-server (JSON)", "key_": "testserver.status", "type": HTTP_AGENT,
         "value_type": TEXT, "url": f"{base}/chaos/status", "delay": "5s", "timeout": "3s", "history": "1d",
     })["itemids"][0]
-    for name, key, units, prep_type, prep in [
-        ("Запросов в секунду", "testserver.rps", "rps", JSONPATH, "$.stats.requests"),
-        ("Доля 5xx", "testserver.error_rate", "", JAVASCRIPT, ratio("serverErrors")),
-        ("Доля 4xx", "testserver.client_error_rate", "", JAVASCRIPT, ratio("clientErrors")),
-        ("Средняя задержка", "testserver.latency", "ms", JSONPATH, "$.stats.avgLatencyMs"),
+    for name, key, units, kind, prep_type, prep in [
+        ("Запросов в секунду", "testserver.rps", "rps", "demand", JSONPATH, "$.stats.requests"),
+        ("Доля 5xx", "testserver.error_rate", "", "error_fraction", JAVASCRIPT, ratio("serverErrors")),
+        ("Доля 4xx", "testserver.client_error_rate", "", "error_fraction", JAVASCRIPT, ratio("clientErrors")),
+        ("Средняя задержка", "testserver.latency", "ms", "latency", JSONPATH, "$.stats.avgLatencyMs"),
     ]:
         call("item.create", {
             "hostid": hostid, "name": name, "key_": key, "type": DEPENDENT, "master_itemid": master,
-            "value_type": FLOAT, "units": units, "tags": stream_tag,
+            "value_type": FLOAT, "units": units, "tags": stream_tag + [{"tag": "advisor.metric", "value": kind}],
             "preprocessing": [{"type": prep_type, "params": prep, "error_handler": 0, "error_handler_params": ""}],
         })
     triggers = [
-        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4),
-        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4),
-        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3),
-        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2),
-        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2),
+        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4, "down"),
+        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4, "no_data"),
+        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3, "server_errors"),
+        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2, "client_errors"),
+        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2, "latency"),
     ]
-    call("trigger.create", [{"description": d, "expression": e, "priority": p,
-                             "tags": [{"tag": "service", "value": service}]} for d, e, p in triggers])
+    call("trigger.create", [{"description": d, "expression": e, "priority": p, "tags": [
+        {"tag": "service", "value": service}, {"tag": "advisor.signal", "value": signal},
+    ]} for d, e, p, signal in triggers])
     ensure_log_item(hostid, service)
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 

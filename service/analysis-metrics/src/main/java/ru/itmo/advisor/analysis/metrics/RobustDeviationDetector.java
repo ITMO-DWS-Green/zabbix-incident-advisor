@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 
@@ -26,11 +27,24 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
     public List<MetricDeviation> detect(IncidentContext context) {
         Instant split = context.symptomStart();
         List<MetricDeviation> result = new ArrayList<>();
+        var demand = new HashMap<String, Map<Long, Double>>();
+        context.metrics().stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
+            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new HashMap<>());
+            s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
+        });
         for (MetricSeries series : context.metrics()) {
+            MetricKind kind = MetricKind.of(series.item());
+            var requestSamples = demand.getOrDefault(series.item().host(), Map.of());
             // Duplicate timestamps cannot confirm persistence. Sorting is defensive for custom sources.
             Map<Instant, MetricSeries.Point> unique = new TreeMap<>();
-            series.points().stream().filter(p -> context.window().contains(p.time()))
-                    .forEach(p -> unique.putIfAbsent(p.time(), p));
+            for (var point : series.points()) {
+                if (!context.window().contains(point.time())) continue;
+                boolean missingLatency = kind == MetricKind.LATENCY
+                        && requestSamples.getOrDefault(point.time().getEpochSecond(), 1.0) == 0;
+                double value = point.value();
+                boolean valid = !missingLatency && Double.isFinite(value) && value == kind.boundExpected(value);
+                unique.putIfAbsent(point.time(), valid ? point : new MetricSeries.Point(point.time(), Double.NaN));
+            }
             List<MetricSeries.Point> baseline = unique.values().stream()
                     .filter(p -> p.time().isBefore(split) && Double.isFinite(p.value())).toList();
             if (baseline.size() < MIN_BASELINE) {
@@ -50,7 +64,8 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                     continue;
                 }
                 Stats slot = residual == null ? null : seasonal.at(point.time());
-                double expected = slot == null ? raw.expected(point.time()) : slot.center() + residual.expected(point.time());
+                double expected = kind.boundExpected(slot == null ? raw.expected(point.time())
+                        : slot.center() + residual.expected(point.time()));
                 double spread = slot == null ? raw.spread() : Math.max(residual.spread(), slot.spread());
                 double scale = Math.max(spread, Math.max(Math.abs(expected) * 0.05, 1e-9));
                 double z = (point.value() - expected) / scale;

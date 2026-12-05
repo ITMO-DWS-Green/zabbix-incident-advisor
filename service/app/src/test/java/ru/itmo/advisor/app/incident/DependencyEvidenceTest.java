@@ -21,6 +21,7 @@ import ru.itmo.advisor.domain.model.LogSeries;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.Tag;
+import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.*;
 
 class DependencyEvidenceTest {
@@ -61,6 +62,31 @@ class DependencyEvidenceTest {
         assertThat(result.rank().getFirst().hypothesis().location()).isEqualTo(Suspect.Location.PATH);
         assertThat(result.rank()).noneMatch(s -> s.host().equals("database"));
         assertThat(result.calls()).anyMatch(c -> c.caller().equals("payments") && c.kind() == CallObservation.Kind.SUCCESS);
+    }
+
+    @Test
+    void shortCleanBaselineNeedsTwoIndependentClients() {
+        var clients = List.of(DB, ORDERS, PAYMENTS);
+        var first = shortBaseline("orders");
+        var second = shortBaseline("payments");
+        var single = replay(clients, List.of(), first);
+        assertThat(single.calls()).singleElement()
+                .satisfies(c -> assertThat(c.quality()).isEqualTo(CallObservation.Quality.EXPLICIT_FAILURE));
+        assertThat(single.rank()).noneMatch(s -> s.host().equals("database"));
+
+        var pair = replay(clients, List.of(), first, second);
+        assertThat(pair.rank().getFirst()).satisfies(s -> {
+            assertThat(s.host()).isEqualTo("database");
+            assertThat(s.hypothesis().telemetry()).isEqualTo(Suspect.Telemetry.NO_DATA);
+            assertThat(s.reasons()).anyMatch(r -> r.contains("Короткая чистая история"));
+        });
+    }
+
+    private static LogSeries shortBaseline(String host) {
+        var stream = logSeries(host, List.of(new LogSeries.Line(START, FAILURE, null, null),
+                new LogSeries.Line(START.plusSeconds(8), FAILURE, null, null)));
+        return new LogSeries(stream.item(), stream.lines(),
+                List.of(new TimeWindow(WINDOW.from(), START.minusSeconds(30))));
     }
 
     @Test
