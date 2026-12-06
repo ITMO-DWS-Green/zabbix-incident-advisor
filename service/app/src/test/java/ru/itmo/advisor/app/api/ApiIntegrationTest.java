@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,6 +32,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
+import ru.itmo.advisor.analysis.stream.LogSignatureStore;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.incident.AnalysisScheduler;
 import ru.itmo.advisor.app.incident.AnalysisService;
@@ -100,6 +103,27 @@ class ApiIntegrationTest {
 
     @MockitoBean
     ZabbixApi zabbix;
+
+    @Test
+    void replayAndLateDeliveryKeepTheOriginalFiveMinuteWindow(@Autowired LogSignatureStore signatures) throws Exception {
+        Instant start = Instant.parse("2025-01-01T00:00:00Z");
+        String logValue = """
+                {"host":{"host":"signature-db"},"type":2,"clock":%d,"value":"ERROR Order %d failed"}
+                """;
+        String batch = logValue.formatted(start.plusSeconds(60).getEpochSecond(), 7)
+                + logValue.formatted(start.plusSeconds(70).getEpochSecond(), 23)
+                + logValue.formatted(start.plusSeconds(80).getEpochSecond(), 12).replace("failed", "timed out");
+        for (String delivery : List.of(batch, batch, logValue.formatted(start.getEpochSecond(), 1))) {
+            var result = mvc.perform(post("/zabbix/connector/values").header("Authorization", "Bearer conn")
+                            .contentType("application/x-ndjson").content(delivery))
+                    .andExpect(request().asyncStarted()).andReturn();
+            mvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+        }
+        assertThat(signatures.counts(start.minusSeconds(1), start.plusSeconds(60))).containsEntry("signature-db", 1L);
+        assertThat(signatures.counts(start.minusSeconds(1), start.plusSeconds(80))).containsEntry("signature-db", 2L);
+        assertThat(signatures.counts(start, start.plusSeconds(300))).containsEntry("signature-db", 1L);
+        assertThat(signatures.counts(start.plusSeconds(80), start.plusSeconds(380))).containsEntry("signature-db", 0L);
+    }
 
     @Test
     void anotherInstanceRejectsReanalysisDuringPublicationAndDoesNotRecoverAnActiveRun() throws Exception {

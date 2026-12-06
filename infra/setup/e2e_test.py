@@ -9,6 +9,9 @@ import os
 import sys
 import time
 import urllib.request
+from datetime import datetime
+
+from setup import SIGNATURE_KEY, STAND as STAND_HOSTS
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
 ADVISOR = os.environ.get("ADVISOR_URL", "http://localhost:8095")
@@ -96,24 +99,60 @@ def log_lines(token, host, since):
     return [r["value"] for r in rows]
 
 
+def signature_history(token, itemids, since):
+    return zabbix("history.get", {"history": 3, "itemids": list(itemids), "time_from": int(since),
+                                  "output": ["itemid", "clock", "value"]}, token)
+
+
 def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
     wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
+    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    items = zabbix("item.get", {"filter": {"key_": [SIGNATURE_KEY]}, "selectHosts": ["host"],
+                                "output": ["itemid"]}, token)
+    signature_items = {i["hosts"][0]["host"]: i["itemid"] for i in items}
+    ids = {signature_items[h] for h in STAND_HOSTS}
+    db_item = signature_items["database"]
+    trigger, = zabbix("trigger.get", {"itemids": [db_item], "output": ["triggerid"]}, token)
+
+    def healthy_signatures():
+        rows = signature_history(token, ids, time.time() - 45)
+        return {r["itemid"] for r in rows} == ids and all(int(r["value"]) == 0 for r in rows)
 
     baseline_started = time.time()
     wait("собрано шесть минут здоровой истории для детектора",
          lambda: time.time() - baseline_started >= 360, 400)
+    wait("на обычном трафике все четыре счётчика новых сигнатур равны нулю", healthy_signatures, 90)
 
     started = time.time()
     http("POST", STAND + "/chaos/scenario?target=database",
          {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": FAULT_SECONDS, "scenarioId": "ci-e2e"})
     print("Включён сбой: database отвечает 500 на все запросы")
 
+    def signature_events(value):
+        return zabbix("event.get", {"source": 0, "object": 0, "objectids": [trigger["triggerid"]],
+                                    "value": value, "time_from": int(started), "output": ["eventid"]}, token)
+
+    def new_signatures():
+        return max((int(row["value"]) for row in signature_history(token, [db_item], started)), default=0)
+
+    count = wait("сбой дал новые сигнатуры ERROR на database", new_signatures, 120)
+    print(f"  {SIGNATURE_KEY} на database: {count}")
+    wait("штатный триггер новых сигнатур открыл проблему", lambda: signature_events(1), 120)
+
+    def fault_problems(problems):
+        return [p for p in problems if "5xx" in p["triggerName"]
+                and datetime.fromisoformat(p["startedAt"]).timestamp() >= int(started)]
+
+    def fault_incidents():
+        # У каскада первым может сработать триггер логов. Метрику 5xx ищем среди проблем эпизода.
+        return [i for i in advisor("/api/incidents")
+                if fault_problems(advisor(f"/api/incidents/{i['id']}")["problems"])]
+
     def analyzed():
-        done = [i for i in advisor("/api/incidents") if i["analysisStatus"] == "DONE"
-                and i["startedAt"] and "5xx" in i["triggerName"]]
+        done = [i for i in fault_incidents() if i["analysisStatus"] == "DONE"]
         return done[0] if done else None
 
     incident = wait("инцидент разобран", analyzed, 480)
@@ -126,17 +165,14 @@ def main():
 
     def cascade_merged():
         problems = advisor(f"/api/incidents/{incident['id']}")["problems"]
-        hosts = {h["host"] for p in problems for h in p["hosts"]}
+        hosts = {h["host"] for p in fault_problems(problems) for h in p["hosts"]}
         return len(hosts) >= 2 and problems
 
     problems = wait("каскад от database — один инцидент из проблем нескольких сервисов", cascade_merged, 120)
     print(f"  проблемы инцидента: {[p['triggerName'] for p in problems]}")
-    others = [i["triggerName"] for i in advisor("/api/incidents")
-              if i["id"] != incident["id"] and "5xx" in i["triggerName"]]
+    others = [i["triggerName"] for i in fault_incidents() if i["id"] != incident["id"]]
     if others:
         sys.exit(f"каскад разбит на несколько инцидентов: лишние {others}")
-
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],
@@ -153,13 +189,11 @@ def main():
         except Exception:  # noqa: BLE001 — заглушка ещё не получила сообщение
             return None
         messages = [json.loads(l) for l in lines.splitlines() if l.strip()]
-        hits = [m for m in messages if PREFIX in m.get("body", {}).get("text", "")]
+        hits = [m for m in messages if PREFIX in m.get("body", {}).get("text", "")
+                and str(m["body"].get("chat_id")) == str(SOURCE_TEAM_CHAT)]
         return hits if hits else None
 
-    delivered = wait("разбор пришёл в Telegram-чат команды", notified, 180)
-    chats = {m["body"].get("chat_id") for m in delivered}
-    if str(SOURCE_TEAM_CHAT) not in {str(c) for c in chats}:
-        sys.exit(f"разбор ушёл не в чат команды источника ({SOURCE_TEAM_CHAT}): {chats}")
+    wait("разбор пришёл в Telegram-чат команды источника", notified, 180)
     print(f"  разбор доставлен в чат команды data ({SOURCE_TEAM_CHAT})")
 
     def log_evidence():
@@ -191,6 +225,7 @@ def main():
     report = wait("разметка сбоя пришла и учтена в отчёте",
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
+    wait("по истечении пяти минут триггер новых сигнатур восстановился", lambda: signature_events(0), 360)
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 
