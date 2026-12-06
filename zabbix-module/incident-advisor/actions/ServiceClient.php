@@ -28,7 +28,8 @@ class ServiceClient {
 				|| preg_match('#(?:^|/)\.(?:/|$)#', $uri_path)) {
 			return [400, json_encode(['error' => 'bad path'])];
 		}
-		if (($uri_path === '/api/evaluation/runs' || strpos($uri_path, '/api/evaluation/runs/') === 0)
+		if (($uri_path === '/api/evaluation/runs' || strpos($uri_path, '/api/evaluation/runs/') === 0
+				|| strpos($uri_path, '/api/evaluation/feedback/') === 0)
 				&& CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN) {
 			return [403, json_encode(['error' => 'forbidden'])];
 		}

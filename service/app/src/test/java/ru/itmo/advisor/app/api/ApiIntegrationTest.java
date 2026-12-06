@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +40,7 @@ import ru.itmo.advisor.app.incident.AnalysisScheduler;
 import ru.itmo.advisor.app.incident.AnalysisService;
 import ru.itmo.advisor.app.storage.AnalysisLocks;
 import ru.itmo.advisor.app.storage.GraphCatalogRepository;
+import ru.itmo.advisor.app.storage.FeedbackRepository;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.app.storage.LabelRepository;
 import ru.itmo.advisor.app.storage.RetentionCleanup;
@@ -107,6 +109,54 @@ class ApiIntegrationTest {
 
     @MockitoBean
     ZabbixApi zabbix;
+
+    @Autowired
+    FeedbackRepository feedback;
+
+    @Test
+    @Transactional
+    void reviewUsesDisplayedVersionAndWeeklyReportCountsEachReviewedVersionOnce() throws Exception {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, status, analysis_status, analysis)
+                VALUES (:id, 21001, 'timeout', 3, '2026-02-20', 'OPEN', 'DONE', '{
+                    "analyzedAt":"2026-02-20T13:00:00Z","scope":["orders","db"],"suspects":[{"host":"orders"}],
+                    "deviations":[{"host":"orders","metric":"latency","score":5},{"host":"db","metric":"queue","score":8}]
+                }')""").param("id", id).update();
+        String path = "/api/incidents/" + id + "/feedback";
+        mvc.perform(post(path).header("X-Advisor-Token", "ui").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("verdict", "WRONG", "actualSource", "elsewhere"))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).header("X-Advisor-Token", "ui").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("verdict", "CORRECT", "analyzedAt", "2026-02-19T13:00:00Z"))))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path).header("X-Advisor-Token", "ui").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("verdict", "CORRECT")))).andExpect(status().isCreated());
+        mvc.perform(post(path).header("X-Advisor-Token", "ui").header("X-Advisor-User", "engineer")
+                        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of(
+                                "verdict", "WRONG", "actualSource", "db", "analyzedAt", "2026-02-20T13:00:00Z"))))
+                .andExpect(status().isCreated());
+        assertThat(feedback.findByIncident(id).getLast().actualSource()).isEqualTo("db");
+        jdbc.sql("""
+                UPDATE feedback SET created_at = CASE WHEN verdict = 'CORRECT' THEN timestamptz '2026-03-01 23:59Z'
+                                                      ELSE timestamptz '2026-03-02 00:00Z' END WHERE incident_id = :id""")
+                .param("id", id).update();
+        // Legacy review with no known version counts in the weekly report, but cannot calibrate signals.
+        jdbc.sql("INSERT INTO feedback (incident_id, verdict, created_at) VALUES (:id, 'CORRECT', '2026-03-02 00:01Z')")
+                .param("id", id).update();
+        mvc.perform(get("/api/evaluation/feedback/weekly").header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].week").value("2026-03-02"))
+                .andExpect(jsonPath("$[0].correct").value(1)).andExpect(jsonPath("$[0].total").value(2));
+        jdbc.sql("UPDATE incident SET analysis = NULL, analysis_status = 'PENDING' WHERE id = :id").param("id", id).update();
+        var signals = List.of("metric:latency", "metric:queue");
+        Instant week = Instant.parse("2026-03-02T00:00:00Z");
+        assertThat(feedback.votesBefore(id, week.plusSeconds(60), signals)).isEmpty();
+        var old = feedback.votesBefore(UUID.randomUUID(), week, signals);
+        assertThat(old.get("metric:latency").confirmed()).isEqualTo(1);
+        var newer = feedback.votesBefore(UUID.randomUUID(), week.plusSeconds(60), signals);
+        assertThat(newer.get("metric:latency").rejected()).isEqualTo(1);
+        assertThat(newer.get("metric:queue").confirmed()).isEqualTo(1);
+    }
 
     @Test
     void replayAndLateDeliveryKeepTheOriginalFiveMinuteWindow(@Autowired LogSignatureStore signatures) throws Exception {
