@@ -17,7 +17,16 @@ namespace {
 		}
 	}
 
+	class CRoleHelper {
+		const UI_CONFIGURATION_HOSTS = 'ui.configuration.hosts';
+	}
+
 	class CWebUser {
+		public static bool $configureHosts = true;
+		public static function checkAccess(string $rule): bool {
+			return self::$configureHosts && $rule === CRoleHelper::UI_CONFIGURATION_HOSTS;
+		}
+
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
 
@@ -107,6 +116,9 @@ namespace Modules\IncidentAdvisor\Actions {
 	check_request('POST', $apply, USER_TYPE_ZABBIX_ADMIN, 403);
 	\API::$editable = true;
 	check_request('POST', $apply, USER_TYPE_ZABBIX_USER, 403);
+	\CWebUser::$configureHosts = false;
+	check_request('POST', $apply, USER_TYPE_ZABBIX_ADMIN, 403);
+	\CWebUser::$configureHosts = true;
 	check_request('POST', $apply.'?review=1', USER_TYPE_ZABBIX_ADMIN, 200);
 	$admin_headers = end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER];
 	if (!in_array('X-Advisor-Trigger-Tuning-Token: unit-test-secret', $admin_headers, true)) {

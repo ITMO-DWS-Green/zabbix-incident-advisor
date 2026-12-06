@@ -2,6 +2,7 @@
 
 namespace Modules\IncidentAdvisor\Actions;
 
+use CRoleHelper;
 use CWebUser;
 
 /**
@@ -9,6 +10,10 @@ use CWebUser;
  * и имя пользователя Zabbix — сервис доверяет этому прокси, а не браузеру.
  */
 class ServiceClient {
+
+	public static function canTuneTriggers(): bool {
+		return CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN && CWebUser::checkAccess(CRoleHelper::UI_CONFIGURATION_HOSTS);
+	}
 
 	public static function forward(string $method, string $path, ?string $body = null): array {
 		if (!preg_match('#^/api/[A-Za-z0-9/_\-?=&.%]*\z#', $path) || strpos($path, '..') !== false) {
@@ -28,7 +33,7 @@ class ServiceClient {
 		}
 
 		$tuning_apply = $method === 'POST' && preg_match('#^/api/trigger-tuning/([0-9]+)/apply$#D', $uri_path, $trigger);
-		if ($tuning_apply && (CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN || !\API::Trigger()->get([
+		if ($tuning_apply && (!self::canTuneTriggers() || !\API::Trigger()->get([
 				'triggerids' => [$trigger[1]], 'editable' => true, 'output' => ['triggerid']
 		]))) {
 			return [403, json_encode(['error' => 'Нет прав на изменение этого триггера'])];

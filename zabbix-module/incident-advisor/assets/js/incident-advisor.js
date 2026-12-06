@@ -884,7 +884,7 @@
 					results.append(el('p', {}, 'Сейчас ', el('code', {}, p.currentExpression),
 						' → предложено ', el('code', {}, p.proposedExpression)),
 						this.tableSection('threshold-evidence', `Раньше в ${improved} из ${e.incidents.length} проверенных инцидентов`,
-							e.incidents.length, ['Инцидент', 'Сработал', 'При новом пороге', 'Значения тогда → при срабатывании', 'Выигрыш'],
+							e.incidents.length, ['Инцидент', 'Сработал', 'При новом пороге', 'Значение при новом → при текущем пороге', 'Выигрыш'],
 							e.incidents.map(row => [el('a', {href: '#incident=' + encodeURIComponent(row.incidentId),
 								title: row.incidentId}, 'Событие #' + row.eventId), fmtTime(row.firedAt), fmtTime(row.proposedAt),
 								`${row.valueAtProposedAlarm} → ${row.valueAtAlarm}${unit}`, fmtSpan(row.gainSeconds * 1000)]), true));

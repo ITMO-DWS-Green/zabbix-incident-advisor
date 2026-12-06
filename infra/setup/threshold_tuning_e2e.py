@@ -63,10 +63,11 @@ def main():
         assert proposal["triggerId"] == trigger and proposal["currentExpression"] == expr
         estimate = proposal["estimate"]
         assert estimate["normalMin"] == estimate["normalMax"] == 10 and estimate["threshold"] == "25"
+        print(f"  {expr} → {proposal['proposedExpression']}; норма {estimate['normalMax']} мс")
         assert {e["eventId"] for e in estimate["incidents"]} == set(event_ids)
         for e in estimate["incidents"]:
             incident = advisor("/api/incidents/" + e["incidentId"])
-            assert incident["analysisStatus"] == "DONE" and e["gainSeconds"] > 0
+            assert incident["analysisStatus"] == "DONE" and e["gainSeconds"] == 60 and e["valueAtProposedAlarm"] == 30
             print(f"  инцидент {e['incidentId']}, событие {e['eventId']}: на {e['gainSeconds']} с раньше")
 
         def expression():
