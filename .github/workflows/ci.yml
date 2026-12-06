@@ -70,7 +70,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Сборка и тесты
-        run: ./gradlew build --continue 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+        run: ./gradlew --init-script gradle/ci-repositories.gradle build --continue 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
       - name: Ошибки сборки в аннотации
         if: failure()
         run: |
@@ -109,6 +109,8 @@ jobs:
       ADVISOR_ANALYSIS_DELAY: 20s
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -116,14 +118,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Собрать advisor с кэшем Gradle
         working-directory: service
-        run: ./gradlew :app:bootJar
+        run: ./gradlew --init-script gradle/ci-repositories.gradle :app:bootJar
+      - name: Собрать образ test-server с кэшем Gradle
+        run: |
+          gateway=$(docker compose --profile stand config --format json | jq -e '.services.gateway')
+          IFS='#' read -r repo ref <<< "$(jq -er '.build.context' <<< "$gateway")"
+          image=$(jq -er '.image' <<< "$gateway")
+
+          context=$(mktemp -d)
+          git init -q "$context/src"
+          cd "$context/src"
+          git fetch --depth=1 "$repo" "${ref:-HEAD}"
+          git checkout -q --detach FETCH_HEAD
+          ./gradlew --init-script "$GITHUB_WORKSPACE/service/gradle/ci-repositories.gradle" bootJar
+
+          # Dockerfile стенда копирует /src/build/libs/*.jar из стадии build.
+          docker build --build-context "build=$context" -t "$image" .
       - name: Поднять всё
         run: |
           image_context=$(mktemp -d)
           cp "$(find service/app/build/libs -name '*.jar' ! -name '*-plain.jar')" "$image_context/app.jar"
           image=$(docker compose config --format json | jq -er '.services.advisor.image // (.name + "-advisor")')
           docker build --target prebuilt -t "$image" -f service/Dockerfile "$image_context"
-          docker compose --profile stand build gateway
           docker compose --profile stand up -d --no-build
       - name: Настройка Zabbix через API
         run: |
@@ -143,7 +159,7 @@ jobs:
         working-directory: service
         env:
           ADVISOR_GRAPH_STAND: "true"
-        run: ./gradlew :app:test --tests '*StandGraphReplayTest' --info
+        run: ./gradlew --init-script gradle/ci-repositories.gradle :app:test --tests '*StandGraphReplayTest' --info
       - name: Логи при ошибке
         if: failure()
         run: |
