@@ -782,9 +782,11 @@
 		suspects(d, a) {
 			if (!a.suspects.length) return null;
 			const max = Math.max(...a.suspects.map(s => s.score), 1e-9);
+			const hasLeader = !a.diagnosis || a.diagnosis.kind === 'SERVICE' || a.diagnosis.kind === 'PATH';
 			return el('div', {class: 'ia-section'},
-				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию вероятности')),
-				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li', {class: 'ia-suspect' + (n === 0 ? ' ia-suspect-top' : '')},
+				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию оценки')),
+				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li',
+					{class: 'ia-suspect' + (n === 0 && hasLeader ? ' ia-suspect-top' : '')},
 					el('span', {class: 'ia-rank'}, n + 1),
 					el('div', {class: 'ia-suspect-main'},
 						el('div', {class: 'ia-suspect-row'},
