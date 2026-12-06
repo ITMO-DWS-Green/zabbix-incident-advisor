@@ -59,7 +59,7 @@ namespace Modules\IncidentAdvisor\Actions {
 		'/api/evaluation/runs', '/api/evaluation/runs?limit=50&offset=0',
 		'/api/evaluation/runs?', '/api/evaluation/runs/',
 		'/api/evaluation/runs/123?x=%2Fapi%2Fevaluation%2Fruns',
-		'/api/evaluation/runs/123/extra'
+		'/api/evaluation/runs/123/extra', '/api/evaluation/feedback/weekly', '/api/evaluation/feedback/weekly?x=1'
 	];
 	$ambiguous = [
 		'/api/evaluation/%72uns', '/api/%65valuation/runs', '/api/evaluation/runs%2f123',

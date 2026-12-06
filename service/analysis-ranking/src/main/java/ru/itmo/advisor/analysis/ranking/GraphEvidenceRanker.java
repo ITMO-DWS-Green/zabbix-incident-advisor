@@ -22,6 +22,16 @@ import ru.itmo.advisor.domain.port.SuspectRanker;
 public final class GraphEvidenceRanker implements SuspectRanker {
     private static final Duration CLOCK_TOLERANCE = Duration.ofSeconds(60);
 
+    private final ReviewCalibration calibration;
+
+    public GraphEvidenceRanker() {
+        this((id, before, signals) -> Map.of());
+    }
+
+    public GraphEvidenceRanker(ReviewCalibration calibration) {
+        this.calibration = calibration;
+    }
+
     @Override
     public List<Suspect> rank(IncidentContext context, List<MetricDeviation> deviations, List<LogEvidence> logs) {
         Set<String> scope = new HashSet<>(context.scope());
@@ -49,6 +59,8 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                     .map(h -> new Suspect(h, 0.1, context.incident().startedAt(),
                             List.of("Хост проблемы; подтверждений в метриках и логах нет"))).toList();
         }
+        var votes = calibration.votesBefore(context.incident().id(), context.incident().startedAt(),
+                ReviewCalibration.signals(deviations, logs, null));
         Map<String, Set<String>> dependencies = new HashMap<>();
         evidence.keySet().forEach(h -> dependencies.put(h, reachable(context.graph(), h)));
         List<Suspect> result = new ArrayList<>();
@@ -58,9 +70,10 @@ public final class GraphEvidenceRanker implements SuspectRanker {
             Instant earliest = evidence.entrySet().stream().filter(x -> component.contains(x.getKey()))
                     .map(x -> x.getValue().first).min(Comparator.naturalOrder()).orElse(e.first);
             double timing = 1 / (1 + Math.max(0, Duration.between(earliest, e.first).toMillis() / 1000.0) / 120);
-            double strength = e.metrics.stream().mapToDouble(d -> d.score() / (d.score() + 3.5)).max().orElse(0);
+            double strength = e.metrics.stream().mapToDouble(d -> d.score() / (d.score() + 3.5)
+                    * weight(votes, ReviewCalibration.metricKey(d))).max().orElse(0);
             double logWeight = e.logs.stream().mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
-                    * (l.newInWindow() ? 1 : 0.5)).max().orElse(0);
+                    * (l.newInWindow() ? 1 : 0.5) * weight(votes, ReviewCalibration.logKey(l))).max().orElse(0);
             List<String> explained = new ArrayList<>(), causes = new ArrayList<>();
             evidence.forEach((other, o) -> {
                 if (other.equals(host)) return;
@@ -88,11 +101,20 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                             .thenComparing(LogEvidence::pattern)).limit(2)
                     .forEach(l -> reasons.add("В логах " + l.count() + " записей"
                             + (l.newInWindow() ? " нового шаблона: " : " шаблона: ") + shortText(l.pattern())));
+            if (e.metrics.stream().anyMatch(d -> weight(votes, ReviewCalibration.metricKey(d)) < 1)
+                    || e.logs.stream().anyMatch(l -> weight(votes, ReviewCalibration.logKey(l)) < 1)) {
+                reasons.add("Вес повторяющихся признаков снижен по прошлым оценкам инженеров");
+            }
             result.add(new Suspect(host, score, e.first, reasons));
         });
         result.sort(Comparator.comparingDouble(Suspect::score).reversed()
                 .thenComparing(Suspect::firstDeviationAt).thenComparing(Suspect::host));
         return result;
+    }
+
+    private static double weight(Map<String, ReviewCalibration.Votes> votes, String key) {
+        var signal = votes.get(key);
+        return signal == null ? 1.0 : signal.weight();
     }
 
     private static Set<String> reachable(ServiceGraph graph, String host) {

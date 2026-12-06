@@ -79,6 +79,47 @@ test('сводка по типам учитывает все сбои и пар�
 	assert.match(panel.runDetails('A', run('a', {report: report({rows})})).textContent, /По типам сбоев/);
 });
 
+test('недельный отчёт показывает долю по всем оценённым разборам и пустую неделю не выдумывает', async () => {
+	let weeks = [];
+	const calls = [];
+	const panel = new EvaluationPanel({get: async url => { calls.push(url); return weeks; }}).weeklyFeedbackPanel();
+	assert.equal(calls.length, 0);
+	panel.open = true;
+	panel.listeners.toggle();
+	await flush();
+	assert.match(panel.textContent, /Оценок инженеров пока нет/);
+	weeks = [{week: '2026-03-02', correct: 1, total: 3}];
+	panel.listeners.toggle();
+	await flush();
+	assert.equal(calls.at(-1), '/api/evaluation/feedback/weekly');
+	assert.match(panel.textContent, /2026-03-02.*1 \/ 3 \(33.33%\)/);
+});
+
+test('форма предлагает сервисы именно открытого разбора и отправляет выбранный источник', async () => {
+	const sent = [];
+	const app = Object.create(App.prototype);
+	app.api = {post: async (url, body) => sent.push({url, body})};
+	app.toast = () => {};
+	app.loadCard = () => {};
+	const form = app.feedbackForm('chosen', {analyzedAt: '2026-03-02T12:00:00Z', scope: ['db', 'orders', 'db']});
+	const [, choice, row] = form.children;
+	const select = row.children[1];
+	assert.equal(select.tag, 'select');
+	assert.deepEqual(Array.from(select.children, n => n.attributes.value), ['', 'db', 'orders']);
+	choice.querySelectorAll = () => [];
+	choice.children[1].listeners.click();
+	select.value = 'db';
+	await form.listeners.submit({preventDefault() {}});
+	assert.equal(sent[0].url, '/api/incidents/chosen/feedback');
+	assert.equal(sent[0].body.actualSource, 'db');
+	assert.equal(sent[0].body.analyzedAt, '2026-03-02T12:00:00Z');
+	choice.children[1].listeners.click();
+	select.value = 'orders';
+	choice.children[0].listeners.click();
+	await form.listeners.submit({preventDefault() {}});
+	assert.equal(sent[1].body.actualSource, null);
+});
+
 test('ленивая загрузка, пагинация и устаревшие ответы списка', async () => {
 	const calls = [];
 	const api = {get(url) { const d = deferred(); calls.push({url, ...d}); return d.promise; }};

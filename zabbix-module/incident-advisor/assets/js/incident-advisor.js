@@ -231,6 +231,7 @@
 				if (this.panel.open && !this.loaded && !this.listLoading) this.loadPage(this.offset);
 			}}, el('summary', {}, 'Точность'),
 				el('div', {class: 'ia-eval-body'},
+					this.weeklyFeedbackPanel(),
 					el('p', {class: 'ia-muted'}, 'Неизменяемые снимки входов оценщика и отчёта за окно, а не полные запуски сценариев. '
 						+ 'Создание снимков выполняется отдельно на сервере.'),
 					el('div', {class: 'ia-eval-controls'}, this.refresh, this.prev, this.next, this.page),
@@ -238,6 +239,31 @@
 					el('div', {class: 'ia-eval-selects'}, ['A', 'B'].map(side =>
 						el('label', {}, 'Снимок ' + side, this.selects[side]))), this.results));
 			this.renderControls();
+		}
+
+		weeklyFeedbackPanel() {
+			const content = el('div', {'aria-live': 'polite'});
+			const load = async () => {
+				if (refresh.disabled) return;
+				refresh.disabled = true;
+				try {
+					const weeks = await this.api.get('/api/evaluation/feedback/weekly');
+					content.replaceChildren(weeks.length
+						? this.table(['Неделя с (UTC)', 'Верные / оценённые разборы'], weeks.map(w =>
+							[w.week, evaluationRatio(w.correct, w.total)]))
+						: el('p', {class: 'ia-muted'}, 'Оценок инженеров пока нет.'));
+				} catch (e) {
+					content.textContent = 'Не удалось загрузить оценки инженеров.';
+				} finally {
+					refresh.disabled = false;
+				}
+			};
+			const refresh = el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm', onclick: load}, 'Обновить оценки');
+			const panel = el('details', {class: 'ia-details', ontoggle: () => { if (panel.open) load(); }},
+				el('summary', {}, 'Оценки инженеров по неделям'),
+				el('p', {class: 'ia-muted'}, 'Для каждой версии разбора берётся последняя оценка. Неделя считается по дате этой оценки.'),
+				content, refresh);
+			return panel;
 		}
 
 		renderControls() {
@@ -696,9 +722,11 @@
 					if (closed.has(n.dataset.key)) n.open = false;
 				});
 			}
-			if (this.feedbackFor !== d.id) {
-				this.feedbackFor = d.id;
-				this.feedback.replaceChildren(this.canWrite ? this.feedbackForm(d.id) : '');
+			const reviewed = d.analysisStatus === 'DONE' ? d.analysis : null;
+			const feedbackKey = JSON.stringify([d.id, reviewed?.analyzedAt, d.revision]);
+			if (this.feedbackFor !== feedbackKey) {
+				this.feedbackFor = feedbackKey;
+				this.feedback.replaceChildren(this.canWrite && reviewed ? this.feedbackForm(d.id, reviewed) : '');
 			}
 		}
 
@@ -896,11 +924,12 @@
 		}
 
 		/** Форма оценки разбора. Создаётся один раз на инцидент — автообновление её не трогает. */
-		feedbackForm(id) {
+		feedbackForm(id, analysis) {
 			let verdict = null;
 			const status = el('span', {class: 'ia-muted'});
-			const source = el('input', {type: 'text', class: 'ia-field', name: 'actualSource', placeholder: 'например, database',
-				autocomplete: 'off'});
+			const source = el('select', {class: 'ia-field', name: 'actualSource'},
+				el('option', {value: ''}, 'Источник не установлен'),
+				[...new Set(analysis.scope)].sort().map(host => el('option', {value: host}, host)));
 			const comment = el('textarea', {class: 'ia-field ia-textarea', name: 'comment', rows: 2,
 				placeholder: 'Что на самом деле случилось — необязательно'});
 			const submit = el('button', {type: 'submit', class: 'ia-btn ia-btn-primary', disabled: true}, 'Отправить оценку');
@@ -921,7 +950,8 @@
 				status.textContent = 'Отправляю…';
 				try {
 					await this.api.post(`/api/incidents/${id}/feedback`,
-						{verdict, actualSource: source.value.trim() || null, comment: comment.value.trim() || null});
+						{verdict, analyzedAt: analysis.analyzedAt, actualSource: verdict === 'WRONG' ? source.value || null : null,
+							comment: comment.value.trim() || null});
 					source.value = '';
 					comment.value = '';
 					verdict = null;

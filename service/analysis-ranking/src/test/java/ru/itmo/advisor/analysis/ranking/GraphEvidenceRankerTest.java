@@ -133,6 +133,25 @@ class GraphEvidenceRankerTest {
         assertThat(result.getFirst().score()).isEqualTo(0.1);
     }
 
+    @Test
+    void repeatedRejectedSignalCanChangeTheRankingOnlyWithIndependentHistory() {
+        var ctx = context(ServiceGraph.empty(), List.of("a", "b"));
+        var evidence = List.of(metric("a", 0, 10),
+                new MetricDeviation("b", "b-1", "queue", "ms", 100, 500, START, 8));
+        assertThat(ranker.rank(ctx, evidence, List.of()).getFirst().host()).isEqualTo("a");
+        var calibrated = new GraphEvidenceRanker((id, before, signals) -> {
+            assertThat(id).isEqualTo(ctx.incident().id());
+            assertThat(before).isEqualTo(ctx.incident().startedAt());
+            assertThat(signals).containsExactlyInAnyOrder("metric:latency", "metric:queue");
+            return Map.of("metric:latency", new ReviewCalibration.Votes(0, 3));
+        });
+        var result = calibrated.rank(ctx, evidence, List.of());
+        assertThat(result).extracting(Suspect::host).containsExactly("b", "a");
+        assertThat(result.getLast().reasons()).anyMatch(reason -> reason.contains("оценкам инженеров"));
+        assertThat(new ReviewCalibration.Votes(0, 2).weight()).isEqualTo(1);
+        assertThat(new ReviewCalibration.Votes(2, 1).weight()).isEqualTo(1);
+    }
+
     private static MetricDeviation metric(String host, long seconds, double strength) {
         return new MetricDeviation(host, host + "-1", "latency", "ms", 100, 500, START.plusSeconds(seconds), strength);
     }

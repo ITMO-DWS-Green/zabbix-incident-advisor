@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -66,7 +67,7 @@ public class IncidentController {
                           List<Feedback> feedback, List<Problem> problems, long revision) {
     }
 
-    public record FeedbackRequest(@NotNull Feedback.Verdict verdict, String actualSource, String comment) {
+    public record FeedbackRequest(@NotNull Feedback.Verdict verdict, String actualSource, String comment, Instant analyzedAt) {
     }
 
     @GetMapping
@@ -95,12 +96,21 @@ public class IncidentController {
     }
 
     @PostMapping("/{id}/feedback")
-    public ResponseEntity<Void> feedback(@PathVariable UUID id, @Valid @RequestBody FeedbackRequest body,
+    @Transactional
+    public ResponseEntity<?> feedback(@PathVariable UUID id, @Valid @RequestBody FeedbackRequest body,
                                          @RequestHeader(value = SecurityFilter.USER_HEADER, required = false) String user) {
-        if (incidents.find(id).isEmpty()) {
-            return ResponseEntity.notFound().build();
+        if (!feedback.lockIncident(id)) return ResponseEntity.notFound().build();
+        var incident = incidents.find(id).orElseThrow();
+        var analysis = incident.analysis();
+        if (analysis == null || incident.analysisStatus() != AnalysisStatus.DONE ||
+                (body.analyzedAt() != null && !body.analyzedAt().equals(analysis.analyzedAt()))) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", "Разбор обновился. Откройте актуальную версию."));
         }
-        feedback.save(new Feedback(id, body.verdict(), body.actualSource(), body.comment(), user, clock.instant()));
+        String source = body.actualSource() == null || body.actualSource().isBlank() ? null : body.actualSource().strip();
+        if (source != null && (!analysis.scope().contains(source) || body.verdict() != Feedback.Verdict.WRONG)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "При неверной оценке выберите сервис из этого разбора."));
+        }
+        feedback.save(new Feedback(id, body.verdict(), source, body.comment(), user, clock.instant()), analysis);
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
 }

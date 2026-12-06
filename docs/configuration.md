@@ -58,10 +58,11 @@ PHP-модуль читает `INCIDENT_ADVISOR_URL` и `INCIDENT_ADVISOR_TOKEN`
 | POST | `/zabbix/connector/values` | коннектор Zabbix: значения элементов с тегом `advisor` |
 | GET | `/api/incidents`, `/api/incidents/{id}` | модуль интерфейса |
 | POST | `/api/incidents/{id}/reanalyze` | Модуль запускает разбор сразу, заменяя ожидающий автоматический запуск. Ответ `409` означает, что ручной запуск уже в очереди или разбор ещё выполняется, включая публикацию. Проверка общая для экземпляров Advisor с одной PostgreSQL |
-| POST | `/api/incidents/{id}/feedback` | модуль: «разбор верный / неверный» |
+| POST | `/api/incidents/{id}/feedback` | Оценка готового разбора. Для `WRONG` можно передать `actualSource` из `analysis.scope`. Карточка передаёт `analyzedAt` показанной версии и получает 409, если версия сменилась |
 | GET | `/api/evaluation?scenarioId=` | точность на размеченных сбоях |
 | POST, GET | `/api/evaluation/runs` | создать снимок по окну / список снимков |
 | GET | `/api/evaluation/runs/{uuid}` | сохранённый снимок |
+| GET | `/api/evaluation/feedback/weekly` | Страница «Точность» для администратора. Последняя оценка каждой версии разбора учитывается в неделе её отправки по UTC. Ответ содержит начало недели, число верных и общее число оценённых разборов |
 | GET | `/api/info` | состояние: Zabbix, LLM |
 | GET, POST | `/api/settings/retention` | чтение и сохранение сроков хранения через прокси Zabbix администратором |
 | POST | `/api/v1/labels` | test-server: разметка сбоя |
