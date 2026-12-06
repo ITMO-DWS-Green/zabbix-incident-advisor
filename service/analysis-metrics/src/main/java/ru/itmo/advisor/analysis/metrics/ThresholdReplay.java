@@ -49,11 +49,16 @@ public final class ThresholdReplay {
         // Weakest of the pre-alarm peaks that can be distinguished from observed normal behaviour.
         var peaks = runs.stream().map(Run::fault).filter(points -> points.size() > 1)
                 .map(points -> points.subList(0, points.size() - 1).stream().mapToDouble(Point::value).summaryStatistics())
-                .mapToDouble(stats -> high ? stats.getMax() : stats.getMin()).filter(value -> crosses(value, edge));
+                .mapToDouble(stats -> high ? stats.getMax() : stats.getMin())
+                .filter(value -> (high ? value - edge : edge - value) > 2 * EPSILON);
         var peak = high ? peaks.min() : peaks.max();
         if (peak.isEmpty()) return Optional.empty();
         double boundary = high ? Math.min(current, peak.getAsDouble()) : Math.max(current, peak.getAsDouble());
-        var threshold = BigDecimal.valueOf(edge / 2 + boundary / 2).round(new MathContext(6)).stripTrailingZeros();
+        BigDecimal midpoint = BigDecimal.valueOf(edge / 2 + boundary / 2);
+        BigDecimal rounded = midpoint.round(new MathContext(6));
+        // Preserve narrow separations at large magnitudes when a shorter label would change a crossing.
+        BigDecimal threshold = (crosses(edge, rounded.doubleValue()) || !crosses(boundary, rounded.doubleValue())
+                ? midpoint : rounded).stripTrailingZeros();
         double candidate = threshold.doubleValue();
         if ((high ? candidate >= current : candidate <= current) || crosses(edge, candidate)) return Optional.empty();
 

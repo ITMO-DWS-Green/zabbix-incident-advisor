@@ -47,6 +47,15 @@ class ThresholdReplayTest {
     }
 
     @Test
+    void inclusiveComparisonIgnoresFlatPrecursorsAndPreservesNarrowSeparationAtLargeValues() {
+        var gradual = episode("10", 1000000, 1000000, 1000000, 1000000, 1000000, 1000001, 1000003);
+        var instant = episode("20", 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000003);
+        var estimate = new ThresholdReplay(">=", 1000002, 0).estimate(List.of(gradual, instant)).orElseThrow();
+        assertThat(estimate.threshold()).isEqualTo("1000000.5");
+        assertThat(estimate.incidents()).extracting(ThresholdReplay.Evidence::gainSeconds).containsExactly(60L, 0L);
+    }
+
+    @Test
     void isolatedSpikeBeforeTheActualAlarmDoesNotCountAsEarlyDetection() {
         var run = episode("15", 10, 10, 10, 10, 10, 70, 10, 110);
         assertThat(new ThresholdReplay(">", 100, 0).estimate(List.of(run))).isEmpty();
