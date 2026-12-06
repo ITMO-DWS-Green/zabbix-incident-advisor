@@ -170,6 +170,12 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                 if ((missingLocal || seconds(split, normal.first().time()) <= maxGap) && independent(split) != null) {
                     Run late = lateRun();
                     if (late != null) return retrospective(late);
+                    var lastLocal = localPoints.isEmpty() ? null : localPoints.getLast();
+                    var priorLevel = lastLocal == null ? null : independent(lastLocal.time());
+                    if (priorLevel != null && direction(priorLevel.score(lastLocal.value()))
+                            == direction(normal.expected().score(normal.first().value()))) {
+                        return conflict("Раннее отклонение не прослеживается до первого события эпизода");
+                    }
                 }
                 if (missingLocal) {
                     var before = points.stream().filter(p -> p.time().isBefore(normal.first().time())).toList();
@@ -236,7 +242,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                 if (level == null || direction(level.score(p.value())) != sign
                         || previous != null && (seconds(previous, p.time()) > maxGap || blocked(previous, p.time()))) return null;
                 previous = p.time();
-                if (++count >= RUN && !p.time().isBefore(split)) return hourly;
+                if (++count >= RUN && !p.time().isBefore(trigger)) return hourly;
             }
             return null;
         }
@@ -290,7 +296,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                     }
                     count++;
                     if (count >= RUN && seconds(run.first().time(), p.time()) >= gap / 3 && (!retrospective || bracketed && run.first().time().isBefore(split)
-                            && resolution == Resolution.RAW && !p.time().isBefore(split))) return run;
+                            && resolution == Resolution.RAW && !p.time().isBefore(trigger))) return run;
                 }
                 previous = p;
                 previousSign = sign;

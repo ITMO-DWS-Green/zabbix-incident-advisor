@@ -70,6 +70,16 @@ class MetricReliabilityTest {
     }
 
     @Test
+    void preexistingShiftThatRecoveredBeforeFirstTriggerDoesNotBelongToEpisode() {
+        var onset = START.minus(Duration.ofHours(6));
+        var earlier = points(ARCHIVE, LOOKBACK, t -> t.isBefore(onset) ? 100 : 400);
+        var recent = points(LOOKBACK, START.plusSeconds(180), t -> t.isBefore(START.minusSeconds(120)) ? 400 : 100);
+        var result = evaluate(START.plusSeconds(180), "latency high", earlier, recent, List.of());
+        assertThat(result.deviations()).isEmpty();
+        assertThat(result.assessments().getFirst().status()).isEqualTo(Status.BASELINE_CONFLICT);
+    }
+
+    @Test
     void shortContaminationAtTheEndOfLocalHistoryDoesNotClipOnsetToTheSearchBoundary() {
         var onset = START.minusSeconds(360);
         var earlier = points(ARCHIVE, LOOKBACK, t -> 100);
