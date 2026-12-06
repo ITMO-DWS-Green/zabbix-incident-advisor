@@ -199,6 +199,12 @@ html[color-scheme="dark"] #incident-advisor {
 #incident-advisor .ia-eval-outside summary { cursor: pointer; }
 #incident-advisor .ia-eval-results .ia-table-wrap { border: 1px solid var(--ia-border); border-radius: var(--ia-radius-sm); }
 
+#incident-advisor .ia-noise-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+#incident-advisor .ia-noise-controls input { width: 7em; }
+#incident-advisor .ia-noise-rules summary { cursor: pointer; }
+#incident-advisor .ia-noise-rules > div { margin: 10px 0; }
+#incident-advisor .ia-noise-rules code { display: block; margin: 4px 0; overflow-wrap: anywhere; }
+
 #incident-advisor .ia-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
 #incident-advisor .ia-stat {
 	padding: 12px 14px; background: var(--ia-surface); border: 1px solid var(--ia-border); border-radius: var(--ia-radius);

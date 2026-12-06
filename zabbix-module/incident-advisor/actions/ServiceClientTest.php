@@ -21,7 +21,9 @@ namespace {
 		public static function getType(): int {
 			return self::$type;
 		}
+
 	}
+
 	class CRoleHelper {
 		const UI_CONFIGURATION_HOSTS = 'configuration.hosts';
 	}
@@ -35,6 +37,7 @@ namespace {
 
 		public static function Event(): self { return new self(); }
 
+		public static function Trigger(): self { return new self(); }
 		public static function Host(): self { return new self(); }
 		public static function Item(): self { return new self(); }
 
@@ -46,6 +49,10 @@ namespace {
 			if (isset($params['eventids'])) {
 				self::$requests[] = $params;
 				return array_intersect_key(self::$events, array_flip($params['eventids']));
+			}
+			if (isset($params['triggerids'])) {
+				$allowed = $params['editable'] ? ['42'] : ['42', '43'];
+				return array_fill_keys(array_intersect($params['triggerids'], $allowed), true);
 			}
 			if (isset($params['itemids'])) {
 				$id = $params['itemids'][0];
@@ -78,6 +85,7 @@ namespace Modules\IncidentAdvisor\Actions {
 	function curl_setopt_array($ch, $options) { $GLOBALS['forwarded'][$ch]['options'] = $options; }
 	function curl_setopt($ch, $option, $value) { $GLOBALS['forwarded'][$ch]['options'][$option] = $value; }
 	function curl_exec($ch) {
+		if (isset($GLOBALS['reply'])) return $GLOBALS['reply'];
 		if ($GLOBALS['responses']) return array_shift($GLOBALS['responses']);
 		return str_contains($GLOBALS['forwarded'][$ch]['url'], '/shift-summary/analysis-events?')
 			? '[10,20,30]' : '{"ok":true}';
@@ -229,5 +237,26 @@ namespace Modules\IncidentAdvisor\Actions {
 	}
 	\API::$answers = [false];
 	check_request('GET', $shift, USER_TYPE_ZABBIX_USER, 502);
+
+	$GLOBALS['reply'] = '{"rows":[{"triggerId":"41"},{"triggerId":"42"},{"triggerId":"43"}]}';
+	foreach ([USER_TYPE_ZABBIX_USER, USER_TYPE_ZABBIX_ADMIN] as $type) {
+		\CWebUser::$type = $type;
+		[$status, $body] = ServiceClient::forward('GET', '/api/noisy-triggers?shortMinutes=5');
+		$rows = json_decode($body, true)['rows'];
+		if ($status !== 200 || array_column($rows, 'triggerId') !== ['42', '43']
+				|| array_column($rows, 'canApply') !== [$type === USER_TYPE_ZABBIX_ADMIN, false]) {
+			throw new \RuntimeException('Incorrect trigger visibility or write permission.');
+		}
+	}
+	putenv('INCIDENT_ADVISOR_RETENTION_TOKEN=module-test-token');
+	check_request('GET', '/api/noisy-triggers/42/apply', USER_TYPE_ZABBIX_ADMIN, 404);
+	check_request('GET', '/api/noisy-triggers/', USER_TYPE_ZABBIX_USER, 404);
+	check_request('POST', '/api/noisy-triggers/42/apply', USER_TYPE_ZABBIX_USER, 403);
+	check_request('POST', '/api/noisy-triggers/43/apply', USER_TYPE_ZABBIX_ADMIN, 403);
+	check_request('POST', '/api/noisy-triggers/42/apply', USER_TYPE_ZABBIX_ADMIN, 200);
+	$headers = end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER];
+	if (!in_array('X-Advisor-Trigger-Token: module-test-token', $headers, true)) {
+		throw new \RuntimeException('Missing trigger authorization.');
+	}
 	print "ServiceClient tests passed\n";
 }

@@ -2,6 +2,8 @@
 
 namespace Modules\IncidentAdvisor\Actions;
 
+use API;
+use CRoleHelper;
 use CWebUser;
 
 /**
@@ -51,6 +53,15 @@ class ServiceClient {
 			if (!self::canAccessItem($item_id, $create_trigger)) {
 				return [403, json_encode(['error' => 'Нет прав на запрошенное действие с метрикой.'])];
 			}
+		}
+		$apply_trigger = $method === 'POST' && preg_match('#^/api/noisy-triggers/([1-9][0-9]*)/apply\z#', $uri_path, $m);
+		$list_triggers = $method === 'GET' && $uri_path === '/api/noisy-triggers';
+		if (($uri_path === '/api/noisy-triggers' || strpos($uri_path, '/api/noisy-triggers/') === 0)
+				&& !$apply_trigger && !$list_triggers) {
+			return [404, json_encode(['error' => 'unknown trigger action'])];
+		}
+		if ($apply_trigger && (!self::canConfigureTriggers() || !self::triggerIds([$m[1]], true))) {
+			return [403, json_encode(['error' => 'Нет прав на изменение триггера.'])];
 		}
 
 		if (preg_match('#^(/api/incidents/[a-fA-F0-9-]+)/postmortem/?\z#', $uri_path, $m)) {
@@ -142,11 +153,11 @@ class ServiceClient {
 			'X-Advisor-Token: '.$config['service_token'],
 			'X-Advisor-User: '.(CWebUser::$data['username'] ?? '')
 		];
-		if ($create_trigger || ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN)) {
+		if ($trigger_write || ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN)) {
 			$token = getenv('INCIDENT_ADVISOR_RETENTION_TOKEN')
 				?: trim((string) @file_get_contents('/advisor-admin/token'));
 			if ($token !== '') {
-				$headers[] = ($create_trigger ? 'X-Advisor-Trigger-Token: ' : 'X-Advisor-Retention-Token: ').$token;
+				$headers[] = ($trigger_write ? 'X-Advisor-Trigger-Token: ' : 'X-Advisor-Retention-Token: ').$token;
 			}
 		}
 		curl_setopt_array($ch, [
@@ -177,6 +188,24 @@ class ServiceClient {
 			$preview['canCreate'] = self::canAccessItem($item_id, true);
 			$response = json_encode($preview);
 		}
+		if ($list_triggers && $status === 200) {
+			$report = json_decode($response, true);
+			if (!isset($report['rows']) || !is_array($report['rows'])) {
+				return [502, json_encode(['error' => 'Некорректный ответ сервиса.'])];
+			}
+			$ids = array_column($report['rows'], 'triggerId');
+			$visible = self::triggerIds($ids, false);
+			$editable = self::canConfigureTriggers() ? self::triggerIds($ids, true) : [];
+			$rows = [];
+			foreach ($report['rows'] as $row) {
+				if (isset($visible[$row['triggerId']])) {
+					$row['canApply'] = isset($editable[$row['triggerId']]);
+					$rows[] = $row;
+				}
+			}
+			$report['rows'] = $rows;
+			$response = json_encode($report);
+		}
 		return [$status, $response === '' ? 'null' : $response];
 	}
 
@@ -188,5 +217,14 @@ class ServiceClient {
 		$items = \API::Item()->get(['itemids' => [$item_id], 'output' => ['itemid'],
 			'monitored' => true, 'webitems' => true, 'editable' => $edit]);
 		return is_array($items) && count($items) === 1;
+	}
+
+	private static function canConfigureTriggers(): bool {
+		return CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN && CWebUser::checkAccess(CRoleHelper::UI_CONFIGURATION_HOSTS);
+	}
+
+	private static function triggerIds(array $ids, bool $editable): array {
+		return $ids ? API::Trigger()->get(['triggerids' => $ids, 'output' => ['triggerid'],
+			'editable' => $editable, 'preservekeys' => true]) : [];
 	}
 }
