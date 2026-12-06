@@ -27,19 +27,25 @@ final class ServiceMetricModel {
         int n = peers.size();
         double[] distances = new double[n];
         double[][] within = new double[n][n];
+        double marginalDistanceSquared = 0;
         for (var entry : point.entrySet()) {
             double[] values = peers.stream().mapToDouble(p -> p.get(entry.getKey())).toArray();
             double median = median(values.clone());
             double mad = median(Arrays.stream(values).map(v -> Math.abs(v - median)).toArray());
             double scale = Math.min(Double.MAX_VALUE,
                     Math.max(1.4826 * mad, Math.max(0.10 * Math.abs(median), 1e-6)));
+            double nearestCoordinate = Double.POSITIVE_INFINITY;
             for (int i = 0; i < n; i++) {
-                distances[i] += squaredDifference(entry.getValue(), values[i], scale);
+                double d = squaredDifference(entry.getValue(), values[i], scale);
+                distances[i] += d;
+                nearestCoordinate = Math.min(nearestCoordinate, d);
                 for (int j = 0; j < i; j++) {
                     within[i][j] += squaredDifference(values[i], values[j], scale);
                     within[j][i] = within[i][j];
                 }
             }
+            // Normal jitter in another coordinate should not hide a value far from every healthy sample.
+            marginalDistanceSquared += nearestCoordinate;
         }
 
         // Calibrate against the third-neighbour distances of the reference vectors themselves.
@@ -51,7 +57,7 @@ final class ServiceMetricModel {
         }
         Arrays.sort(radii);
         double radius = Math.max(0.25, radii[3 * n / 4]);
-        double score = thirdDistance(distances) / radius;
+        double score = Math.max(thirdDistance(distances) / radius, Math.sqrt(marginalDistanceSquared));
         if (score <= THRESHOLD) remember(point);
         return OptionalDouble.of(score);
     }

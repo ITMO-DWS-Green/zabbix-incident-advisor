@@ -125,6 +125,8 @@ jobs:
           docker build --target prebuilt -t "$image" -f service/Dockerfile "$image_context"
           docker compose --profile stand build gateway
           docker compose --profile stand up -d --no-build
+      - name: Проверить обновление существующего хоста и повторный запуск setup
+        run: python3 -m unittest discover -s infra/setup -p test_anomaly_setup.py
       - name: Настройка Zabbix через API
         run: |
           code=$(docker wait "$(docker compose ps -aq setup)")

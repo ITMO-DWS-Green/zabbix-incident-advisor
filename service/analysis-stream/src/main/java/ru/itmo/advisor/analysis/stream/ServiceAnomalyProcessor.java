@@ -14,6 +14,7 @@ import ru.itmo.advisor.domain.port.ValueStreamProcessor;
 public final class ServiceAnomalyProcessor implements ValueStreamProcessor {
     public static final String SCORE_KEY = "advisor.anomaly.score";
     private static final Tag INPUT = new Tag("advisor.model", "service");
+    private static final Tag OUTPUT = new Tag("advisor.output", "anomaly");
     private static final int WINDOW = 5;
     private static final int LATENESS = 10;
     private static final int RETENTION = 600;
@@ -47,7 +48,8 @@ public final class ServiceAnomalyProcessor implements ValueStreamProcessor {
         long now = clock.instant().getEpochSecond();
         for (ItemValue v : values) {
             if (v == null || !v.numeric() || v.host() == null || v.host().host() == null || v.host().host().isBlank()
-                    || v.itemid() <= 0 || !v.itemTags().contains(INPUT) || v.ns() < 0 || v.ns() >= 1_000_000_000
+                    || v.itemid() <= 0 || !v.itemTags().contains(INPUT) || v.itemTags().contains(OUTPUT)
+                    || v.ns() < 0 || v.ns() >= 1_000_000_000
                     || v.clock() < now - RETENTION || v.clock() > now + LATENESS) continue;
             double number;
             try {
@@ -66,6 +68,7 @@ public final class ServiceAnomalyProcessor implements ValueStreamProcessor {
             long start = v.clock() - Math.floorMod(v.clock(), WINDOW);
             if (start <= host.closed) continue;
             host.latest = Math.max(host.latest, v.clock());
+            host.windows.headMap(now - RETENTION).clear();
             var frame = host.windows.computeIfAbsent(start, unused -> new HashMap<>());
             var previous = frame.get(v.itemid());
             var sample = new Sample(v.clock(), v.ns(), number);

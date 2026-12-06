@@ -28,6 +28,8 @@
 - [Разработка](development.md) — как писать и тестировать свой модуль
 
 ## Анализ
+
+- [Аномальность сервиса](service-anomaly.md) — график Zabbix, модель группы метрик и сравнение на сбоях стенда
 - [Как Advisor определяет источник сбоя](analysis/zabbix-incident-advisor-summary.md) — расчёт рейтинга на примере каскада и ограничения текущей версии
 - [Zabbix](analysis/zabbix.md) — как устроен Zabbix, что расширяем, чьи расширения уже есть
 - [25 идей по приоритету](https://claude.ai/artifact/3gsVvvLZ77rRi7ryXVkyJi) — откуда взяты задачи

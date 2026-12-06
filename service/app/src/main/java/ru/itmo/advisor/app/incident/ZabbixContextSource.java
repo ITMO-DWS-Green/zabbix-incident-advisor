@@ -90,7 +90,6 @@ public class ZabbixContextSource implements ContextSource {
         Map<String, MonitoredItem> logs = new LinkedHashMap<>();
         for (Item item : items) {
             MonitoredItem m = toMonitored(item);
-            if (ServiceAnomalyProcessor.SCORE_KEY.equals(item.key())) continue;
             if (item.type().numeric()) {
                 numeric.put(item.itemid(), m);
             } else if (item.type() == ValueType.LOG || m.tags().contains(new Tag("component", "logs"))) {
@@ -191,7 +190,9 @@ public class ZabbixContextSource implements ContextSource {
     }
 
     private List<Item> limitPerHost(List<Item> items) {
+        // The derived alarm is already represented by its inputs and should not consume an evidence slot.
         Map<String, List<Item>> byHost = items.stream()
+                .filter(item -> !ServiceAnomalyProcessor.SCORE_KEY.equals(item.key()))
                 .collect(Collectors.groupingBy(Item::hostid, LinkedHashMap::new, Collectors.toList()));
         return byHost.values().stream().flatMap(l -> l.stream().limit(cfg.maxItemsPerHost())).toList();
     }

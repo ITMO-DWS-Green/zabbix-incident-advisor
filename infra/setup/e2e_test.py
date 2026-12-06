@@ -98,6 +98,12 @@ def main():
          lambda: time.time() - baseline_started >= 360, 400)
 
     token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    input_keys = {"testserver.rps", "testserver.error_rate", "testserver.client_error_rate", "testserver.latency",
+                  "testserver.cpu", "testserver.heap", "testserver.log_errors", "testserver.recent_start"}
+    inputs = zabbix("item.get", {"host": "database", "filter": {"key_": sorted(input_keys)},
+                                 "output": ["key_", "lastclock", "error"]}, token)
+    fresh = {i["key_"] for i in inputs if int(i["lastclock"]) >= time.time() - 60}
+    assert fresh == input_keys, f"пропущены входы модели: {input_keys - fresh}; {inputs}"
     items = zabbix("item.get", {"host": "database", "filter": {"key_": ["advisor.anomaly.score"]},
                                 "output": ["itemid", "hostid"]}, token)
     score_item = items[0]

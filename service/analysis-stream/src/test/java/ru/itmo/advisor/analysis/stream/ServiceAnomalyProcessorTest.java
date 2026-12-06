@@ -47,6 +47,8 @@ class ServiceAnomalyProcessorTest {
         rows.add(sample("database", 2, 12, 2, 500, INPUT, 3));
         rows.add(sample("database", 2, 12, 1, 200, INPUT, 3));
         rows.add(sample("orders", 1, 12, 3, 5000, List.of(), 0));  // derived output / unrelated item
+        rows.add(sample("orders", 1, 12, 9, 5000,
+                List.of(INPUT.getFirst(), new Tag("advisor.output", "anomaly")), 0));
         rows.add(sample("orders", 1, 12, 4, "NaN", INPUT, 0));
         rows.add(sample("orders", 1, 12, 5, "invalid", INPUT, 0));
         rows.add(sample("orders", 1, 12, 6, 5000, INPUT, 2));

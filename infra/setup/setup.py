@@ -218,7 +218,8 @@ def create_stand_host(service, deps, groupid):
         ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=prometheus, units=units,
                     tags=MODEL_TAGS, preprocessing=[preprocessing(PROMETHEUS, pattern)] + transforms)
 
-    score = ensure_item(hostid, items, ANOMALY_KEY, "Аномальность сервиса", TRAPPER, FLOAT, history="7d")
+    score = ensure_item(hostid, items, ANOMALY_KEY, "Аномальность сервиса", TRAPPER, FLOAT, history="7d",
+                        tags=[{"tag": "advisor.output", "value": "anomaly"}])
     graph = "Аномальность сервиса"
     if not call("graph.get", {"hostids": [hostid], "filter": {"name": [graph]}, "output": ["graphid"]}):
         call("graph.create", {"name": graph, "width": 900, "height": 200,

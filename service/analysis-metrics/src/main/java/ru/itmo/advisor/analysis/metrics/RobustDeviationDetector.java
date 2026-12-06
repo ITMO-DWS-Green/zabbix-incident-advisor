@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
+import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 
 /** Median/MAD baseline; three consecutive, same-direction outliers confirm an onset. */
@@ -24,12 +25,16 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
-        Instant split = context.symptomStart();
+        return detect(context.metrics(), context.window(), context.symptomStart());
+    }
+
+    /** Evaluate an explicit reference/observation split, including causal replays without a trigger event. */
+    public List<MetricDeviation> detect(List<MetricSeries> metrics, TimeWindow window, Instant split) {
         List<MetricDeviation> result = new ArrayList<>();
-        for (MetricSeries series : context.metrics()) {
+        for (MetricSeries series : metrics) {
             // Duplicate timestamps cannot confirm persistence. Sorting is defensive for custom sources.
             Map<Instant, MetricSeries.Point> unique = new TreeMap<>();
-            series.points().stream().filter(p -> context.window().contains(p.time()))
+            series.points().stream().filter(p -> window.contains(p.time()))
                     .forEach(p -> unique.putIfAbsent(p.time(), p));
             List<MetricSeries.Point> baseline = unique.values().stream()
                     .filter(p -> p.time().isBefore(split) && Double.isFinite(p.value())).toList();
