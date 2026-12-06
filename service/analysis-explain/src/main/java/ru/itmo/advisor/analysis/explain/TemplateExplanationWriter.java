@@ -9,6 +9,7 @@ import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.LlmClient;
@@ -38,7 +39,7 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                              List<LogEvidence> logs) {
         String facts = facts(context, suspects, deviations, logs);
         String summary = suspects.isEmpty()
-                ? "Источник не определён: отклонений метрик не найдено."
+                ? noSource(context.episode())
                 : (suspects.get(0).hypothesis() == null ? "Вероятный источник — " : "Гипотеза — ")
                         + location(suspects.get(0)) + ". " + String.join("; ", suspects.get(0).reasons());
         String intervals = episodeDetails(context.episode());
@@ -47,6 +48,15 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         Set<String> sensitive = new HashSet<>(context.scope());
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
         return new Explanation(firstSentences(response.text()) + revision, response.text() + intervals, response.model());
+    }
+
+    private static String noSource(EpisodeAnalysis episode) {
+        if (episode != null) {
+            var uncertain = episode.metricAssessments().stream().filter(a -> a.status() == MetricAssessment.Status.INSUFFICIENT_DATA
+                    || a.status() == MetricAssessment.Status.BASELINE_CONFLICT).findFirst();
+            if (uncertain.isPresent()) return "Источник не определён. " + uncertain.get().reason() + ".";
+        }
+        return "Источник не определён: отклонений метрик не найдено.";
     }
 
     private static String episodeDetails(EpisodeAnalysis e) {
@@ -63,6 +73,13 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                 .append(", эпизод ").append(s.incidentId()).append(", от ").append(s.interval().from())
                 .append(" до ").append(s.interval().to()).append(", наблюдений ").append(s.observations())
                 .append(". ").append(s.reason()).append(".\n"));
+        for (var assessment : e.metricAssessments()) {
+            if (assessment.status() == MetricAssessment.Status.INSUFFICIENT_DATA
+                    || assessment.status() == MetricAssessment.Status.BASELINE_CONFLICT) {
+                text.append("Норма метрики ").append(assessment.host()).append(" / ").append(assessment.metric())
+                        .append(" не подтверждена. ").append(assessment.reason()).append(".\n");
+            }
+        }
         return text.toString();
     }
 

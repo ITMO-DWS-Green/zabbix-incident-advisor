@@ -14,6 +14,7 @@ import java.util.TreeMap;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.port.SuspectRanker;
@@ -28,7 +29,7 @@ public final class GraphEvidenceRanker implements SuspectRanker {
         scope.addAll(context.incident().hostNames());
         Map<String, Evidence> evidence = new TreeMap<>();
         for (MetricDeviation d : deviations) {
-            if (scope.contains(d.host()) && context.window().contains(d.startedAt())
+            if (scope.contains(d.host()) && inEpisode(context, d)
                     && Double.isFinite(d.score()) && d.score() > 0) {
                 Evidence e = evidence.computeIfAbsent(d.host(), k -> new Evidence());
                 e.metrics.add(d);
@@ -93,6 +94,13 @@ public final class GraphEvidenceRanker implements SuspectRanker {
         result.sort(Comparator.comparingDouble(Suspect::score).reversed()
                 .thenComparing(Suspect::firstDeviationAt).thenComparing(Suspect::host));
         return result;
+    }
+
+    private static boolean inEpisode(IncidentContext context, MetricDeviation deviation) {
+        if (context.window().contains(deviation.startedAt())) return true;
+        return context.episode() != null && context.episode().metricAssessments().stream().anyMatch(a ->
+                a.status() == MetricAssessment.Status.DEVIATION && a.host().equals(deviation.host())
+                        && a.itemId().equals(deviation.itemId()) && a.search().window().contains(deviation.startedAt()));
     }
 
     private static Set<String> reachable(ServiceGraph graph, String host) {

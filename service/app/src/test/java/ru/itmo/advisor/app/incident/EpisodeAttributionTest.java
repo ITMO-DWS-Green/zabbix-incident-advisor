@@ -87,6 +87,31 @@ class EpisodeAttributionTest {
         assertThat(scoped.metrics().getLast()).isEqualTo(disk);
     }
 
+    @Test
+    void previousOutageInShortReferenceUsesOlderCleanRawHistoryOnlyForTheAffectedItem() {
+        var old = episode(610, "db", START.minusSeconds(600), START.minusSeconds(300), new Tag("metric", "cpu"));
+        var current = episode(611, "db", START, null, new Tag("metric", "cpu"));
+        var window = new TimeWindow(START.minusSeconds(900), START.plusSeconds(120));
+        var early = IncidentFixtures.metricSeries("db", "cpu", MetricSeries.referenceBefore(START),
+                Duration.ofSeconds(30), t -> 10);
+        var local = IncidentFixtures.metricSeries("db", "cpu", window, Duration.ofSeconds(10),
+                t -> t.isBefore(START.minusSeconds(300)) || !t.isBefore(START.minusSeconds(60)) ? 90 : 10);
+        var cpu = new MetricSeries(item("db", "cpu"), local.points(), List.of(), early.points(), List.of(), false);
+        var disk = new MetricSeries(item("db", "disk"), local.points());
+        var input = new IncidentContext(current, window, ServiceGraph.empty(), List.of("db"), List.of(cpu, disk), List.of());
+        var detector = new RobustDeviationDetector();
+        var scoped = EpisodeAttribution.apply(input, List.of(old), incidents, Duration.ofMinutes(1), 2, detector);
+        assertThat(scoped.metrics()).contains(disk);
+        assertThat(scoped.episode().contextOnly()).anyMatch(s -> s.incidentId().equals(old.id())
+                && s.itemId().equals(cpu.item().itemId()) && s.observations() == 60);
+        var evaluated = detector.assess(scoped);
+        assertThat(evaluated.deviations()).filteredOn(d -> d.itemId().equals(cpu.item().itemId()))
+                .singleElement().satisfies(d -> {
+                    assertThat(d.expected()).isEqualTo(10);
+                    assertThat(d.startedAt()).isEqualTo(START.minusSeconds(60));
+                });
+    }
+
     private Incident episode(long id, String host, Instant from, Instant to, Tag... tags) {
         return incidents.createIfAbsent(Incident.open(UUID.randomUUID(),
                 new Problem(id, "trigger " + id, 3, List.of(new HostRef(host, host)), List.of(tags), from, to))).orElseThrow();

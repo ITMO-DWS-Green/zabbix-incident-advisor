@@ -75,10 +75,11 @@ class ZabbixGraphDiscoveryTest {
             items.add(item(host, ValueType.FLOAT));
         }
         when(api.items(List.of("1", "2", "3", "4"))).thenReturn(items);
-        when(api.history(eq(ValueType.FLOAT), any(), any(), eq(END), anyInt())).thenReturn(reachable.stream()
+        when(api.history(eq(ValueType.FLOAT), any(), any(), any(), anyInt())).thenReturn(reachable.stream()
                 .map(h -> row("m" + h.hostid(), END.minusSeconds(2), "1.0")).toList());
         var context = source.load(incident(1, "gateway", "5xx", START), graph, END);
         assertThat(context.scope()).containsExactlyInAnyOrder("gateway", "orders", "payments", "database");
+        assertThat(context.metrics()).allSatisfy(m -> assertThat(m.points()).isNotEmpty());
         assertThat(context.metrics().stream().map(MetricSeries::item).map(i -> i.host()))
                 .containsExactlyInAnyOrderElementsOf(context.scope());
         assertThat(context.logs().stream().map(LogSeries::item).map(i -> i.host()))

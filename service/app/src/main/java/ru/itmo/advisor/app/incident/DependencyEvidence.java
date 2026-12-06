@@ -152,6 +152,8 @@ final class DependencyEvidence {
             }
         });
         if (byTarget.isEmpty() && deviations.isEmpty()) {
+            if (context.episode() != null && !context.episode().metricAssessments().isEmpty()
+                    && logs.stream().noneMatch(LogEvidence::supportsRanking)) return List.of();
             var callers = calls.stream().filter(c -> c.quality() == Quality.UNRESOLVED && failure(c.kind()))
                     .map(CallObservation::caller).collect(Collectors.toSet());
             candidates.replaceAll(s -> {
