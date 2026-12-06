@@ -1,5 +1,7 @@
 package ru.itmo.advisor.analysis.explain;
 
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -7,6 +9,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -19,6 +22,7 @@ import ru.itmo.advisor.domain.model.Suspect;
 
 /** Черновик по сохранённым фактам инцидента и доступной инженеру истории Zabbix. */
 public final class PostmortemWriter {
+    private static final MathContext METRIC_PRECISION = new MathContext(4);
     private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
             .withZone(ZoneOffset.UTC);
     private static final Pattern WHITESPACE = Pattern.compile("[\\p{Z}\\p{Cc}]+");
@@ -26,9 +30,12 @@ public final class PostmortemWriter {
 
     private PostmortemWriter() { }
 
-    public record Activity(long clock, String summary, String message, boolean action) {
+    public enum ActivityType { ACTION, NOTICE, ADVISOR_COMMENT }
+
+    public record Activity(long clock, String summary, String message, ActivityType type) {
         public Activity {
             Objects.requireNonNull(summary);
+            Objects.requireNonNull(type);
         }
     }
     public record ProblemHistory(long eventId, boolean complete, List<Activity> entries) {
@@ -37,12 +44,15 @@ public final class PostmortemWriter {
         }
     }
 
-    private enum Kind { START, DEVIATION, PROBLEM, UPDATE, NOTICE, RECOVERY, END }
+    private enum Kind { START, DEVIATION, PROBLEM, UPDATE, ADVISOR_COMMENT, NOTICE, RECOVERY, END }
 
     private record Row(Instant at, Kind kind, long eventId, String text, String message) {
+        String heading() {
+            return "- " + UTC.format(at) + " · " + (eventId == 0 ? "" : "#" + eventId + " · ") + text;
+        }
+
         String line() {
-            return "- " + UTC.format(at) + " · " + (eventId == 0 ? "" : "#" + eventId + " · ") + text
-                    + (message == null || message.isBlank() ? "" : " · «" + message + "»");
+            return heading() + (message == null || message.isBlank() ? "" : " · «" + message + "»");
         }
     }
 
@@ -64,14 +74,19 @@ public final class PostmortemWriter {
             for (var metric : analysis.deviations()) {
                 String units = metric.units() == null || metric.units().isBlank() ? "" : " " + text(metric.units());
                 String detail = "Отклонение метрики " + text(metric.host()) + " / " + text(metric.metric())
-                        + " · обычно " + metric.expected() + units + ", наблюдалось " + metric.actual() + units;
+                        + " · обычно " + number(metric.expected()) + units + ", наблюдалось " + number(metric.actual()) + units;
                 rows.add(new Row(metric.startedAt(), Kind.DEVIATION, 0, detail, null));
             }
         }
         for (var problem : history) {
             for (var entry : problem.entries()) {
-                rows.add(new Row(Instant.ofEpochSecond(entry.clock()), entry.action() ? Kind.UPDATE : Kind.NOTICE,
-                        problem.eventId(), text(entry.summary()), text(entry.message())));
+                Kind kind = switch (entry.type()) {
+                    case ACTION -> Kind.UPDATE;
+                    case NOTICE -> Kind.NOTICE;
+                    case ADVISOR_COMMENT -> Kind.ADVISOR_COMMENT;
+                };
+                rows.add(new Row(Instant.ofEpochSecond(entry.clock()), kind, problem.eventId(),
+                        text(entry.summary()), text(entry.message())));
             }
         }
         rows.add(new Row(incident.resolvedAt(), Kind.END, 0, "Инцидент закрыт", null));
@@ -82,7 +97,16 @@ public final class PostmortemWriter {
 
         var md = new StringBuilder("# Черновик пост-мортема — ").append(text(incident.triggerName()))
                 .append("\n\nИнцидент ").append(incident.id()).append(" · время в UTC\n\n## Хронология\n\n");
-        rows.forEach(row -> md.append(row.line()).append('\n'));
+        var advisorComments = new LinkedHashMap<String, Integer>();
+        for (var row : rows) {
+            if (row.kind() == Kind.ADVISOR_COMMENT) {
+                int n = advisorComments.computeIfAbsent(row.message(), ignored -> advisorComments.size() + 1);
+                md.append(row.heading()).append(" · автокомментарий №").append(n);
+            } else {
+                md.append(row.line());
+            }
+            md.append('\n');
+        }
         var missing = history.stream().filter(p -> !p.complete()).map(p -> "#" + p.eventId()).toList();
         if (!missing.isEmpty()) {
             md.append("\nИстория Zabbix доступна частично для проблем ").append(String.join(", ", missing)).append(".\n");
@@ -120,7 +144,16 @@ public final class PostmortemWriter {
         var actions = rows.stream().filter(row -> row.kind() == Kind.UPDATE).toList();
         if (actions.isEmpty()) md.append("В доступной истории Zabbix нет записей о действиях.\n");
         actions.forEach(row -> md.append(row.line()).append('\n'));
+        if (!advisorComments.isEmpty()) {
+            md.append("\n## Автокомментарии Advisor\n\n");
+            advisorComments.forEach((comment, n) -> md.append(n).append(". ").append(comment).append('\n'));
+        }
         return md.toString();
+    }
+
+    private static String number(double value) {
+        if (!Double.isFinite(value)) return "нет данных";
+        return BigDecimal.valueOf(value).round(METRIC_PRECISION).stripTrailingZeros().toPlainString();
     }
 
     private static String hypothesis(Suspect top) {

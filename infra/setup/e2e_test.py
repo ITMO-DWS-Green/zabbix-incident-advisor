@@ -195,6 +195,8 @@ def main():
     for fact in ("## Хронология", "## Причина", "## Влияние", "## Что сделали", "Инцидент закрыт",
                  "Отклонение метрики database", note, "Admin", "Оповещение #", "отправлено"):
         assert fact in markdown, f"В пост-мортеме отсутствует: {fact}"
+    timeline, _ = markdown.split("## Причина", 1)
+    assert "автокомментарий №1" in timeline and "## Автокомментарии Advisor" in markdown
     for problem in closed["problems"]:
         assert f"#{problem['eventId']} · Сработал триггер" in markdown
     assert "История Zabbix доступна частично" not in markdown

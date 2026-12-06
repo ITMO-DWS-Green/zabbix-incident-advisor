@@ -30,7 +30,7 @@ class PostmortemControllerTest {
         var url = "/api/incidents/" + id + "/postmortem";
         var body = """
                 {"revision":1,"history":[{"eventId":"91","complete":true,"entries":[
-                    {"clock":"100","summary":"Иван · комментарий","message":"Проверили базу","action":true}]}]}
+                    {"clock":"100","summary":"Иван · комментарий","message":"Проверили базу","type":"ACTION"}]}]}
                 """;
         var request = post(url).contentType(MediaType.APPLICATION_JSON);
         mvc.perform(request.content(body)).andExpect(status().isNotFound());

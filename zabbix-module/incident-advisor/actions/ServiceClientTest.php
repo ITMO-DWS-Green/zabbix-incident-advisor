@@ -133,9 +133,9 @@ namespace Modules\IncidentAdvisor\Actions {
 	expect(\API::$requests[0]['eventids'] === [12, 13] && \API::$requests[1]['eventids'] === ['55'], 'Wrong events');
 	expect($first['complete'] && $second['complete'] && $second['entries'] === [], 'Lost per-problem history');
 	[$update, $alert] = $first['entries'];
-	expect($update['action'] && $update['message'] === 'Проверили базу' && str_contains($update['summary'],
+	expect($update['type'] === 'ACTION' && $update['message'] === 'Проверили базу' && str_contains($update['summary'],
 		'Иван · подтверждение проблемы, комментарий, изменение важности 4 → 3'), 'Combined update lost');
-	expect(!$alert['action'] && $alert['summary'] === 'Оповещение #99 · ошибка · Восстановление', 'Recovery alert lost');
+	expect($alert['type'] === 'NOTICE' && $alert['summary'] === 'Оповещение #99 · ошибка · Восстановление', 'Recovery alert lost');
 
 	unset(\API::$events[13]);
 	$GLOBALS['responses'] = [$card];

@@ -44,7 +44,7 @@ final class PostmortemHistory {
 					if (!$command && ($alert['subject'] ?? '') !== '') {
 						$label .= ' · '.$alert['subject'];
 					}
-					$entries[] = ['clock' => $alert['clock'], 'summary' => $label, 'message' => null, 'action' => $command];
+					$entries[] = ['clock' => $alert['clock'], 'summary' => $label, 'message' => null, 'type' => $command ? 'ACTION' : 'NOTICE'];
 				}
 			}
 			$history[] = ['eventId' => $id, 'entries' => $entries,
@@ -90,7 +90,7 @@ final class PostmortemHistory {
 		$actor = ($update['username'] ?? '') !== '' ? $update['username'] : 'пользователь #'.$update['userid'];
 		$advisor_note = (int) $update['action'] === ZBX_PROBLEM_UPDATE_MESSAGE
 			&& str_starts_with($update['message'], '[incident-advisor] ');
-		return ['clock' => $update['clock'], 'summary' => $actor.' · '.implode(', ', $labels),
-			'message' => $update['message'], 'action' => !$advisor_note];
+		return ['clock' => $update['clock'], 'summary' => $advisor_note ? $actor : $actor.' · '.implode(', ', $labels),
+			'message' => $update['message'], 'type' => $advisor_note ? 'ADVISOR_COMMENT' : 'ACTION'];
 	}
 }

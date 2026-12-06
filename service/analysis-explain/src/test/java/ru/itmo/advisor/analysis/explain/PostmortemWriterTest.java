@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.analysis.explain.PostmortemWriter.Activity;
+import ru.itmo.advisor.analysis.explain.PostmortemWriter.ActivityType;
 import ru.itmo.advisor.analysis.explain.PostmortemWriter.ProblemHistory;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
@@ -27,12 +28,12 @@ class PostmortemWriterTest {
     void combinesBothProblemsWithDatedEvidenceAndAttributedActions() {
         var top = new Suspect("api", 0.4, START, List.of("Ошибки при вызове базы"),
                 new Suspect.Hypothesis(Suspect.Location.PATH, "db", Suspect.Telemetry.NO_DATA, List.of()));
-        var metric = new MetricDeviation("api", "10", "Ошибка", "%", 0, 20, START.minusSeconds(1), 2);
+        var metric = new MetricDeviation("api", "10", "Ошибка", "%", 0, 20.123987654, START.minusSeconds(1), 2);
         var result = new AnalysisResult(START, List.of("private-neighbour"), List.of(top), List.of(metric), List.of(),
                 new Explanation("Выдуманная причина", "Выдуманная причина", "model"));
         var late = new Activity(START.plusSeconds(5).getEpochSecond(), "Admin · комментарий",
-                "Откатили настройку\n## Подмена <b>тега</b>", true);
-        var alert = new Activity(START.plusSeconds(3).getEpochSecond(), "Оповещение #81 · ошибка", null, false);
+                "Откатили настройку\n## Подмена <b>тега</b>", ActivityType.ACTION);
+        var alert = new Activity(START.plusSeconds(3).getEpochSecond(), "Оповещение #81 · ошибка", null, ActivityType.NOTICE);
         var feedback = new Feedback(ID, Feedback.Verdict.WRONG, "proxy", "Проверено", "дежурный", START.plusSeconds(8));
 
         String md = PostmortemWriter.write(incident(result), List.of(feedback),
@@ -41,7 +42,7 @@ class PostmortemWriterTest {
                 "#12 · Сработал триггер", "#12 · Оповещение #81", "#12 · Восстановление", "#11 · Admin",
                 "#11 · Восстановление", "12:00:07 · Инцидент закрыт");
         assertThat(md).contains("Гипотеза Advisor · сбой на пути api → db", "указан источник proxy",
-                "0 ч 0 мин 7 с", "Срабатывания на хостах · api, db", "требуется оценка инженера")
+                "наблюдалось 20.12 %", "0 ч 0 мин 7 с", "Срабатывания на хостах · api, db", "требуется оценка инженера")
                 .doesNotContain("Выдуманная причина", "private-neighbour", "\n## Подмена", "<b>");
         assertThat(md.substring(md.indexOf("## Что сделали"))).contains("Откатили настройку")
                 .doesNotContain("Оповещение");
@@ -57,6 +58,22 @@ class PostmortemWriterTest {
             assertThat(md).contains("Актуальный разбор отсутствует", "доступна частично для проблем #11.",
                     "нет записей о действиях", "#12 · Восстановление").doesNotContain("stale");
         }
+    }
+
+    @Test
+    void eachPublicationKeepsItsTimeAndEventButTheSameAdvisorTextAppearsOnlyOnce() {
+        var note = "[incident-advisor] Разбор первой версии";
+        var first = new Activity(START.getEpochSecond(), "Admin", note, ActivityType.ADVISOR_COMMENT);
+        var copy = new Activity(START.plusSeconds(2).getEpochSecond(), "Admin", note, ActivityType.ADVISOR_COMMENT);
+        var next = new Activity(START.plusSeconds(4).getEpochSecond(), "Admin",
+                "[incident-advisor] Уточнённая версия", ActivityType.ADVISOR_COMMENT);
+        String md = PostmortemWriter.write(incident(null), List.of(), List.of(
+                new ProblemHistory(11, true, List.of(first, next)), new ProblemHistory(12, true, List.of(copy))));
+        assertThat(md).contains("12:00:00 · #11 · Admin · автокомментарий №1",
+                        "12:00:02 · #12 · Admin · автокомментарий №1",
+                        "12:00:04 · #11 · Admin · автокомментарий №2", "нет записей о действиях")
+                .containsOnlyOnce("Разбор первой версии").containsOnlyOnce("Уточнённая версия");
+        assertThat(md.substring(0, md.indexOf("## Автокомментарии Advisor"))).doesNotContain("Разбор первой версии");
     }
 
     private Incident incident(AnalysisResult result) {
