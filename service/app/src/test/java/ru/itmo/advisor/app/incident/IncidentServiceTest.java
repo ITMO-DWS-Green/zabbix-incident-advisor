@@ -25,6 +25,7 @@ import ru.itmo.advisor.analysis.ranking.EarliestDeviationRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
@@ -48,6 +49,7 @@ class IncidentServiceTest {
     private static final Instant T0 = START;
 
     private final InMemoryIncidentRepository incidents = new InMemoryIncidentRepository();
+    private final ExpectedEventRepository expected = org.mockito.Mockito.mock(ExpectedEventRepository.class);
     private final Map<Long, List<String>> comments = new LinkedHashMap<>();
     private final List<UUID> scheduled = new ArrayList<>();
     private final List<AnalysisScheduler> schedulers = new ArrayList<>();
@@ -345,7 +347,7 @@ class IncidentServiceTest {
     }
 
     private void catchUp(FakeZabbix zabbix, IncidentService service) {
-        new CatchUpService(zabbix, service, incidents, props()).catchUp();
+        new CatchUpService(zabbix, service, incidents, props(), expected).catchUp();
     }
 
     /** Zabbix с заранее заданными проблемами; {@code r_eventid} события проблемы = id проблемы + 10 000. */
@@ -414,7 +416,7 @@ class IncidentServiceTest {
         schedulers.add(scheduler);
         return new IncidentService(incidents, scheduler, new GraphWindowMergePolicy(mergeWindow),
                 new ServiceGraphCache(new TagServiceGraphProvider(), source,
-                        Clock.fixed(T0, ZoneOffset.UTC)), props());
+                        Clock.fixed(T0, ZoneOffset.UTC)), props(), expected);
     }
 
     private AnalysisService analysis() {

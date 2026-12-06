@@ -41,7 +41,7 @@ public class SecurityFilter extends OncePerRequestFilter {
         this.retentionTokenFile = Path.of(retentionTokenFile);
     }
 
-    public boolean canManageRetention(HttpServletRequest request) {
+    public boolean canManageSettings(HttpServletRequest request) {
         String supplied = request.getHeader(RETENTION_TOKEN_HEADER);
         if (supplied == null || supplied.isBlank()) {
             return false;
