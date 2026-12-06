@@ -15,6 +15,7 @@ import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
+import ru.itmo.advisor.domain.model.Tag;
 
 /** Объединение проблем в инцидент на карте стенда: gateway → orders → payments → database, orders → database. */
 class GraphWindowMergePolicyTest {
@@ -127,6 +128,61 @@ class GraphWindowMergePolicyTest {
     }
 
     @Test
+    void paraphrasesOnOneHostMergeInEventTimeWithoutAGraph() {
+        var noReply = problem("orders", "orders: НЕТ ОТВЕТА больше минуты", 50);
+        var unavailable = problem("orders", "orders: сервис недоступен", 0);
+        var timeout = problem("orders", "Connection timed out", 60);
+        assertThat(group(policy, ServiceGraph.empty(), noReply, unavailable, timeout))
+                .singleElement().satisfies(i -> assertThat(i.problems()).containsExactly(unavailable, noReply, timeout));
+    }
+
+    @Test
+    void descriptiveTagsCanSupplyTheSymptomButSharedMetadataCannot() {
+        var a = problem("api", "Проверка 001", 0, new Tag("symptom", "диск заполнен"));
+        var b = problem("api", "Warning 42", 1, new Tag("error_pattern", "low_disk_space"));
+        var c = problem("api", "Время ответа выше нормы", 2);
+        var d = problem("api", "Нет ответа", 3);
+        assertThat(group(policy, ServiceGraph.empty(), a, b, c, d))
+                .extracting(Incident::problems).containsExactly(List.of(a, b), List.of(c), List.of(d));
+
+        Tag team = new Tag("team", "timeout");
+        assertThat(group(policy, ServiceGraph.empty(), problem("timeout", "timeout: probe A", 0, team),
+                problem("timeout", "timeout: probe B", 1, team))).hasSize(2);
+    }
+
+    @Test
+    void aSharedTemplateWithDifferentResourcesIsInsufficient() {
+        assertThat(group(policy, ServiceGraph.empty(),
+                problem("db", "Высокая загрузка процессора", 0), problem("db", "Высокая загрузка диска", 1),
+                problem("db", "Не хватает памяти", 2), problem("db", "Не хватает мощности", 3))).hasSize(4);
+    }
+
+    @Test
+    void semanticMatchRequiresOverlappingProblemsOnSameHostInsideTheOriginalWindow() {
+        var a = problem("orders", "Не отвечает", 0);
+        var b = problem("orders", "Таймаут", 60);
+        var c = problem("orders", "Недоступен", 61);
+        var otherHost = problem("payments", "Unavailable", 10);
+        assertThat(group(policy, ServiceGraph.empty(), a, b, c, otherHost))
+                .extracting(Incident::problems).containsExactly(List.of(a, b), List.of(c), List.of(otherHost));
+        assertThat(group(policy, ServiceGraph.empty(), a.recoveredAt(T0.plusSeconds(60)), b)).hasSize(2);
+        assertThat(group(new GraphWindowMergePolicy(Duration.ZERO), STAND, a, b)).hasSize(2);
+    }
+
+    @Test
+    void ambiguousParaphraseStartsSeparatelyAndExactSignalWins() {
+        Incident first = Incident.open(UUID.randomUUID(), problem("orders", "Таймаут", 0));
+        Incident second = Incident.open(UUID.randomUUID(), problem("orders", "Недоступен", 80));
+        var candidates = List.of(first, second);
+        assertThat(policy.mergeInto(problem("orders", "Нет ответа", 40), candidates, STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", "Таймаут", 40), candidates, STAND)).contains(first);
+
+        Incident database = Incident.open(UUID.randomUUID(), problem("database", "Диск заполнен", 5));
+        assertThat(policy.mergeInto(problem("orders", "Нет ответа", 10), List.of(database, first), STAND))
+                .contains(first);
+    }
+
+    @Test
     void windowIsConfigurable() {
         Problem[] twoFaults = {problem("database", 0), problem("gateway", 75)};
 
@@ -154,8 +210,8 @@ class GraphWindowMergePolicyTest {
         return problem(host, host + ": проблема", atSeconds);
     }
 
-    private Problem problem(String host, String name, int atSeconds) {
-        return new Problem(nextEventId++, name, 3, List.of(new HostRef(host, host)), List.of(),
+    private Problem problem(String host, String name, int atSeconds, Tag... tags) {
+        return new Problem(nextEventId++, name, 3, List.of(new HostRef(host, host)), List.of(tags),
                 T0.plusSeconds(atSeconds), null);
     }
 }

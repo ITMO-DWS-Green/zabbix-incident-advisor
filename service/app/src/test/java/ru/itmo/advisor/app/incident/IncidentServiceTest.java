@@ -80,6 +80,26 @@ class IncidentServiceTest {
     }
 
     @Test
+    void lateRecoverySeparatesParaphrasesThatDidNotActuallyOverlap() {
+        var service = service(Duration.ofSeconds(60));
+        var first = problem(181, "gateway", "gateway: сервис недоступен", 0);
+        var second = problem(182, "gateway", "gateway: нет ответа больше минуты", 10);
+        service.onEvents(List.of(first, second));
+        service.onEvents(List.of(second));
+        var group = incidents.findByEventId(181).orElseThrow();
+        assertThat(group.problemEventIds()).containsExactly(181L, 182L);
+        assertThat(scheduled).containsExactly(group.id());
+
+        service.onEvents(List.of(recovery(181, 10)));
+        var closed = incidents.find(group.id()).orElseThrow();
+        assertThat(closed.problemEventIds()).containsExactly(181L);
+        assertThat(closed.status()).isEqualTo(IncidentStatus.RESOLVED);
+        var next = incidents.findByEventId(182).orElseThrow();
+        assertThat(next.id()).isNotEqualTo(group.id());
+        assertThat(next.status()).isEqualTo(IncidentStatus.OPEN);
+    }
+
+    @Test
     void twoIncidentsPlaybookGivesTwoIncidents() {
         IncidentService service = service(Duration.ofSeconds(60));
 
