@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
@@ -63,7 +64,6 @@ def wait(what, check, seconds):
 def check_module_page():
     """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
     import http.cookiejar
-    import urllib.parse
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     form = urllib.parse.urlencode({"name": "Admin", "password": "zabbix", "enter": "Sign in"}).encode()
@@ -74,7 +74,7 @@ def check_module_page():
     proxied = json.loads(opener.open(
         ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
-    return True
+    return opener
 
 
 def log_lines(token, host, since):
@@ -89,7 +89,7 @@ def log_lines(token, host, since):
 def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
-    wait("страница модуля и прокси в сервис работают", check_module_page, 120)
+    frontend = wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
 
     baseline_started = time.time()
@@ -134,6 +134,9 @@ def main():
         return any(PREFIX in a["message"] for e in events for a in e["acknowledges"])
 
     wait("разбор записан комментарием к проблеме в Zabbix", commented, 120)
+
+    note = "Проверили ответы database при сбое ci-e2e"
+    zabbix("event.acknowledge", {"eventids": [str(incident["problemEventId"])], "action": 4, "message": note}, token)
 
     def notified():
         """Действие Zabbix по тегу team шлёт комментарий-разбор в чат команды источника, а не во все чаты."""
@@ -181,6 +184,24 @@ def main():
     report = wait("разметка сбоя пришла и учтена в отчёте",
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
+    def resolved():
+        detail = advisor(f"/api/incidents/{incident['id']}")
+        return detail if detail["status"] == "RESOLVED" and detail["analysisStatus"] == "DONE" else None
+
+    closed = wait("все проблемы каскада закрыты, итоговый разбор готов", resolved, 240)
+    query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": f"/api/incidents/{closed['id']}/postmortem"})
+    with frontend.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as response:
+        markdown = json.load(response)["markdown"]
+    for fact in ("## Хронология", "## Причина", "## Влияние", "## Что сделали", "Инцидент закрыт",
+                 "Отклонение метрики database", note, "Admin", "Оповещение #", "отправлено"):
+        assert fact in markdown, f"В пост-мортеме отсутствует: {fact}"
+    for problem in closed["problems"]:
+        assert f"#{problem['eventId']} · Сработал триггер" in markdown
+    assert "История Zabbix доступна частично" not in markdown
+    print(f"Пост-мортем получен через модуль Zabbix: {len(markdown)} символов, проблем: {len(closed['problems'])}")
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write(markdown + "\n")
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 

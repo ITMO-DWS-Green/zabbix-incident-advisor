@@ -148,3 +148,39 @@ test('ошибки не раскрывают ответ сервера, выбо
 	panel.renderControls();
 	assert.equal(panel.selects.A.value, 'chosen');
 });
+
+test('закрытая карточка скачивает свой Markdown, при ошибке файл не создаётся', async () => {
+	const app = Object.create(App.prototype);
+	const calls = [], downloads = [], errors = [], blobs = [];
+	app.api = {get: async url => { calls.push(url); return {markdown: '# Черновик\n'}; }};
+	app.toast = msg => errors.push(msg);
+	const d = {id: 'abc', status: 'OPEN', analysisStatus: 'PENDING', severity: 3, hosts: [],
+		problemEventId: 7, startedAt: '2026-12-01T10:00:00Z'};
+	const button = node => node.tag === 'button' && node.textContent === 'Скачать пост-мортем'
+		? node : node.children.map(button).find(Boolean);
+	assert.equal(app.cardParts(d).filter(Boolean).map(button).find(Boolean), undefined);
+	d.status = 'RESOLVED';
+	d.resolvedAt = '2026-12-01T10:02:00Z';
+	const download = app.cardParts(d).filter(Boolean).map(button).find(Boolean);
+	assert.ok(download);
+	const revoked = [];
+	context.Blob = Blob;
+	context.URL = {createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL: url => revoked.push(url)};
+	context.setTimeout = cb => cb();
+	document.body = {append(link) {
+		link.click = () => downloads.push(link.attributes);
+		link.remove = () => {};
+	}};
+	await download.listeners.click({currentTarget: download});
+	assert.deepEqual(calls, ['/api/incidents/abc/postmortem']);
+	assert.equal(downloads[0].download, 'postmortem-abc.md');
+	assert.equal(downloads[0].href, 'blob:test');
+	assert.equal(await blobs[0].text(), '# Черновик\n');
+	assert.equal(blobs[0].type, 'text/markdown;charset=utf-8');
+	assert.deepEqual(revoked, ['blob:test']);
+	app.api.get = async () => { throw new Error('Нет доступа'); };
+	await download.listeners.click({currentTarget: download});
+	assert.equal(downloads.length, 1);
+	assert.match(errors[0], /Нет доступа/);
+	assert.equal(download.disabled, false);
+});
