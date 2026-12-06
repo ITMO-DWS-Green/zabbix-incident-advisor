@@ -57,6 +57,7 @@ PHP-модуль читает `INCIDENT_ADVISOR_URL` и `INCIDENT_ADVISOR_TOKEN`
 | POST | `/zabbix/connector/events` | коннектор Zabbix: события |
 | POST | `/zabbix/connector/values` | коннектор Zabbix: значения элементов с тегом `advisor` |
 | GET | `/api/incidents`, `/api/incidents/{id}` | модуль интерфейса |
+| GET | `/api/incidents/{id}/similar` | До трёх разборов, завершённых до начала инцидента. Ответ содержит общие признаки, дату восстановления, оценки и ID проблем. PHP-модуль добавляет сообщения инженеров из событий, доступных пользователю Zabbix |
 | POST | `/api/incidents/{id}/reanalyze` | Модуль запускает разбор сразу, заменяя ожидающий автоматический запуск. Ответ `409` означает, что ручной запуск уже в очереди или разбор ещё выполняется, включая публикацию. Проверка общая для экземпляров Advisor с одной PostgreSQL |
 | POST | `/api/incidents/{id}/feedback` | модуль: «разбор верный / неверный» |
 | GET | `/api/evaluation?scenarioId=` | точность на размеченных сбоях |
