@@ -1,0 +1,203 @@
+{
+  "id": "1c8aec2c-0f79-4c17-bacf-4552d4bdba8d",
+  "createdAt": "2026-12-06T16:30:00.036268Z",
+  "from": "2026-12-06T16:24:54.625279Z",
+  "to": "2026-12-06T16:30:05.013666Z",
+  "schemaVersion": 1,
+  "methodologyVersion": "time-overlap-v2",
+  "scope": "window_approximation",
+  "labels": [
+    {
+      "scenarioId": "cascade-database-20261206-162459",
+      "faultId": "database-020a9bae",
+      "type": "LATENCY_SPIKE",
+      "source": "database",
+      "start": "2026-12-06T16:25:59.658361Z",
+      "end": "2026-12-06T16:27:59.963622Z"
+    }
+  ],
+  "incidents": [
+    {
+      "id": "dfe64692-1597-4716-90d4-358e89bb690e",
+      "startedAt": "2026-12-06T16:26:08.434746Z",
+      "analysisStatus": "DONE",
+      "analysisPresent": true,
+      "completedAt": "2026-12-06T16:29:47.397092337Z",
+      "rankedSources": [
+        "database",
+        "payments",
+        "orders",
+        "gateway",
+        "gateway",
+        "orders",
+        "payments"
+      ],
+      "problems": [
+        {
+          "startedAt": "2026-12-06T16:26:08.434746Z",
+          "hosts": [
+            "orders"
+          ]
+        }
+      ],
+      "firstCompletedAt": "2026-12-06T16:27:10.598381043Z",
+      "algorithmVersion": "advisor-diagnosis-v1"
+    }
+  ],
+  "report": {
+    "faults": 1,
+    "matched": 1,
+    "sourceCorrect": 1,
+    "sourceInTop3": 1,
+    "meanTimeToAnswer": "PT1M10.940020043S",
+    "rows": [
+      {
+        "faultId": "database-020a9bae",
+        "type": "LATENCY_SPIKE",
+        "expectedSource": "database",
+        "predictedSource": "database",
+        "rankOfExpected": 1,
+        "incidentId": "dfe64692-1597-4716-90d4-358e89bb690e",
+        "matchStatus": "MATCHED",
+        "candidates": [
+          {
+            "incidentId": "dfe64692-1597-4716-90d4-358e89bb690e",
+            "ambiguous": false,
+            "analyzed": true,
+            "predictedSource": "database",
+            "rankOfExpected": 1
+          }
+        ],
+        "scenarioId": "cascade-database-20261206-162459",
+        "timeToAnswer": "PT1M10.940020043S",
+        "baselineSource": "orders",
+        "baselineCorrect": false,
+        "triggerBaseline": {
+          "outcome": "ANSWERED",
+          "incidentId": "dfe64692-1597-4716-90d4-358e89bb690e",
+          "source": "orders",
+          "correct": false,
+          "timeToTrigger": "PT8.776385S"
+        },
+        "outcome": "ANSWERED"
+      }
+    ],
+    "outsideWindowIncidentIds": [],
+    "timeToAnswerObservations": 1,
+    "baselineObservations": 1,
+    "baselineCorrectCount": 0,
+    "pairedAdvisorCorrectCount": 1,
+    "advisor": {
+      "faults": 1,
+      "detected": 1,
+      "top1": 1,
+      "top3": 1,
+      "missed": 0,
+      "ambiguous": 0,
+      "uncertain": 0,
+      "noAnalysis": 0,
+      "timed": 1,
+      "meanTime": "PT1M10.940020043S"
+    },
+    "baseline": {
+      "faults": 1,
+      "detected": 1,
+      "top1": 0,
+      "top3": 0,
+      "missed": 0,
+      "ambiguous": 0,
+      "uncertain": 0,
+      "noAnalysis": 0,
+      "timed": 1,
+      "meanTime": "PT8.776385S"
+    },
+    "byType": {
+      "LATENCY_SPIKE": {
+        "advisor": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 1,
+          "top3": 1,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT1M10.940020043S"
+        },
+        "baseline": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 0,
+          "top3": 0,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT8.776385S"
+        }
+      }
+    },
+    "baselineOutsideWindowIncidentIds": []
+  },
+  "algorithmVersions": [
+    "advisor-diagnosis-v1"
+  ],
+  "scenarioMetrics": {
+    "cascade-database-20261206-162459": {
+      "advisor": {
+        "faults": 1,
+        "detected": 1,
+        "top1": 1,
+        "top3": 1,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 0,
+        "noAnalysis": 0,
+        "timed": 1,
+        "meanTime": "PT1M10.940020043S"
+      },
+      "baseline": {
+        "faults": 1,
+        "detected": 1,
+        "top1": 0,
+        "top3": 0,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 0,
+        "noAnalysis": 0,
+        "timed": 1,
+        "meanTime": "PT8.776385S"
+      },
+      "byType": {
+        "LATENCY_SPIKE": {
+          "advisor": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 1,
+            "top3": 1,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 0,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT1M10.940020043S"
+          },
+          "baseline": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 0,
+            "top3": 0,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 0,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT8.776385S"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "advisorRevision": "60080d53ceae49c4274200bdf075b8b0a44b86b9",
+  "advisorImageId": "sha256:24db42288ff0a32b08079c84a1312c6445ec64451603ce0beb7954a626976361",
+  "advisorJarSha256": "9b7af766100d09cc42575ab9540594478c0706cbcebabbf0f7b5eceee36cb32a",
+  "testServerRevision": "d7c9de5669583f12e1b12c7c91cadc05dc6bced8",
+  "testServerImageId": "sha256:ef61b39419be50ffdc11eac416c2c5f517ffb1ee3e8468193a6bfe520201dd5b",
+  "testServerJarSha256": "b1b116f75d8e72038b017b7c609146287468398df0b72f56c0a879dedecefdce",
+  "zabbixVersion": "7.0.32",
+  "images": {
+    "zabbix-server": "zabbix/zabbix-server-pgsql@sha256:19a7ba90b075c4d577dfe5b60c8cad0d4aaa5ec60af089ce4215613e2c446c17",
+    "zabbix-web": "zabbix/zabbix-web-nginx-pgsql@sha256:934fea6305512af984e9f74043bd824c9b1d943d8d91f070605017c388461b6d",
+    "zabbix-agent2": "zabbix/zabbix-agent2@sha256:5b73ae880de3fdffe9c0b61eddf3406e986a9e7e21f94268aa7275006edf2e2c",
+    "postgres": "postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "python": "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89"
+  },
+  "analysisDelaySeconds": 60,
+  "mergeWindowSeconds": 60,
+  "catchUpIntervalSeconds": 300,
+  "llmProvider": "stub",
+  "telemetry": "Zabbix",
+  "trafficRps": 10,
+  "runner": {
+    "observationTailSeconds": 120,
+    "pollIntervalSeconds": 5,
+    "labelsTimeoutSeconds": 180,
+    "warmUpAfterHealthSeconds": 90
+  },
+  "projects": {
+    "zia-issue113": {
+      "chaosServiceLogLevel": "default (injection WARN enabled)",
+      "ports": [
+        18070,
+        18090,
+        18095
+      ]
+    },
+    "zia-issue113-payments": {
+      "chaosServiceLogLevel": "ERROR",
+      "ports": [
+        18170,
+        18190,
+        18195
+      ]
+    },
+    "zia-issue113-all": {
+      "chaosServiceLogLevel": "ERROR",
+      "ports": [
+        18270,
+        18290,
+        18295
+      ]
+    }
+  },
+  "candidate": {
+    "project": "zia-issue113-e2e",
+    "baseRevision": "60080d53ceae49c4274200bdf075b8b0a44b86b9",
+    "trackedPatchSha256": "dd0596661cc085d6ba98747f61fe63f6d83b7f2723849f39de67a42e26c3f723",
+    "advisorJarSha256": "d13192a23ce2de845a2c25096169c95e19e83173f8d7df538bd790abe130d0bf",
+    "advisorImageId": "sha256:ee6e35983642b4f70c24603672512196812016f292b840b9f2a8f3d1bffd942d",
+    "chaosServiceLogLevel": "ERROR",
+    "warmUpSeconds": 360,
+    "ports": [
+      18370,
+      18390,
+      18395
+    ]
+  }
+}

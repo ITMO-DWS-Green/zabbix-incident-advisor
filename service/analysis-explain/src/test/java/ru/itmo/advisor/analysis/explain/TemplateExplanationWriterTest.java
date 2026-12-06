@@ -49,7 +49,7 @@ class TemplateExplanationWriterTest {
         Explanation explanation = template().write(cascade, List.of(), List.of(), List.of());
 
         assertThat(explanation.generatedBy()).isEqualTo("template");
-        assertThat(explanation.summary()).contains("Источник не определён", "отклонений метрик не найдено");
+        assertThat(explanation.summary()).isEqualTo("Недостаточно данных для определения источника.");
         assertThat(explanation.details()).contains(TRIGGER).doesNotContain("Логи:");
     }
 

@@ -37,13 +37,15 @@ public class TemplateExplanationWriter implements ExplanationWriter {
     public Explanation write(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,
                              List<LogEvidence> logs) {
         String facts = facts(context, suspects, deviations, logs);
-        String summary = suspects.isEmpty()
-                ? "Источник не определён: отклонений метрик не найдено."
-                : (suspects.get(0).hypothesis() == null ? "Вероятный источник — " : "Гипотеза — ")
-                        + location(suspects.get(0)) + ". " + String.join("; ", suspects.get(0).reasons());
+        Suspect lead = suspects.isEmpty() ? null : suspects.getFirst();
+        boolean insufficient = lead == null || lead.hypothesis() != null
+                && lead.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA;
+        String summary = insufficient ? "Недостаточно данных для определения источника."
+                : (lead.hypothesis() == null ? "Вероятный источник — " : "Гипотеза — ")
+                        + location(lead) + ". " + String.join("; ", lead.reasons());
         String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
-        if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
+        if (insufficient || !llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
         Set<String> sensitive = new HashSet<>(context.scope());
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
         return new Explanation(firstSentences(response.text()) + revision, response.text() + intervals, response.model());

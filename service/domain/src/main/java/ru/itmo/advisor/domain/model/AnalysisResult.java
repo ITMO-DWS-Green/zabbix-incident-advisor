@@ -48,8 +48,8 @@ public record AnalysisResult(
         this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, null);
     }
 
-    /** Самый вероятный первоисточник или {@code null}. */
+    /** Лидирующая гипотеза о сервисе или {@code null}, если сервис не локализован. */
     public String topSuspect() {
-        return suspects.isEmpty() ? null : suspects.get(0).host();
+        return suspects.isEmpty() ? null : suspects.getFirst().serviceSource();
     }
 }

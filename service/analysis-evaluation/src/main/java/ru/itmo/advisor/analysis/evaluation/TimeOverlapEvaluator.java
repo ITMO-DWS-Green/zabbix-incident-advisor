@@ -153,7 +153,7 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
         if (incident.analysisStatus() != AnalysisStatus.DONE || incident.analysis() == null) {
             return new Candidate(incident.id().toString(), ambiguous, false, null, null);
         }
-        List<String> ranked = incident.analysis().suspects().stream().map(Suspect::host).toList();
+        List<String> ranked = incident.analysis().suspects().stream().map(Suspect::serviceSource).toList();
         int rank = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
         return new Candidate(incident.id().toString(), ambiguous, true, incident.analysis().topSuspect(),
                 rank < 0 ? null : rank + 1);

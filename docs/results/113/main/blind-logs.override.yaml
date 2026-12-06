@@ -1,0 +1,9 @@
+x-blind-logs: &blind-logs
+  environment:
+    SPRING_APPLICATION_JSON: '{"logging":{"level":{"ru.itmo.testserver.chaos.ChaosService":"ERROR"}}}'
+
+services:
+  gateway: *blind-logs
+  orders: *blind-logs
+  payments: *blind-logs
+  database: *blind-logs

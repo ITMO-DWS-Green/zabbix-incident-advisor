@@ -1,0 +1,2 @@
+2026-12-06T20:10:35.485Z  INFO 1 --- [incident-advisor] [       analysis] r.i.a.app.incident.AnalysisService       : Разобран инцидент 2c53f606-08e6-48db-8888-b84bf3e29dab (orders: доля 5xx выше 10%, проблем: 7): источник database
+2026-12-06T20:13:08.710Z  INFO 1 --- [incident-advisor] [       analysis] r.i.a.app.incident.AnalysisService       : Разобран инцидент 2c53f606-08e6-48db-8888-b84bf3e29dab (orders: доля 5xx выше 10%, проблем: 7): источник database

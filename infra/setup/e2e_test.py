@@ -173,6 +173,9 @@ def main():
         return (source and callers) and (len(source), len(callers))
 
     counts = wait("строки логов сбоя дошли до Zabbix (database и payments)", logs_arrived, 120)
+    assert not any("chaos.ChaosService - Scenario " in line for line in log_lines(token, "database", started)), (
+        "Служебная строка инъекции раскрыла источник сбоя в истории Zabbix"
+    )
     print(f"  строк с исключением на database: {counts[0]}, с «downstream database» на payments: {counts[1]}")
 
     remaining = FAULT_SECONDS - (time.time() - started) + 20

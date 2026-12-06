@@ -1,0 +1,158 @@
+[
+  {
+    "eventid": "44",
+    "clock": "1796588073",
+    "ns": "773070001",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "51",
+    "acknowledges": [
+      {
+        "clock": "1796588294",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 619 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 175 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 8."
+      },
+      {
+        "clock": "1796588135",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 350 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 101 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "45",
+    "clock": "1796588076",
+    "ns": "759569002",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "50",
+    "acknowledges": [
+      {
+        "clock": "1796588294",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 619 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 175 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 8."
+      },
+      {
+        "clock": "1796588135",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 350 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 101 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "46",
+    "clock": "1796588077",
+    "ns": "759579878",
+    "name": "database: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "48",
+    "acknowledges": [
+      {
+        "clock": "1796588294",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 619 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 175 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 8."
+      },
+      {
+        "clock": "1796588135",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 350 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 101 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10686",
+        "host": "database"
+      }
+    ]
+  },
+  {
+    "eventid": "47",
+    "clock": "1796588080",
+    "ns": "762649963",
+    "name": "payments: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "49",
+    "acknowledges": [
+      {
+        "clock": "1796588294",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 619 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 175 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 8."
+      },
+      {
+        "clock": "1796588135",
+        "message": "[incident-advisor] Гипотеза — database. Первые признаки сбоя: 2026-12-06T20:14:26.000646237Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 350 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 101 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto; Адресные ошибки при вызове database наблюдались у orders, payments Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10685",
+        "host": "payments"
+      }
+    ]
+  },
+  {
+    "eventid": "48",
+    "clock": "1796588232",
+    "ns": "759404047",
+    "name": "database: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10686",
+        "host": "database"
+      }
+    ]
+  },
+  {
+    "eventid": "49",
+    "clock": "1796588235",
+    "ns": "765428382",
+    "name": "payments: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10685",
+        "host": "payments"
+      }
+    ]
+  },
+  {
+    "eventid": "50",
+    "clock": "1796588236",
+    "ns": "768058507",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "51",
+    "clock": "1796588238",
+    "ns": "760073258",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  }
+]

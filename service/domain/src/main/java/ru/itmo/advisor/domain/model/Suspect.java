@@ -19,6 +19,11 @@ public record Suspect(String host, double score, Instant firstDeviationAt, List<
         this(host, score, firstDeviationAt, reasons, null);
     }
 
+    /** Имя сервиса для оценки. Гипотеза о пути или недостатке данных не локализует сервис. */
+    public String serviceSource() {
+        return hypothesis == null || hypothesis.location() == Location.SERVICE ? host : null;
+    }
+
     public Suspect {
         reasons = reasons == null ? List.of() : List.copyOf(reasons);
     }
