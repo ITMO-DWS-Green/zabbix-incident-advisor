@@ -36,6 +36,22 @@ class ServiceClient {
 			$method = 'POST';
 			$body = json_encode(array_column($hosts, 'hostid'));
 		}
+		$preview_trigger = false;
+		$create_trigger = false;
+		if (strpos($uri_path, '/api/coverage/items/') === 0) {
+			if (!preg_match('#^/api/coverage/items/([1-9][0-9]*)/(trigger-preview|create-trigger)\z#', $path, $match)) {
+				return [404, json_encode(['error' => 'Неизвестное действие с метрикой.'])];
+			}
+			$item_id = $match[1];
+			$preview_trigger = $method === 'GET' && $match[2] === 'trigger-preview';
+			$create_trigger = $method === 'POST' && $match[2] === 'create-trigger';
+			if (!$preview_trigger && !$create_trigger) {
+				return [405, json_encode(['error' => 'Неподходящий метод запроса.'])];
+			}
+			if (!self::canAccessItem($item_id, $create_trigger)) {
+				return [403, json_encode(['error' => 'Нет прав на запрошенное действие с метрикой.'])];
+			}
+		}
 
 		$config = require __DIR__.'/../config.php';
 		$ch = curl_init(rtrim($config['service_url'], '/').$path);
@@ -44,11 +60,11 @@ class ServiceClient {
 			'X-Advisor-Token: '.$config['service_token'],
 			'X-Advisor-User: '.(CWebUser::$data['username'] ?? '')
 		];
-		if ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN) {
+		if ($create_trigger || ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN)) {
 			$token = getenv('INCIDENT_ADVISOR_RETENTION_TOKEN')
 				?: trim((string) @file_get_contents('/advisor-admin/token'));
 			if ($token !== '') {
-				$headers[] = 'X-Advisor-Retention-Token: '.$token;
+				$headers[] = ($create_trigger ? 'X-Advisor-Trigger-Token: ' : 'X-Advisor-Retention-Token: ').$token;
 			}
 		}
 		curl_setopt_array($ch, [
@@ -71,6 +87,24 @@ class ServiceClient {
 		$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 		curl_close($ch);
 
+		if ($preview_trigger && $status === 200) {
+			$preview = json_decode($response, true);
+			if (!is_array($preview)) {
+				return [502, json_encode(['error' => 'Не удалось прочитать предпросмотр.'])];
+			}
+			$preview['canCreate'] = self::canAccessItem($item_id, true);
+			$response = json_encode($preview);
+		}
 		return [$status, $response === '' ? 'null' : $response];
+	}
+
+	private static function canAccessItem(string $item_id, bool $edit): bool {
+		if ($edit && (CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN
+				|| !CWebUser::checkAccess(\CRoleHelper::UI_CONFIGURATION_HOSTS))) {
+			return false;
+		}
+		$items = \API::Item()->get(['itemids' => [$item_id], 'output' => ['itemid'],
+			'monitored' => true, 'webitems' => true, 'editable' => $edit]);
+		return is_array($items) && count($items) === 1;
 	}
 }

@@ -6,8 +6,11 @@
 """
 import json
 import os
+import re
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
@@ -60,14 +63,18 @@ def wait(what, check, seconds):
     sys.exit(f"НЕ ДОЖДАЛИСЬ: {what}")
 
 
-def check_module_page():
-    """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
+def module_session():
     import http.cookiejar
-    import urllib.parse
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     form = urllib.parse.urlencode({"name": "Admin", "password": "zabbix", "enter": "Sign in"}).encode()
     opener.open(ZABBIX + "/index.php", form, timeout=20).read()
+    return opener
+
+
+def check_module_page():
+    """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
+    opener = module_session()
     page = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.view", timeout=20).read().decode()
     assert 'id="incident-advisor"' in page, "страница модуля не отрисовалась"
     assert "incident-advisor.js" in page, "JS модуля не подключился"
@@ -102,6 +109,22 @@ def main():
     wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
 
+    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    master = zabbix("item.get", {"host": "database", "filter": {"key_": "testserver.error_rate"},
+                                 "output": ["itemid", "hostid"]}, token)[0]
+    # У копии тот же реальный поток 5xx, но собственный itemid и ни одного правила.
+    item_id = zabbix("item.create", {"hostid": master["hostid"], "name": "Метрика приёмки #29",
+                                    "key_": f"advisor.e2e.blind.{time.time_ns()}", "type": 18, "value_type": 0,
+                                    "master_itemid": master["itemid"]}, token)["itemids"][0]
+    try:
+        check_cascade(token)
+        check_trigger_recommendation(token, item_id)
+    finally:
+        zabbix("item.delete", [item_id], token)
+    print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
+
+
+def check_cascade(token):
     baseline_started = time.time()
     wait("собрано шесть минут здоровой истории для детектора",
          lambda: time.time() - baseline_started >= 360, 400)
@@ -135,8 +158,6 @@ def main():
               if i["id"] != incident["id"] and "5xx" in i["triggerName"]]
     if others:
         sys.exit(f"каскад разбит на несколько инцидентов: лишние {others}")
-
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],
@@ -191,7 +212,55 @@ def main():
     report = wait("разметка сбоя пришла и учтена в отчёте",
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
-    print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
+
+
+def check_trigger_recommendation(token, item_id):
+    opener = module_session()
+    module = ZABBIX + "/zabbix.php?action=incidentadvisor."
+    page = opener.open(module + "coverage", timeout=20).read().decode()
+    assert f'data-preview-item="{item_id}"' in page, "в покрытии нет предпросмотра метрики"
+    csrf = re.search(r'data-csrf="([^"]+)"', page)[1]
+    path = "/api/coverage/items/" + item_id
+
+    def preview():
+        p = json.load(opener.open(module + "api.get&path=" + path + "/trigger-preview", timeout=25))
+        return p if p.get("rule") else None
+
+    proposal = wait("есть предложение по завершённому сбою database", preview, 200)
+    assert proposal["canCreate"] and proposal["incidents"] >= 1 and proposal["week"]["firings"] >= 1, proposal
+
+    def rules():
+        return zabbix("trigger.get", {"itemids": [item_id], "output": ["triggerid", "value", "state"]}, token)
+
+    def confirm(approved):
+        body = {"confirmed": approved, "rule": proposal["rule"]}
+        form = urllib.parse.urlencode({"_csrf_token": csrf, "path": path + "/create-trigger",
+                                       "body": json.dumps(body)}).encode()
+        return json.load(opener.open(module + "api.post", form, timeout=25))
+
+    assert not rules(), "предпросмотр создал триггер"
+    try:
+        confirm(False)
+        raise AssertionError("создание без подтверждения прошло")
+    except urllib.error.HTTPError as error:
+        assert error.code == 400, error.code
+    assert not rules()
+    trigger_id = confirm(True)["triggerId"]
+    created = int(time.time()) + 1
+
+    def healthy_samples():
+        return zabbix("history.get", {"history": 0, "itemids": [item_id], "time_from": created,
+                                     "output": ["value"], "limit": 4}, token)
+
+    wait("после создания пришли четыре нормальных измерения", lambda: len(healthy_samples()) == 4, 90)
+    assert all(float(row["value"]) == 0 for row in healthy_samples())
+    assert rules() == [{"triggerid": trigger_id, "value": "0", "state": "0"}]
+    assert not zabbix("event.get", {"objectids": [trigger_id], "value": 1, "output": ["eventid"]}, token), \
+        "в норме новый триггер создал проблему"
+    http("POST", STAND + "/chaos/scenario?target=database",
+         {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": 60, "scenarioId": "ci-trigger-replay"})
+    wait("предложенный триггер сработал на повторном сбое", lambda: rules()[0]["value"] == "1", 90)
+    wait("предложенный триггер вернулся в OK после восстановления", lambda: rules()[0]["value"] == "0", 120)
 
 
 if __name__ == "__main__":

@@ -48,7 +48,7 @@ class CoverageControllerTest {
 
         assertThat(report.hostCount()).isEqualTo(5);
         assertThat(report.metricCount()).isEqualTo(3);
-        assertThat(report.metricsWithoutTriggers()).containsExactly(new ItemGap("gateway", "rps", "rps"));
+        assertThat(report.metricsWithoutTriggers()).containsExactly(new ItemGap("gateway", "rps", "rps", "10"));
         assertThat(report.hostsWithoutLogs()).containsExactly("empty", "orders");
         assertThat(report.unsupportedItems()).extracting(ItemGap::key).containsExactly("binary", "log");
         assertThat(report.hostsWithoutLinks()).containsExactly("empty", "orders", "payments");

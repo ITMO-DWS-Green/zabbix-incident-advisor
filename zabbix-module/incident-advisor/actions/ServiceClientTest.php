@@ -9,18 +9,28 @@ namespace {
 	class CWebUser {
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
+		public static bool $configure = true;
+		public static function checkAccess($rule): bool { return self::$configure; }
 
 		public static function getType(): int {
 			return self::$type;
 		}
+	}
+	class CRoleHelper {
+		const UI_CONFIGURATION_HOSTS = 'configuration.hosts';
 	}
 
 	class API {
 		public static array $hosts = [];
 
 		public static function Host(): self { return new self(); }
+		public static function Item(): self { return new self(); }
 
 		public function get(array $params): array {
+			if (isset($params['itemids'])) {
+				$id = $params['itemids'][0];
+				return $id === '42' || ($id === '41' && !$params['editable']) ? [['itemid' => $id]] : [];
+			}
 			if ($params !== ['output' => ['hostid'], 'monitored_hosts' => true]) {
 				throw new \RuntimeException('Expected monitored host IDs');
 			}
@@ -112,6 +122,27 @@ namespace Modules\IncidentAdvisor\Actions {
 				throw new \RuntimeException('Coverage must use the hosts visible to the current session');
 			}
 		}
+	}
+	$prefix = '/api/coverage/items/';
+	$write = $prefix.'42/create-trigger';
+	$read = $prefix.'42/trigger-preview';
+	check_request('GET', $write, USER_TYPE_SUPER_ADMIN, 405);
+	check_request('POST', $write, USER_TYPE_ZABBIX_USER, 403);
+	check_request('POST', $prefix.'41/create-trigger', USER_TYPE_ZABBIX_ADMIN, 403);
+	check_request('GET', $prefix.'40/trigger-preview', USER_TYPE_ZABBIX_ADMIN, 403);
+	\CWebUser::$configure = false;
+	check_request('POST', $write, USER_TYPE_ZABBIX_ADMIN, 403);
+	\CWebUser::$configure = true;
+	putenv('INCIDENT_ADVISOR_RETENTION_TOKEN=unit-test-token');
+	check_request('GET', $read, USER_TYPE_ZABBIX_USER, 200);
+	[$status, $preview] = ServiceClient::forward('GET', $read);
+	if (json_decode($preview, true)['canCreate'] || in_array('X-Advisor-Trigger-Token: unit-test-token',
+			end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER], true)) {
+		throw new \RuntimeException('Read-only preview must not grant write access');
+	}
+	check_request('POST', $write, USER_TYPE_ZABBIX_ADMIN, 200);
+	if (!in_array('X-Advisor-Trigger-Token: unit-test-token', end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER], true)) {
+		throw new \RuntimeException('Approved write must carry the trigger credential');
 	}
 	print "ServiceClient tests passed\n";
 }

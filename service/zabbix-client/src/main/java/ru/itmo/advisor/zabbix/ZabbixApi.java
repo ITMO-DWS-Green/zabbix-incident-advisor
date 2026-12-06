@@ -7,6 +7,8 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.Set;
 import java.util.stream.Collectors;
 import ru.itmo.advisor.zabbix.model.Event;
@@ -77,6 +79,18 @@ public class ZabbixApi {
                 "selectTags", List.of("tag", "value")), new TypeReference<>() { });
     }
 
+    public Optional<Item> monitoredItem(String itemId) {
+        List<Item> items = rpc.call("item.get", Map.of("itemids", List.of(itemId), "monitored", true, "webitems", true,
+                "output", List.of("itemid", "hostid", "name", "key_", "value_type", "state"),
+                "selectHosts", HOST_REF), new TypeReference<>() { });
+        return items.stream().findFirst();
+    }
+
+    public boolean hasMonitoredTrigger(String itemId) {
+        return !rpc.call("trigger.get", Map.of("itemids", List.of(itemId), "monitored", true,
+                "output", List.of("triggerid"), "limit", 1), new TypeReference<List<Trigger>>() { }).isEmpty();
+    }
+
     /** ID элементов из действующих триггеров, включая выражения с несколькими элементами. */
     public Set<String> monitoredTriggerItemIds(Collection<String> hostIds) {
         record ItemRef(String itemid) { }
@@ -143,17 +157,37 @@ public class ZabbixApi {
         return newestFirst.reversed();
     }
 
+    /** Читает всё окно одного элемента по порядку, не разрезая измерения внутри одной секунды. */
+    public void scanHistory(ValueType type, String itemId, Instant from, Instant till, Consumer<HistoryRecord> visit) {
+        var ids = List.of(itemId);
+        final int pageSize = 4096;
+        while (!from.isAfter(till)) {
+            var page = history(type, ids, from, till, pageSize, "ASC");
+            if (page.size() < pageSize) {
+                page.forEach(visit);
+                return;
+            }
+            long lastSecond = page.getLast().clock();
+            page.stream().takeWhile(r -> r.clock() < lastSecond).forEach(visit);
+            Instant boundary = Instant.ofEpochSecond(lastSecond);
+            history(type, ids, boundary, boundary, null, "ASC").forEach(visit);
+            from = boundary.plusSeconds(1);
+        }
+    }
+
     private List<HistoryRecord> history(ValueType type, Collection<String> itemIds, Instant from, Instant till,
-                                        int limit, String order) {
+                                        Integer limit, String order) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("output", "extend");
         p.put("history", type.code());
         p.put("itemids", itemIds);
         p.put("time_from", from.getEpochSecond());
         p.put("time_till", till.getEpochSecond());
-        p.put("sortfield", "clock");
-        p.put("sortorder", order);
-        p.put("limit", limit);
+        p.put("sortfield", List.of("clock", "ns"));
+        p.put("sortorder", List.of(order, order));
+        if (limit != null) {
+            p.put("limit", limit);
+        }
         return rpc.call("history.get", p, new TypeReference<>() { });
     }
 
