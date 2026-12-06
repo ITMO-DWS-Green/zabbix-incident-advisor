@@ -42,8 +42,9 @@ final class EpisodeAttribution {
     static IncidentContext apply(IncidentContext raw, List<Incident> recent, IncidentRepository incidents,
                                  Duration flapWindow, int graphDepth, MetricDeviationDetector detector) {
         var attribution = new EpisodeAttribution();
-        Instant historyStart = raw.metrics().stream().flatMap(s -> s.trends().stream())
-                .map(MetricSeries.HourlyTrend::start).min(Comparator.naturalOrder()).orElse(raw.window().from());
+        Instant historyStart = raw.metrics().stream().flatMap(s -> Stream.concat(
+                        s.trends().stream().map(MetricSeries.HourlyTrend::start),
+                        s.earlier().stream().map(MetricSeries.Point::time))).min(Comparator.naturalOrder()).orElse(raw.window().from());
         Map<UUID, Incident> history = new LinkedHashMap<>();
         if (historyStart.isBefore(raw.window().from())) {
             incidents.history(new TimeWindow(historyStart, raw.window().from()), raw.scope(), raw.incident().id())
@@ -158,7 +159,11 @@ final class EpisodeAttribution {
                 && !excluded(masks, item, "METRIC", p.time(), null, null)).toList();
         var trends = series.trends().stream().filter(t -> !t.start().plusSeconds(3600).isAfter(window.to())
                 && !excluded(masks, item, "TREND", t.start(), t.start().plusSeconds(3600), null)).toList();
-        return new MetricSeries(item, points, trends);
+        var earlier = series.earlier().stream().filter(p -> p.time().isBefore(window.from())
+                && !excluded(masks, item, "METRIC", p.time(), null, null)).toList();
+        // Keep ownership boundaries even in a telemetry gap: an old run cannot bridge a recovery.
+        masks.forEach(m -> counts.putIfAbsent(new Count(m, item.itemId(), "METRIC"), 0));
+        return new MetricSeries(item, points, trends, earlier, series.missingHistory(), series.trendsUnavailable());
     }
 
     private LogSeries logs(TimeWindow window, LogSeries series) {

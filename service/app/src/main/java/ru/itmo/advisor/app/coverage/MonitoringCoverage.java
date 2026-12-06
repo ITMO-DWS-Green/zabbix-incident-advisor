@@ -15,7 +15,7 @@ import ru.itmo.advisor.zabbix.model.Item;
 public record MonitoringCoverage(int hostCount, int metricCount, List<ItemGap> metricsWithoutTriggers,
                                  List<String> hostsWithoutLogs, List<ItemGap> unsupportedItems,
                                  List<String> hostsWithoutLinks) {
-    public record ItemGap(String host, String name, String key) { }
+    public record ItemGap(String host, String name, String key, String itemId) { }
 
     public static MonitoringCoverage empty() {
         return new MonitoringCoverage(0, 0, List.of(), List.of(), List.of(), List.of());
@@ -35,14 +35,14 @@ public record MonitoringCoverage(int hostCount, int metricCount, List<ItemGap> m
                 continue;
             }
             if (item.state() == 1) {
-                unsupported.add(new ItemGap(host, item.name(), item.key()));
+                unsupported.add(new ItemGap(host, item.name(), item.key(), item.itemid()));
             } else if (item.logSource()) {
                 withoutLogs.remove(host);
             }
             if (item.numeric()) {
                 metricCount++;
                 if (!triggeredIds.contains(item.itemid())) {
-                    uncovered.add(new ItemGap(host, item.name(), item.key()));
+                    uncovered.add(new ItemGap(host, item.name(), item.key(), item.itemid()));
                 }
             }
         }

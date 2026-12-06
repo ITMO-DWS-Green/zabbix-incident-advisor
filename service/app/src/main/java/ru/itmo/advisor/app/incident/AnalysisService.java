@@ -38,6 +38,8 @@ import ru.itmo.advisor.domain.port.ZabbixWriter;
 public class AnalysisService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
+    /** Increment when the diagnosis pipeline changes. */
+    public static final String ALGORITHM_VERSION = "advisor-diagnosis-v1";
     public static final String COMMENT_PREFIX = "[incident-advisor] ";
 
     private final IncidentRepository incidents;
@@ -86,18 +88,24 @@ public class AnalysisService {
             var window = new TimeWindow(incident.startedAt().minus(props.analysis().lookback()), asOf);
             var history = incidents.history(window, scope, incidentId);
             IncidentContext raw = source.load(incident, graph, asOf, EpisodeAttribution.boundaries(history));
-            IncidentContext context = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
+            IncidentContext scoped = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
                     props.analysis().graphDepth(), detector);
-            List<MetricDeviation> deviations = detector.detect(context);
+            var evaluated = detector.assess(scoped);
+            List<MetricDeviation> deviations = evaluated.deviations();
+            var context = new IncidentContext(scoped.incident(), scoped.window(), scoped.graph(), scoped.scope(),
+                    scoped.metrics(), scoped.logs(), scoped.episode().withMetricAssessments(evaluated.assessments()));
             List<LogEvidence> logs = logExtractor.extract(context);
             var calls = DependencyEvidence.observe(context, catalog, logs);
             List<Suspect> suspects = DependencyEvidence.localize(context, deviations, logs, calls,
                     ranker.rank(context, deviations, logs));
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
+            var graphSnapshot = graphs.withMetricCandidates(graph, deviations);
             Instant completedAt = clock.instant();
+            AnalysisResult previous = incident.analysis();
+            Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
             result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
-                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode(), calls, Diagnosis.from(suspects));
+                    completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
             if (!incidents.saveAnalysis(incidentId, result)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());

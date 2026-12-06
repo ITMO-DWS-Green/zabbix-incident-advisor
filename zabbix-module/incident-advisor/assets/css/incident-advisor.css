@@ -178,6 +178,11 @@ html[color-scheme="dark"] #incident-advisor {
 #incident-advisor .ia-retention-form label { display: grid; gap: 5px; }
 #incident-advisor .ia-retention-actions { display: flex; align-items: center; gap: 10px; align-self: end; }
 
+#incident-advisor .ia-shift-body { padding: 0 14px 14px; }
+#incident-advisor .ia-shift-body p { margin: 10px 0; overflow-wrap: anywhere; }
+#incident-advisor .ia-shift-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+#incident-advisor .ia-shift-form label { display: grid; gap: 5px; }
+
 /* ---------- снимки точности ---------- */
 #incident-advisor .ia-evaluation { background: var(--ia-surface); }
 #incident-advisor .ia-eval-body { padding: 14px; }
@@ -193,6 +198,12 @@ html[color-scheme="dark"] #incident-advisor {
 #incident-advisor .ia-eval-outside { margin: 10px 0; }
 #incident-advisor .ia-eval-outside summary { cursor: pointer; }
 #incident-advisor .ia-eval-results .ia-table-wrap { border: 1px solid var(--ia-border); border-radius: var(--ia-radius-sm); }
+
+#incident-advisor .ia-noise-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+#incident-advisor .ia-noise-controls input { width: 7em; }
+#incident-advisor .ia-noise-rules summary { cursor: pointer; }
+#incident-advisor .ia-noise-rules > div { margin: 10px 0; }
+#incident-advisor .ia-noise-rules code { display: block; margin: 4px 0; overflow-wrap: anywhere; }
 
 #incident-advisor .ia-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
 #incident-advisor .ia-stat {

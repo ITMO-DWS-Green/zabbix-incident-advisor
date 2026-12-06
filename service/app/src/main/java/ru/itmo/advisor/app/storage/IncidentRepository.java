@@ -47,6 +47,8 @@ public interface IncidentRepository {
     /** Инцидент, в который входит проблема с таким eventId. */
     Optional<Incident> findByEventId(long problemEventId);
 
+    List<Incident> analyzedByEventIds(List<Long> eventIds);
+
     /** Новые первыми. */
     List<Incident> findRecent(int limit);
 

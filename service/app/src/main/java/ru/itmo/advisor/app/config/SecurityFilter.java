@@ -33,21 +33,39 @@ public class SecurityFilter extends OncePerRequestFilter {
     private final String retentionToken;
     private final Path retentionTokenFile;
 
+    private final String tuningToken;
+    private final Path tuningTokenFile;
+
     public SecurityFilter(AdvisorProperties props,
                           @Value("${ADVISOR_RETENTION_ADMIN_TOKEN:}") String retentionToken,
-                          @Value("${ADVISOR_RETENTION_ADMIN_TOKEN_FILE:/advisor-admin/token}") String retentionTokenFile) {
+                          @Value("${ADVISOR_RETENTION_ADMIN_TOKEN_FILE:/advisor-admin/token}") String retentionTokenFile,
+                          @Value("${ADVISOR_TRIGGER_TUNING_TOKEN:}") String tuningToken,
+                          @Value("${ADVISOR_TRIGGER_TUNING_TOKEN_FILE:/advisor-admin/trigger-tuning-token}") String tuningTokenFile) {
         this.props = props;
         this.retentionToken = retentionToken;
         this.retentionTokenFile = Path.of(retentionTokenFile);
+        this.tuningToken = tuningToken;
+        this.tuningTokenFile = Path.of(tuningTokenFile);
     }
 
     public boolean canManageSettings(HttpServletRequest request) {
-        String supplied = request.getHeader(RETENTION_TOKEN_HEADER);
+        return matchesSecret(request.getHeader(RETENTION_TOKEN_HEADER), retentionToken, retentionTokenFile);
+    }
+
+    public boolean canManageTriggers(HttpServletRequest request) {
+        return matchesSecret(request.getHeader("X-Advisor-Trigger-Token"), retentionToken, retentionTokenFile);
+    }
+
+    public boolean canTuneTrigger(HttpServletRequest request) {
+        return matchesSecret(request.getHeader("X-Advisor-Trigger-Tuning-Token"), tuningToken, tuningTokenFile);
+    }
+
+    private static boolean matchesSecret(String supplied, String configured, Path file) {
         if (supplied == null || supplied.isBlank()) {
             return false;
         }
         try {
-            String token = retentionToken.isBlank() ? Files.readString(retentionTokenFile).trim() : retentionToken;
+            String token = configured.isBlank() ? Files.readString(file).trim() : configured;
             return !token.isBlank() && matches(token, supplied);
         } catch (IOException ex) {
             return false;

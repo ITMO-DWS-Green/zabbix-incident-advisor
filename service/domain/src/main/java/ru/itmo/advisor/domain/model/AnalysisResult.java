@@ -15,7 +15,9 @@ public record AnalysisResult(
         GraphSnapshot graph,
         EpisodeAnalysis episode,
         List<CallObservation> callObservations,
-        Diagnosis diagnosis) {
+        Diagnosis diagnosis,
+        Instant firstCompletedAt,
+        String algorithmVersion) {
 
     public AnalysisResult {
         callObservations = callObservations == null ? List.of() : List.copyOf(callObservations);
@@ -30,7 +32,7 @@ public record AnalysisResult(
                           Explanation explanation, Instant completedAt, GraphSnapshot graph, EpisodeAnalysis episode,
                           List<CallObservation> callObservations) {
         this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, episode,
-                callObservations, null);
+                callObservations, null, null, null);
     }
 
     public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
@@ -51,6 +53,22 @@ public record AnalysisResult(
         this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, null);
     }
 
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt, GraphSnapshot graph, EpisodeAnalysis episode,
+                          List<CallObservation> callObservations, Instant firstCompletedAt, String algorithmVersion) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, episode,
+                callObservations, null, firstCompletedAt, algorithmVersion);
+    }
+
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt, GraphSnapshot graph, EpisodeAnalysis episode,
+                          List<CallObservation> callObservations, Diagnosis diagnosis) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, episode,
+                callObservations, diagnosis, null, null);
+    }
+
     /** Старые результаты не содержат достоверного времени завершения. */
     public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
                           List<MetricDeviation> deviations, List<LogEvidence> logEvidence, Explanation explanation) {
@@ -61,5 +79,10 @@ public record AnalysisResult(
     public String topSuspect() {
         if (diagnosis != null) return diagnosis.source();
         return suspects.isEmpty() ? null : suspects.getFirst().host();
+    }
+
+    /** Машинный вид ответа, выводится из списка подозреваемых и их оценок. */
+    public AnswerKind answerKind() {
+        return AnswerKind.classify(suspects);
     }
 }

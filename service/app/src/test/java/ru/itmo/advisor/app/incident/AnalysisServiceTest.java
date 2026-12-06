@@ -35,6 +35,7 @@ import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.LogSeries;
@@ -213,6 +214,62 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void confirmedLateOnsetReachesRankingAndLabelledEvaluation() {
+        var current = incident(933, "database", "latency high", START);
+        var onset = START.minus(Duration.ofHours(6));
+        incidents.createIfAbsent(current);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var history = new TimeWindow(MetricSeries.referenceBefore(START).from(), START.minusSeconds(900));
+                var window = new TimeWindow(history.to(), now);
+                var early = IncidentFixtures.metricSeries("database", "latency", history, Duration.ofMinutes(1),
+                        t -> t.isBefore(onset) ? 100 : 400);
+                var raw = IncidentFixtures.metricSeries("database", "latency", window, Duration.ofMinutes(1), t -> 400);
+                var series = new MetricSeries(raw.item(), raw.points(), List.of(), early.points(), List.of(), false);
+                return context(i, window, graph, List.of("database"), List.of(series), List.of());
+            }
+        }).analyze(current.id());
+        var saved = incidents.find(current.id()).orElseThrow();
+        assertThat(saved.analysis().suspects()).singleElement().satisfies(s -> {
+            assertThat(s.host()).isEqualTo("database");
+            assertThat(s.firstDeviationAt()).isEqualTo(onset);
+        });
+        var label = IncidentFixtures.fault("109", "late", "LATENCY", "database", onset, Duration.ofHours(7));
+        var score = new TimeOverlapEvaluator().evaluate(List.of(label), List.of(saved));
+        assertThat(score.sourceCorrect()).isOne();
+        assertThat(score.sourceInTop3()).isOne();
+    }
+
+    @Test
+    void coldMetricKeepsReasonInSavedResultAndDoesNotNameTheTriggerHostAsSource() {
+        var current = incident(932, "database", "latency", START);
+        incidents.createIfAbsent(current);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(START.minusSeconds(900), now);
+                var series = IncidentFixtures.metricSeries("database", "latency", new TimeWindow(START, now),
+                        Duration.ofSeconds(10), t -> 400);
+                return context(i, window, graph, List.of("database"), List.of(series), List.of());
+            }
+        }).analyze(current.id());
+        var result = incidents.find(current.id()).orElseThrow().analysis();
+        var report = result.episode().metricAssessments().getFirst();
+        assertThat(report.status()).isEqualTo(MetricAssessment.Status.INSUFFICIENT_DATA);
+        assertThat(result.explanation().details()).contains(report.reason());
+        assertThat(result.explanation().summary()).contains("Источник не определён");
+        assertThat(result.topSuspect()).isNull();
+        assertThat(result.suspects()).isEmpty();
+        assertThat(result.deviations()).isEmpty();
+        var label = IncidentFixtures.fault("109", "cold", "LATENCY", "database", START, Duration.ofHours(1));
+        var score = new TimeOverlapEvaluator().evaluate(List.of(label), incidents.findAll());
+        assertThat(score.faults()).isOne();
+        assertThat(score.sourceCorrect()).isZero();
+        assertThat(score.sourceInTop3()).isZero();
+    }
+
+    @Test
     void failureIsStoredAndDoesNotThrow() {
         Incident incident = incident(43, "gateway", "x", START);
         incidents.createIfAbsent(incident);
@@ -262,8 +319,8 @@ class AnalysisServiceTest {
             return explanation;
         };
 
-        service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)))
-                .analyze(incident.id());
+        var service = service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)));
+        service.analyze(incident.id());
 
         var analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
@@ -280,6 +337,16 @@ class AnalysisServiceTest {
         assertThat(report.rows().getFirst().timeToAnswer()).isEqualTo(Duration.ofSeconds(150));
         assertThat(comments).hasSize(1);
         assertThat(time.get()).isEqualTo(contextTime.plusSeconds(67));
+        assertThat(analyzed.analysis().firstCompletedAt()).isEqualTo(contextTime.plusSeconds(30));
+        assertThat(analyzed.analysis().algorithmVersion()).isNotBlank();
+
+        assertThat(incidents.queueAnalysis(incident.id())).isTrue();
+        service.analyze(incident.id());
+        var reanalyzed = incidents.find(incident.id()).orElseThrow();
+        assertThat(reanalyzed.analysis().completedAt()).isAfter(analyzed.analysis().completedAt());
+        assertThat(reanalyzed.analysis().firstCompletedAt()).isEqualTo(analyzed.analysis().firstCompletedAt());
+        assertThat(new TimeOverlapEvaluator().evaluate(List.of(fault), List.of(reanalyzed)).meanTimeToAnswer())
+                .isEqualTo(Duration.ofSeconds(150));
     }
 
     private AnalysisService service(ContextSource source) {

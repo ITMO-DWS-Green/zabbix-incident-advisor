@@ -21,12 +21,20 @@ public class AnalysisLocks {
     }
 
     public Optional<Lease> tryAcquire(UUID incidentId) {
+        return tryAcquire("advisor.analysis." + incidentId);
+    }
+
+    public Optional<Lease> tryAcquireTrigger(String triggerId) {
+        return tryAcquire("advisor.trigger." + triggerId);
+    }
+
+    private Optional<Lease> tryAcquire(String key) {
         try {
             Connection session = sessions.getConnection();
             boolean acquired = false;
             try {
                 try (var query = session.prepareStatement("SELECT pg_try_advisory_lock(hashtextextended(?, 0))")) {
-                    query.setString(1, "advisor.analysis." + incidentId);
+                    query.setString(1, key);
                     try (var rows = query.executeQuery()) {
                         if (!rows.next() || !rows.getBoolean(1)) {
                             return Optional.empty();
@@ -41,7 +49,7 @@ public class AnalysisLocks {
                 }
             }
         } catch (SQLException ex) {
-            throw new IllegalStateException("Не удалось получить блокировку разбора", ex);
+            throw new IllegalStateException("Не удалось получить блокировку операции", ex);
         }
     }
 

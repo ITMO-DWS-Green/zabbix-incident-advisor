@@ -8,11 +8,24 @@ import java.util.UUID;
 /** Какие наблюдения разрешено использовать в этой версии разбора. Все интервалы полуоткрытые. */
 public record EpisodeAnalysis(long revision, List<Long> problemEventIds, TimeWindow loadWindow,
                               TimeWindow baselineWindow, TimeWindow symptomWindow,
-                              List<Relation> previous, List<ContextSignal> contextOnly) {
+                              List<Relation> previous, List<ContextSignal> contextOnly,
+                              List<MetricAssessment> metricAssessments) {
     public EpisodeAnalysis {
         problemEventIds = List.copyOf(problemEventIds);
         previous = List.copyOf(previous);
         contextOnly = List.copyOf(contextOnly);
+        metricAssessments = metricAssessments == null ? List.of() : List.copyOf(metricAssessments);
+    }
+
+    public EpisodeAnalysis(long revision, List<Long> problemEventIds, TimeWindow loadWindow,
+                           TimeWindow baselineWindow, TimeWindow symptomWindow, List<Relation> previous,
+                           List<ContextSignal> contextOnly) {
+        this(revision, problemEventIds, loadWindow, baselineWindow, symptomWindow, previous, contextOnly, List.of());
+    }
+
+    public EpisodeAnalysis withMetricAssessments(List<MetricAssessment> assessments) {
+        return new EpisodeAnalysis(revision, problemEventIds, loadWindow, baselineWindow, symptomWindow,
+                previous, contextOnly, assessments);
     }
 
     public record Relation(UUID incidentId, long previousEventId, long currentEventId, String host,

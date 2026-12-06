@@ -8,7 +8,7 @@ $page = (new CHtmlPage())
 		->addItem(new CLink(_('Обновить'), 'zabbix.php?action=incidentadvisor.coverage')));
 
 $report = $data['coverage'];
-$content = (new CDiv())->setId('incident-advisor-coverage');
+$content = (new CDiv())->setId('incident-advisor-coverage')->setAttribute('data-csrf', $data['csrf_token']);
 if ($report === null) {
 	$content->addItem(_('Не удалось загрузить покрытие мониторинга. Попробуйте обновить страницу.'));
 }
@@ -46,9 +46,18 @@ else {
 		}
 		else {
 			$item_rows = $field === 'metricsWithoutTriggers' || $field === 'unsupportedItems';
-			$table = (new CTableInfo())->setHeader($item_rows ? [_('Хост'), _('Элемент'), _('Ключ')] : [_('Хост')]);
+			$columns = $item_rows ? [_('Хост'), _('Элемент'), _('Ключ')] : [_('Хост')];
+			if ($field === 'metricsWithoutTriggers') {
+				$columns[] = _('Предлагаемый триггер');
+			}
+			$table = (new CTableInfo())->setHeader($columns);
 			foreach ($rows as $row) {
-				$table->addRow($item_rows ? [$row['host'], $row['name'], $row['key']] : [$row]);
+				$cells = $item_rows ? [$row['host'], $row['name'], $row['key']] : [$row];
+				if ($field === 'metricsWithoutTriggers') {
+					$cells[] = (new CDiv())->addItem((new CTag('button', true, _('Предпросмотр')))
+						->setAttribute('type', 'button')->setAttribute('data-preview-item', $row['itemId']));
+				}
+				$table->addRow($cells);
 			}
 			$section->addItem($table);
 		}
