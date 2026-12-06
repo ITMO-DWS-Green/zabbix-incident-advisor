@@ -115,12 +115,20 @@ def main():
         "детектор не обнаружил отклонение database"
 
     def cascade_merged():
-        problems = advisor(f"/api/incidents/{incident['id']}")["problems"]
-        hosts = {h["host"] for p in problems for h in p["hosts"]}
-        return len(hosts) >= 2 and problems
+        card = advisor(f"/api/incidents/{incident['id']}")
+        hosts = {h["host"] for p in card["problems"] for h in p["hosts"]}
+        return len(hosts) >= 2 and card["analysisStatus"] == "DONE" and card
 
-    problems = wait("каскад от database — один инцидент из проблем нескольких сервисов", cascade_merged, 120)
-    print(f"  проблемы инцидента: {[p['triggerName'] for p in problems]}")
+    card = wait("разобран каскад от database с проблемами нескольких сервисов", cascade_merged, 120)
+    impact = card["impact"]
+    assert impact["source"] == "database" and impact["status"] in ("AVAILABLE", "PARTIAL"), impact
+    services = impact["services"]
+    assert [(s["host"], s["distance"]) for s in services] == [("orders", 1), ("payments", 1), ("gateway", 2)], services
+    for service in services:
+        expected = [{"eventId": p["eventId"], "triggerName": p["triggerName"]} for p in card["problems"]
+                    if any(h["host"] == service["host"] for h in p["hosts"])]
+        assert service["problems"] == expected, service
+    print(f"  зависимые сервисы и их проблемы: {services}")
     others = [i["triggerName"] for i in advisor("/api/incidents")
               if i["id"] != incident["id"] and "5xx" in i["triggerName"]]
     if others:

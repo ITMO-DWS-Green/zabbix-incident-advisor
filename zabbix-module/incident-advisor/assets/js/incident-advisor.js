@@ -737,8 +737,9 @@
 							a.scope && a.scope.length ? ` · в разборе: ${a.scope.join(', ')}` : '')),
 					d.analysisStatus === 'FAILED' && d.analysisError
 						? el('div', {class: 'ia-alert ia-alert-bad'}, 'Повторный разбор не удался: ' + d.analysisError) : null,
-					this.suspects(d, a),
-					this.timeline(d, a));
+					this.suspects(d, a));
+				if (d.impact) parts.push(this.impactSection(d.impact));
+				parts.push(this.timeline(d, a));
 			}
 			parts.push(this.problemsSection(d));
 			if (a) {
@@ -856,6 +857,37 @@
 					el('span', {}, el('i', {class: 'ia-lg-tri'}), 'проблема в Zabbix'),
 					el('span', {}, el('i', {class: 'ia-lg-start'}), 'начало инцидента')),
 				el('div', {class: 'ia-timeline-wrap'}, root));
+		}
+
+		impactSection(impact) {
+			const section = el('section', {class: 'ia-section'},
+				el('h3', {class: 'ia-h'}, 'Влияние инцидента', impact.source
+					? el('span', {class: 'ia-h-note'}, 'Предполагаемый источник — ', el('b', {}, impact.source)) : null));
+			const unavailable = {
+				NO_GRAPH: 'В разборе нет карты с подтверждёнными связями.',
+				NO_SERVICE_SOURCE: 'Данных для выбора сервиса-источника недостаточно.',
+				STALE_ANALYSIS: 'Состав или границы инцидента изменились. Для оценки нужен обновлённый разбор.'
+			}[impact.status];
+			if (unavailable) {
+				section.append(el('p', {class: 'ia-muted'}, unavailable));
+				return section;
+			}
+			if (impact.status === 'PARTIAL') {
+				section.append(el('p', {class: 'ia-muted'}, 'Карта неполная. Оценка охватывает известные связи.'));
+			}
+			const services = impact.services;
+			if (!services.length) {
+				section.append(el('p', {}, 'На карте разбора у источника нет зависимых сервисов.'));
+				return section;
+			}
+			const withProblems = services.filter(s => s.problems.length > 0).length;
+			section.append(el('p', {}, `Сервисов с проблемами этого инцидента — ${withProblems} из ${services.length} зависимых.`),
+				this.tableSection('impact', 'Зависимые сервисы', services.length,
+					['Сервис', 'Шагов до источника', 'Проблемы Zabbix'],
+					services.map(s => [el('b', {}, s.host), s.distance,
+						s.problems.length ? s.problems.map(p => el('div', {}, `#${p.eventId} · ${p.triggerName}`))
+							: el('span', {class: 'ia-muted'}, 'Возможное влияние по карте, проблем в инциденте нет')]), true));
+			return section;
 		}
 
 		problemsSection(d) {
