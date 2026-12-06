@@ -26,7 +26,39 @@ class ServiceClient {
 				&& CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN) {
 			return [403, json_encode(['error' => 'forbidden'])];
 		}
+		if (rtrim($uri_path, '/') === '/api/coverage') {
+			// Область чтения задаёт сессия Zabbix, в том числе при прямом обращении к прокси.
+			$hosts = \API::Host()->get(['output' => ['hostid'], 'monitored_hosts' => true]);
+			if (!is_array($hosts)) {
+				return [502, json_encode(['error' => 'Не удалось получить список доступных хостов'])];
+			}
+			// При большом числе хостов список может не поместиться в URL.
+			$method = 'POST';
+			$body = json_encode(array_column($hosts, 'hostid'));
+		}
+		$preview_trigger = false;
+		$create_trigger = false;
+		if (strpos($uri_path, '/api/coverage/items/') === 0) {
+			if (!preg_match('#^/api/coverage/items/([1-9][0-9]*)/(trigger-preview|create-trigger)\z#', $path, $match)) {
+				return [404, json_encode(['error' => 'Неизвестное действие с метрикой.'])];
+			}
+			$item_id = $match[1];
+			$preview_trigger = $method === 'GET' && $match[2] === 'trigger-preview';
+			$create_trigger = $method === 'POST' && $match[2] === 'create-trigger';
+			if (!$preview_trigger && !$create_trigger) {
+				return [405, json_encode(['error' => 'Неподходящий метод запроса.'])];
+			}
+			if (!self::canAccessItem($item_id, $create_trigger)) {
+				return [403, json_encode(['error' => 'Нет прав на запрошенное действие с метрикой.'])];
+			}
+		}
 
+		if (preg_match('#^(/api/incidents/[a-fA-F0-9-]+)/postmortem/?\z#', $uri_path, $m)) {
+			if ($method !== 'GET') {
+				return [405, json_encode(['error' => 'Для скачивания используйте GET'])];
+			}
+			return self::postmortem($m[1]);
+		}
 		if ($uri_path === '/api/shift-summary') {
 			return $method === 'GET' ? self::shiftSummary($path)
 				: [405, json_encode(['error' => 'Откройте сводку методом GET.'])];
@@ -34,7 +66,32 @@ class ServiceClient {
 		if (strpos($uri_path, '/api/shift-summary/') === 0) {
 			return [404, json_encode(['error' => 'unknown path'])];
 		}
-		return self::send($method, $path, $body);
+		return self::request($method, $path, $body);
+	}
+
+	private static function postmortem(string $incident_path): array {
+		[$status, $body] = self::request('GET', $incident_path);
+		if ($status !== 200) {
+			return [$status, $body];
+		}
+		$incident = json_decode($body, true, 512, JSON_BIGINT_AS_STRING);
+		if (empty($incident['problems']) || !isset($incident['revision'])) {
+			return [502, json_encode(['error' => 'Не удалось прочитать карточку инцидента'])];
+		}
+		if ($incident['status'] !== 'RESOLVED') {
+			return [409, json_encode(['error' => 'Инцидент ещё открыт'])];
+		}
+		try {
+			$history = PostmortemHistory::load(array_column($incident['problems'], 'eventId'));
+		}
+		catch (\Exception $e) {
+			return [502, json_encode(['error' => 'Не удалось прочитать историю событий Zabbix'])];
+		}
+		if ($history === null) {
+			return [403, json_encode(['error' => 'Нет доступа ко всем событиям инцидента'])];
+		}
+		return self::request('POST', $incident_path.'/postmortem',
+			json_encode(['revision' => $incident['revision'], 'history' => $history], JSON_THROW_ON_ERROR));
 	}
 
 	private static function shiftSummary(string $path): array {
@@ -56,7 +113,7 @@ class ServiceClient {
 			return [413, json_encode(['error' => 'За этот период больше 10 000 событий. Выберите более короткий период.'])];
 		}
 		$problems = array_column($events, 'eventid');
-		[$status, $body] = self::send('GET', '/api/shift-summary/analysis-events'.$query);
+		[$status, $body] = self::request('GET', '/api/shift-summary/analysis-events'.$query);
 		if ($status !== 200) {
 			return [$status, $body];
 		}
@@ -73,11 +130,11 @@ class ServiceClient {
 			}
 			$analyses = array_merge($analyses, array_column($visible, 'eventid'));
 		}
-		return self::send('POST', '/api/shift-summary'.$query,
+		return self::request('POST', '/api/shift-summary'.$query,
 			json_encode(['problems' => $problems, 'analyses' => array_values($analyses)]));
 	}
 
-	private static function send(string $method, string $path, ?string $body = null): array {
+	private static function request(string $method, string $path, ?string $body = null): array {
 		$config = require __DIR__.'/../config.php';
 		$ch = curl_init(rtrim($config['service_url'], '/').$path);
 		$headers = [
@@ -85,11 +142,11 @@ class ServiceClient {
 			'X-Advisor-Token: '.$config['service_token'],
 			'X-Advisor-User: '.(CWebUser::$data['username'] ?? '')
 		];
-		if ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN) {
+		if ($create_trigger || ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN)) {
 			$token = getenv('INCIDENT_ADVISOR_RETENTION_TOKEN')
 				?: trim((string) @file_get_contents('/advisor-admin/token'));
 			if ($token !== '') {
-				$headers[] = 'X-Advisor-Retention-Token: '.$token;
+				$headers[] = ($create_trigger ? 'X-Advisor-Trigger-Token: ' : 'X-Advisor-Retention-Token: ').$token;
 			}
 		}
 		curl_setopt_array($ch, [
@@ -112,6 +169,24 @@ class ServiceClient {
 		$status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
 		curl_close($ch);
 
+		if ($preview_trigger && $status === 200) {
+			$preview = json_decode($response, true);
+			if (!is_array($preview)) {
+				return [502, json_encode(['error' => 'Не удалось прочитать предпросмотр.'])];
+			}
+			$preview['canCreate'] = self::canAccessItem($item_id, true);
+			$response = json_encode($preview);
+		}
 		return [$status, $response === '' ? 'null' : $response];
+	}
+
+	private static function canAccessItem(string $item_id, bool $edit): bool {
+		if ($edit && (CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN
+				|| !CWebUser::checkAccess(\CRoleHelper::UI_CONFIGURATION_HOSTS))) {
+			return false;
+		}
+		$items = \API::Item()->get(['itemids' => [$item_id], 'output' => ['itemid'],
+			'monitored' => true, 'webitems' => true, 'editable' => $edit]);
+		return is_array($items) && count($items) === 1;
 	}
 }

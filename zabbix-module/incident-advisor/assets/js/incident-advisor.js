@@ -221,7 +221,7 @@
 	}
 
 	function evaluationMetrics(report) {
-		return [
+		const metrics = [
 			['Однозначно сопоставлено / все сбои', evaluationRatio(report.matched, report.faults)],
 			['Источник на 1-м месте / все сбои', evaluationRatio(report.sourceCorrect, report.faults)],
 			['Источник в топ-3 / все сбои', evaluationRatio(report.sourceInTop3, report.faults)],
@@ -234,6 +234,17 @@
 			['Инциденты вне окон сбоев', Array.isArray(report.outsideWindowIncidentIds)
 				? String(report.outsideWindowIncidentIds.length) : '—']
 		];
+		if (report.baseline && report.advisor) {
+			metrics.push(
+				['Zabbix, источник верен / все сбои', evaluationRatio(report.baseline.top1, report.baseline.faults)],
+				['Zabbix, без триггера', evaluationValue(report.baseline.missed)],
+				['Zabbix, неоднозначное сопоставление', evaluationValue(report.baseline.ambiguous)],
+				['Zabbix, среднее время до первого триггера', evaluationDuration(report.baseline.meanTime) +
+					' · наблюдений: ' + evaluationValue(report.baseline.timed)],
+				['Advisor, неопределённые ответы', evaluationValue(report.advisor.uncertain)]
+			);
+		}
+		return metrics;
 	}
 
 	function evaluationByType(rows) {
@@ -413,7 +424,10 @@
 				el('p', {class: 'ia-eval-meta'}, 'ID: ', evaluationValue(run.id), ' · создан: ', evaluationValue(run.createdAt),
 					' · окно [from, to): ', evaluationValue(run.from), ' — ', evaluationValue(run.to),
 					' · схема: ', evaluationValue(run.schemaVersion), ' · методика: ', evaluationValue(run.methodologyVersion),
-					' · область: ', evaluationValue(run.scope)),
+					' · область: ', evaluationValue(run.scope),
+					Array.isArray(run.algorithmVersions) && run.algorithmVersions.length
+						? ' · алгоритм: ' + run.algorithmVersions.join(', ')
+						: (run.algorithmVersion ? ' · алгоритм: ' + evaluationValue(run.algorithmVersion) : '')),
 				this.table(['Показатель', 'Значение'], evaluationMetrics(report)),
 				Array.isArray(report.outsideWindowIncidentIds) && report.outsideWindowIncidentIds.length
 					? el('details', {class: 'ia-eval-outside'}, el('summary', {}, 'ID инцидентов вне окон сбоев'),
@@ -431,7 +445,8 @@
 				rows.length ? this.table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
 					'Инцидент', 'Кандидаты', 'Время до ответа', 'Baseline', 'Baseline верен'], rows.map(row => [
 					evaluationValue(row.scenarioId), evaluationValue(row.faultId), evaluationValue(row.type),
-					statuses[row.matchStatus] || evaluationValue(row.matchStatus), evaluationValue(row.expectedSource),
+					row.outcome === 'UNCERTAIN' ? 'Неопределённый ответ'
+						: (statuses[row.matchStatus] || evaluationValue(row.matchStatus)), evaluationValue(row.expectedSource),
 					evaluationValue(row.predictedSource), evaluationValue(row.rankOfExpected), evaluationValue(row.incidentId),
 					Array.isArray(row.candidates) ? String(row.candidates.length) : '—', evaluationDuration(row.timeToAnswer),
 					evaluationValue(row.baselineSource), row.baselineCorrect === true ? 'Да' : row.baselineCorrect === false ? 'Нет' : '—'
@@ -777,7 +792,9 @@
 				el('div', {class: 'ia-card-badges'}, sevPill(d.severity), pill(statusText, statusTone), pill(analysisText, analysisTone),
 					problems.length > 1 ? pill(`${problems.length} проблем в инциденте`, 'accent') : null,
 					this.canWrite ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm ia-card-tools',
-						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null),
+						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null,
+					d.status === 'RESOLVED' ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm',
+						onclick: e => this.downloadPostmortem(d.id, e.currentTarget)}, 'Скачать пост-мортем') : null),
 				el('h2', {class: 'ia-card-title'}, d.triggerName),
 				el('div', {class: 'ia-card-meta'},
 					el('span', {class: 'ia-meta-item'}, el('span', {class: 'ia-meta-label'}, 'Хосты'),
@@ -802,8 +819,10 @@
 							a.scope && a.scope.length ? ` · в разборе: ${a.scope.join(', ')}` : '')),
 					d.analysisStatus === 'FAILED' && d.analysisError
 						? el('div', {class: 'ia-alert ia-alert-bad'}, 'Повторный разбор не удался: ' + d.analysisError) : null,
-					this.suspects(d, a),
-					this.timeline(d, a));
+					d.analysisStatus === 'DONE' ? this.similarSection(d) : null,
+					this.suspects(d, a));
+				if (d.impact) parts.push(this.impactSection(d.impact));
+				parts.push(this.timeline(d, a));
 			}
 			parts.push(this.problemsSection(d));
 			if (a) {
@@ -834,6 +853,76 @@
 			return parts;
 		}
 
+		similarSection(d) {
+			const key = JSON.stringify([d.id, d.revision, d.analysis.analyzedAt]);
+			if (this.similarKey === key) return this.similarPanel;
+			const content = el('div', {'aria-live': 'polite'});
+			let loaded = false;
+			const load = async () => {
+				if (refresh.disabled) return;
+				refresh.disabled = true;
+				content.textContent = 'Ищу предыдущие разборы…';
+				try {
+					const matches = await this.api.get('/api/incidents/' + d.id + '/similar');
+					content.replaceChildren(...(matches.length ? matches.map(m => this.previousIncident(m))
+						: [el('p', {class: 'ia-muted'}, 'Похожих завершённых инцидентов в истории нет.')]));
+					loaded = true;
+				} catch (error) {
+					content.textContent = 'Не удалось загрузить похожие инциденты.';
+				} finally {
+					refresh.disabled = false;
+				}
+			};
+			const refresh = el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm', onclick: load}, 'Обновить');
+			const panel = el('details', {class: 'ia-details', 'data-key': 'similar',
+				ontoggle: () => { if (panel.open && !loaded) load(); }},
+				el('summary', {}, 'Похожие инциденты'), content, refresh);
+			this.similarKey = key;
+			this.similarPanel = panel;
+			return panel;
+		}
+
+		previousIncident(m) {
+			const date = iso => new Date(iso).toLocaleString();
+			const reasons = [];
+			if (m.sameSource) reasons.push('тот же предполагаемый источник');
+			if (m.commonMetrics) reasons.push('общих отклонившихся метрик: ' + m.commonMetrics);
+			if (m.commonLogPatterns) reasons.push('общих шаблонов логов: ' + m.commonLogPatterns);
+			return el('article', {class: 'ia-section'},
+				el('a', {href: '#incident=' + encodeURIComponent(m.id)}, date(m.startedAt) + ' · ' + m.triggerName),
+				el('div', {class: 'ia-muted'}, reasons.join(' · ')),
+				m.summary ? el('p', {}, m.summary) : null,
+				el('div', {}, 'Восстановлен ' + date(m.resolvedAt)),
+				(m.feedback || []).map(f => el('p', {}, el('b', {}, 'Оценка инженера: '),
+					f.verdict === 'CORRECT' ? 'верно' : 'неверно',
+					f.actualSource ? ' · источник: ' + f.actualSource : '', f.comment ? ' · ' + f.comment : '')),
+				(m.comments || []).map(c => el('p', {}, el('b', {}, 'Комментарий Zabbix: '), c.message)),
+				m.commentsAvailable === false ? el('p', {class: 'ia-muted'}, 'Часть комментариев Zabbix недоступна.') : null,
+				!(m.comments || []).length && !(m.feedback || []).some(f => f.comment)
+					? el('p', {class: 'ia-muted'}, 'В доступных записях нет описания решения.') : null);
+		}
+
+		async downloadPostmortem(id, button) {
+			button.disabled = true;
+			try {
+				const draft = await this.api.get(`/api/incidents/${id}/postmortem`);
+				if (typeof draft?.markdown !== 'string' || !draft.markdown.trim()) throw new Error('Пустой черновик');
+				const url = URL.createObjectURL(new Blob([draft.markdown], {type: 'text/markdown;charset=utf-8'}));
+				const link = el('a', {href: url, download: `postmortem-${id}.md`});
+				document.body.append(link);
+				try {
+					link.click();
+				} finally {
+					link.remove();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+				}
+			} catch (err) {
+				this.toast('Не удалось скачать пост-мортем. ' + err.message, 'bad');
+			} finally {
+				button.disabled = false;
+			}
+		}
+
 		analysisState(d) {
 			if (d.analysisStatus === 'FAILED') {
 				return el('div', {class: 'ia-alert ia-alert-bad'}, el('b', {}, 'Разбор не удался. '), d.analysisError || '',
@@ -847,9 +936,11 @@
 		suspects(d, a) {
 			if (!a.suspects.length) return null;
 			const max = Math.max(...a.suspects.map(s => s.score), 1e-9);
+			const hasLeader = !a.diagnosis || a.diagnosis.kind === 'SERVICE' || a.diagnosis.kind === 'PATH';
 			return el('div', {class: 'ia-section'},
-				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию вероятности')),
-				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li', {class: 'ia-suspect' + (n === 0 ? ' ia-suspect-top' : '')},
+				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию оценки')),
+				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li',
+					{class: 'ia-suspect' + (n === 0 && hasLeader ? ' ia-suspect-top' : '')},
 					el('span', {class: 'ia-rank'}, n + 1),
 					el('div', {class: 'ia-suspect-main'},
 						el('div', {class: 'ia-suspect-row'},
@@ -921,6 +1012,37 @@
 					el('span', {}, el('i', {class: 'ia-lg-tri'}), 'проблема в Zabbix'),
 					el('span', {}, el('i', {class: 'ia-lg-start'}), 'начало инцидента')),
 				el('div', {class: 'ia-timeline-wrap'}, root));
+		}
+
+		impactSection(impact) {
+			const section = el('section', {class: 'ia-section'},
+				el('h3', {class: 'ia-h'}, 'Влияние инцидента', impact.source
+					? el('span', {class: 'ia-h-note'}, 'Предполагаемый источник — ', el('b', {}, impact.source)) : null));
+			const unavailable = {
+				NO_GRAPH: 'В разборе нет карты с подтверждёнными связями.',
+				NO_SERVICE_SOURCE: 'Данных для выбора сервиса-источника недостаточно.',
+				STALE_ANALYSIS: 'Состав или границы инцидента изменились. Для оценки нужен обновлённый разбор.'
+			}[impact.status];
+			if (unavailable) {
+				section.append(el('p', {class: 'ia-muted'}, unavailable));
+				return section;
+			}
+			if (impact.status === 'PARTIAL') {
+				section.append(el('p', {class: 'ia-muted'}, 'Карта неполная. Оценка охватывает известные связи.'));
+			}
+			const services = impact.services;
+			if (!services.length) {
+				section.append(el('p', {}, 'На карте разбора у источника нет зависимых сервисов.'));
+				return section;
+			}
+			const withProblems = services.filter(s => s.problems.length > 0).length;
+			section.append(el('p', {}, `Сервисов с проблемами этого инцидента — ${withProblems} из ${services.length} зависимых.`),
+				this.tableSection('impact', 'Зависимые сервисы', services.length,
+					['Сервис', 'Шагов до источника', 'Проблемы Zabbix'],
+					services.map(s => [el('b', {}, s.host), s.distance,
+						s.problems.length ? s.problems.map(p => el('div', {}, `#${p.eventId} · ${p.triggerName}`))
+							: el('span', {class: 'ia-muted'}, 'Возможное влияние по карте, проблем в инциденте нет')]), true));
+			return section;
 		}
 
 		problemsSection(d) {
@@ -1028,7 +1150,56 @@
 		}
 	}
 
+	function initTriggerPreviews(root, api = new Api(root.dataset.csrf)) {
+		root.querySelectorAll('button[data-preview-item]').forEach(button => {
+			const path = '/api/coverage/items/' + button.dataset.previewItem;
+			const result = el('div', {'aria-live': 'polite'});
+			button.after(result);
+			button.addEventListener('click', async () => {
+				button.disabled = true;
+				result.textContent = 'Проверяем историю…';
+				try {
+					const preview = await api.get(path + '/trigger-preview');
+					result.replaceChildren();
+					if (preview.reason) result.append(el('p', {}, preview.reason));
+					if (preview.rule) result.append(el('p', {}, preview.rule.description, ' · Предупреждение'),
+						el('code', {}, preview.rule.expression),
+						el('p', {}, 'Завершённых инцидентов с отклонением за 30 дней: ' + preview.incidents));
+					if (preview.week) {
+						const w = preview.week;
+						result.append(el('p', {}, 'За 7 дней (' + fmtTime(w.from) + ' — ' + fmtTime(w.to) +
+							'): срабатываний ' + w.firings + ', измерений ' + w.samples + '.'));
+						if (w.firstSample) result.append(el('p', {}, 'Доступные измерения: ' +
+							fmtTime(w.firstSample) + ' — ' + fmtTime(w.lastSample) + '.'));
+					}
+					if (preview.rule && preview.canCreate) {
+						const create = el('button', {type: 'button'}, 'Подтвердить и создать');
+						create.addEventListener('click', async () => {
+							create.disabled = true;
+							button.disabled = true;
+							try {
+								const saved = await api.post(path + '/create-trigger', {confirmed: true, rule: preview.rule});
+								result.textContent = 'Создан триггер #' + saved.triggerId + '.';
+								button.hidden = true;
+							} catch (e) {
+								result.textContent = e.message;
+								button.disabled = false;
+							}
+						});
+						result.append(create);
+					}
+				} catch (e) {
+					result.textContent = e.message;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
 	function boot() {
+		const coverage = document.getElementById('incident-advisor-coverage');
+		if (coverage) initTriggerPreviews(coverage);
 		const root = document.getElementById('incident-advisor');
 		if (root) new App(root).start();
 	}

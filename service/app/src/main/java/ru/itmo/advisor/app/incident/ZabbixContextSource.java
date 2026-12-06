@@ -65,6 +65,12 @@ public class ZabbixContextSource implements ContextSource {
     }
 
     @Override
+    public Input discover(Catalog catalog, Instant asOf, Incident incident) {
+        return graphs.discover(catalog, asOf, incident.hostNames(),
+                incident.problems().stream().map(p -> p.startedAt()).toList());
+    }
+
+    @Override
     public IncidentContext load(Incident incident, ServiceGraph graph, Instant now) {
         return load(incident, graph, now, List.of());
     }
@@ -89,9 +95,9 @@ public class ZabbixContextSource implements ContextSource {
         Map<String, MonitoredItem> logs = new LinkedHashMap<>();
         for (Item item : items) {
             MonitoredItem m = toMonitored(item);
-            if (item.type().numeric()) {
+            if (item.numeric()) {
                 numeric.put(item.itemid(), m);
-            } else if (item.type() == ValueType.LOG || m.tags().contains(new Tag("component", "logs"))) {
+            } else if (item.logSource()) {
                 logs.put(item.itemid(), m);
             }
         }
