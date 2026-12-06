@@ -12,7 +12,7 @@
 **P1** обозначает обязательный результат спринта, **P2** — следующую по важности работу, **P3** — доработку с более низким приоритетом.
 
 ## Спринт 2 · до 27.11 · подготовка и сквозной путь
-Исходная цель спринта — согласовать требования и архитектуру и довести проблему из Zabbix до Telegram с базовым разбором. Открытая работа по критериям [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) перешла в спринт 3; нефункциональные требования [#38](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/38) закрыты в спринте 4 milestone.
+Исходная цель спринта — согласовать требования и архитектуру и довести проблему из Zabbix до Telegram с базовым разбором. Открытая работа по критериям [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) перешла в спринт 3; нефункциональные требования [#38](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/38) закрыты в milestone «Спринт 4».
 
 Сделано в каркасе: стенд одной командой, клиент API, приём коннектора, карта связей по тегам, базовый разбор и комментарий в Zabbix, БД и приём разметки, модуль интерфейса, карточка с таймлайном ([#44](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/44)–[#52](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/52)).
 
