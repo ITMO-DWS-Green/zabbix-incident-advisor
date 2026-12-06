@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.itmo.advisor.analysis.stream.ServiceAnomalyProcessor;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -89,6 +90,7 @@ public class ZabbixContextSource implements ContextSource {
         Map<String, MonitoredItem> logs = new LinkedHashMap<>();
         for (Item item : items) {
             MonitoredItem m = toMonitored(item);
+            if (ServiceAnomalyProcessor.SCORE_KEY.equals(item.key())) continue;
             if (item.type().numeric()) {
                 numeric.put(item.itemid(), m);
             } else if (item.type() == ValueType.LOG || m.tags().contains(new Tag("component", "logs"))) {

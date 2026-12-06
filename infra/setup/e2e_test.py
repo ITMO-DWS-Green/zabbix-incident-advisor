@@ -4,6 +4,7 @@
 комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушка Telegram) →
 разметка сбоя от test-server → отчёт о точности.
 """
+import datetime as dt
 import json
 import os
 import sys
@@ -96,17 +97,35 @@ def main():
     wait("собрано шесть минут здоровой истории для детектора",
          lambda: time.time() - baseline_started >= 360, 400)
 
+    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    items = zabbix("item.get", {"host": "database", "filter": {"key_": ["advisor.anomaly.score"]},
+                                "output": ["itemid", "hostid"]}, token)
+    score_item = items[0]
+    assert zabbix("graph.get", {"itemids": [score_item["itemid"]], "filter": {"name": ["Аномальность сервиса"]},
+                                "output": ["graphid"]}, token), "нет графика аномальности"
+
+    def scores_since(since):
+        return [float(r["value"]) for r in zabbix("history.get", {"itemids": [score_item["itemid"]], "history": 0,
+                "time_from": int(since), "output": ["value"]}, token)]
+
+    baseline = scores_since(baseline_started)
+    assert baseline and min(baseline) < 4, f"нет здоровой оценки в истории Zabbix: {baseline}"
     started = time.time()
     http("POST", STAND + "/chaos/scenario?target=database",
          {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": FAULT_SECONDS, "scenarioId": "ci-e2e"})
     print("Включён сбой: database отвечает 500 на все запросы")
 
-    def analyzed():
-        done = [i for i in advisor("/api/incidents") if i["analysisStatus"] == "DONE"
-                and i["startedAt"] and "5xx" in i["triggerName"]]
-        return done[0] if done else None
+    def fault_incidents():
+        found = []
+        for incident in advisor("/api/incidents"):
+            problems = advisor(f"/api/incidents/{incident['id']}")["problems"]
+            if any("5xx" in p["triggerName"] and dt.datetime.fromisoformat(p["startedAt"].replace("Z", "+00:00")).timestamp() >= int(started)
+                   for p in problems):
+                found.append(incident)
+        return found
 
-    incident = wait("инцидент разобран", analyzed, 480)
+    incident = wait("инцидент разобран", lambda: next((i for i in fault_incidents()
+                    if i["analysisStatus"] == "DONE"), None), 480)
     print(f"  {incident['triggerName']}: источник {incident['topSuspect']}; {incident['summary']}")
 
     assert incident["topSuspect"] == "database", f"неверный источник каскада: {incident}"
@@ -121,12 +140,15 @@ def main():
 
     problems = wait("каскад от database — один инцидент из проблем нескольких сервисов", cascade_merged, 120)
     print(f"  проблемы инцидента: {[p['triggerName'] for p in problems]}")
-    others = [i["triggerName"] for i in advisor("/api/incidents")
-              if i["id"] != incident["id"] and "5xx" in i["triggerName"]]
+    others = [i["triggerName"] for i in fault_incidents() if i["id"] != incident["id"]]
     if others:
         sys.exit(f"каскад разбит на несколько инцидентов: лишние {others}")
 
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    trigger = zabbix("trigger.get", {"hostids": [score_item["hostid"]],
+                     "filter": {"description": ["database: аномальное сочетание метрик"]}, "output": ["triggerid"]}, token)[0]
+    wait("оценка группы выше порога, штатный триггер Zabbix открыл проблему", lambda:
+         any(v > 4 for v in scores_since(started)) and zabbix("event.get", {"objectids": [trigger["triggerid"]],
+             "time_from": int(started), "value": 1, "output": ["eventid"]}, token), 120)
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],

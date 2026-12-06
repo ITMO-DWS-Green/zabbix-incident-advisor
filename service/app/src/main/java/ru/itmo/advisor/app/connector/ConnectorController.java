@@ -21,12 +21,12 @@ public class ConnectorController {
 
     private final NdjsonParser parser;
     private final IncidentService incidents;
-    private final ValueStreamProcessor stream;
+    private final List<ValueStreamProcessor> processors;
 
-    public ConnectorController(NdjsonParser parser, IncidentService incidents, ValueStreamProcessor stream) {
+    public ConnectorController(NdjsonParser parser, IncidentService incidents, List<ValueStreamProcessor> processors) {
         this.parser = parser;
         this.incidents = incidents;
-        this.stream = stream;
+        this.processors = processors;
     }
 
     @PostMapping("/events")
@@ -38,7 +38,8 @@ public class ConnectorController {
 
     @PostMapping("/values")
     public ResponseEntity<Void> values(@RequestBody(required = false) String body) {
-        stream.onValues(parser.parse(body, ItemValue.class));
+        var values = parser.parse(body, ItemValue.class);
+        processors.forEach(processor -> processor.onValues(values));
         return ResponseEntity.ok().build();
     }
 }
