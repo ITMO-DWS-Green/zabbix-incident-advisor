@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisResult;
+import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -79,7 +80,7 @@ public class AnalysisService {
             boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
             Instant asOf = historical ? incident.resolvedAt() : now;
             var catalog = source.catalog(asOf, historical);
-            ServiceGraph graph = graphs.build(source.discover(catalog, asOf, incident.hostNames()));
+            ServiceGraph graph = graphs.build(source.discover(catalog, asOf, incident));
             var scope = incident.hostNames().stream().flatMap(h -> graph.neighbourhood(h, props.analysis().graphDepth()).stream())
                     .distinct().toList();
             var window = new TimeWindow(incident.startedAt().minus(props.analysis().lookback()), asOf);
@@ -96,7 +97,7 @@ public class AnalysisService {
             // Время готовности разбора, а не его последующей публикации в Zabbix.
             Instant completedAt = clock.instant();
             result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
-                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode(), calls);
+                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode(), calls, Diagnosis.from(suspects));
             if (!incidents.saveAnalysis(incidentId, result)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
