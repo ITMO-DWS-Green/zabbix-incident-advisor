@@ -334,9 +334,11 @@ def ensure_telegram_notifications():
 
 def main():
     global token
-    if RETENTION_TOKEN_FILE:
+    for path in (RETENTION_TOKEN_FILE, os.environ.get("TRIGGER_TUNING_TOKEN_FILE")):
+        if not path:
+            continue
         try:
-            with open(RETENTION_TOKEN_FILE, "x", encoding="ascii") as f:
+            with open(path, "x", encoding="ascii") as f:
                 f.write(secrets.token_urlsafe(32))
         except FileExistsError:
             pass

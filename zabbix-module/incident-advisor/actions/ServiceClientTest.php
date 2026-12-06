@@ -6,6 +6,17 @@ namespace {
 	const USER_TYPE_ZABBIX_ADMIN = 2;
 	const USER_TYPE_SUPER_ADMIN = 3;
 
+	class API {
+		public static bool $editable = false;
+		public static function Trigger(): self { return new self; }
+		public static function Event(): self { return new self; }
+		public function get(array $args): array {
+			if (isset($args['eventids'])) return $args['eventids'] === ['123'] ? [['eventid' => '123']] : [];
+			return self::$editable && ($args['editable'] ?? false) && $args['triggerids'] === ['7']
+				? [['triggerid' => '7']] : [];
+		}
+	}
+
 	class CWebUser {
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
@@ -88,6 +99,22 @@ namespace Modules\IncidentAdvisor\Actions {
 		foreach ($ordinary as $path) {
 			check_request($method, $path, USER_TYPE_ZABBIX_USER, 200);
 		}
+	}
+	$apply = '/api/trigger-tuning/7/apply';
+	putenv('INCIDENT_ADVISOR_TRIGGER_TUNING_TOKEN=unit-test-secret');
+	check_request('GET', '/api/trigger-tuning/events/123', USER_TYPE_ZABBIX_USER, 200);
+	check_request('GET', '/api/trigger-tuning/events/321', USER_TYPE_ZABBIX_USER, 403);
+	check_request('POST', $apply, USER_TYPE_ZABBIX_ADMIN, 403);
+	\API::$editable = true;
+	check_request('POST', $apply, USER_TYPE_ZABBIX_USER, 403);
+	check_request('POST', $apply.'?review=1', USER_TYPE_ZABBIX_ADMIN, 200);
+	$admin_headers = end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER];
+	if (!in_array('X-Advisor-Trigger-Tuning-Token: unit-test-secret', $admin_headers, true)) {
+		throw new \RuntimeException('Missing scoped credential for confirmed change');
+	}
+	check_request('POST', '/api/incidents', USER_TYPE_ZABBIX_ADMIN, 200);
+	if (in_array('X-Advisor-Trigger-Tuning-Token: unit-test-secret', end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER], true)) {
+		throw new \RuntimeException('Scoped credential forwarded to unrelated endpoint');
 	}
 	print "ServiceClient tests passed\n";
 }

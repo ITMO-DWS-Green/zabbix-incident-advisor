@@ -96,6 +96,12 @@ class InMemoryIncidentRepository implements IncidentRepository {
     }
 
     @Override
+    public List<Incident> analyzedByEventIds(List<Long> ids) {
+        return byId.values().stream().filter(i -> i.analysisStatus() == AnalysisStatus.DONE && i.analysis() != null
+                && i.problemEventIds().stream().anyMatch(ids::contains)).toList();
+    }
+
+    @Override
     public List<Incident> findRecent(int limit) {
         return byId.values().stream().sorted(Comparator.comparing(Incident::startedAt).reversed()).limit(limit).toList();
     }

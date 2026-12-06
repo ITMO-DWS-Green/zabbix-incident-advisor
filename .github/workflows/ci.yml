@@ -141,6 +141,8 @@ jobs:
         env:
           ADVISOR_GRAPH_STAND: "true"
         run: ./gradlew :app:test --tests '*StandGraphReplayTest' --info
+      - name: Подбор и подтверждение порога по двум инцидентам
+        run: python3 infra/setup/threshold_tuning_e2e.py
       - name: Логи при ошибке
         if: failure()
         run: |

@@ -27,6 +27,17 @@ class ServiceClient {
 			return [403, json_encode(['error' => 'forbidden'])];
 		}
 
+		$tuning_apply = $method === 'POST' && preg_match('#^/api/trigger-tuning/([0-9]+)/apply$#D', $uri_path, $trigger);
+		if ($tuning_apply && (CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN || !\API::Trigger()->get([
+				'triggerids' => [$trigger[1]], 'editable' => true, 'output' => ['triggerid']
+		]))) {
+			return [403, json_encode(['error' => 'Нет прав на изменение этого триггера'])];
+		}
+		if ($method === 'GET' && preg_match('#^/api/trigger-tuning/events/([0-9]+)$#D', $uri_path, $event)
+				&& !\API::Event()->get(['eventids' => [$event[1]], 'output' => ['eventid']])) {
+			return [403, json_encode(['error' => 'Нет доступа к событию'])];
+		}
+
 		$config = require __DIR__.'/../config.php';
 		$ch = curl_init(rtrim($config['service_url'], '/').$path);
 		$headers = [
@@ -34,6 +45,13 @@ class ServiceClient {
 			'X-Advisor-Token: '.$config['service_token'],
 			'X-Advisor-User: '.(CWebUser::$data['username'] ?? '')
 		];
+		if ($tuning_apply) {
+			$token = getenv('INCIDENT_ADVISOR_TRIGGER_TUNING_TOKEN')
+				?: trim((string) @file_get_contents('/advisor-admin/trigger-tuning-token'));
+			if ($token !== '') {
+				$headers[] = 'X-Advisor-Trigger-Tuning-Token: '.$token;
+			}
+		}
 		if ($path === '/api/settings/retention' && CWebUser::getType() >= USER_TYPE_ZABBIX_ADMIN) {
 			$token = getenv('INCIDENT_ADVISOR_RETENTION_TOKEN')
 				?: trim((string) @file_get_contents('/advisor-admin/token'));
