@@ -113,7 +113,9 @@ class ZabbixContextSourceTest {
     private static ZabbixApi numericSource() {
         ZabbixApi zabbix = mock(ZabbixApi.class);
         when(zabbix.hostsByName(any())).thenReturn(List.of(new Host("10", "database", "database", List.of(), List.of())));
-        when(zabbix.items(any())).thenReturn(List.of(item("3", ValueType.FLOAT, "latency", List.of())));
+        when(zabbix.items(any())).thenReturn(List.of(
+                item("20", ValueType.FLOAT, "advisor.norm[3]", List.of(new Tag(Item.BASELINE_TAG, "baseline"))),
+                item("3", ValueType.FLOAT, "latency", List.of())));
         when(zabbix.history(eq(ValueType.FLOAT), any(), any(), any(), anyInt())).thenReturn(List.of(
                 new HistoryRecord("3", NOW.minusSeconds(30).getEpochSecond(), 0, "2", null, null, null, null)));
         return zabbix;

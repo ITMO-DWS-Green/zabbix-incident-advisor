@@ -119,6 +119,14 @@ public class ZabbixApi {
         return rpc.call("item.get", p, new TypeReference<>() { });
     }
 
+    /** Числовые элементы активных хостов с указанным тегом независимо от его значения. */
+    public List<Item> taggedNumericItems(String tag) {
+        var params = Map.of("monitored", true, "output", List.of("itemid", "hostid", "key_", "value_type"),
+                "filter", Map.of("value_type", List.of(ValueType.FLOAT.code(), ValueType.UNSIGNED.code())),
+                "tags", List.of(Map.of("tag", tag, "operator", 4)), "selectTags", "extend");
+        return rpc.call("item.get", params, new TypeReference<>() { });
+    }
+
     /** Ограниченный каталог источников логов для первичного обнаружения связей. */
     public List<Item> graphLogItems(Collection<String> hostIds, boolean taggedText, int limit) {
         Map<String, Object> p = new LinkedHashMap<>();

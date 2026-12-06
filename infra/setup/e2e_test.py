@@ -6,6 +6,7 @@
 """
 from datetime import datetime
 import json
+import math
 import os
 import re
 import sys
@@ -240,6 +241,32 @@ def signature_history(token, itemids, since):
                                   "output": ["itemid", "clock", "value"]}, token)
 
 
+def native_metric_graph(token, since):
+    """На штатном графике database есть исходная задержка и норма с тем же временем измерения."""
+    def items(keys):
+        rows = zabbix("item.get", {"host": "database", "filter": {"key_": keys},
+                                   "output": ["key_", "itemid", "units", "type", "value_type"]}, token)
+        return {r["key_"]: r for r in rows}
+
+    source = items(["testserver.latency"])["testserver.latency"]
+    source_id = source["itemid"]
+    keys = [f"advisor.norm[{source_id}]", f"advisor.deviation[{source_id}]"]
+    targets = items(keys)
+    norm, delta = [targets[k]["itemid"] for k in keys]
+    assert all(int(r["type"]) == 2 and int(r["value_type"]) == 0 and r["units"] == source["units"]
+               for r in targets.values()), "ошибка типа или единиц траппера"
+    graphs = zabbix("graph.get", {"itemids": [norm], "output": ["name"], "selectGraphItems": ["itemid"]}, token)
+    assert any({source_id, norm} <= {line["itemid"] for line in g["gitems"]} for g in graphs), graphs
+    data = zabbix("history.get", {"history": 0, "itemids": [source_id, norm, delta], "time_from": int(since),
+                                  "output": ["itemid", "clock", "ns", "value"]}, token)
+    series = {item: {} for item in (source_id, norm, delta)}
+    for row in data:
+        series[row["itemid"]][row["clock"], row["ns"]] = float(row["value"])
+    common = series[source_id].keys() & series[norm].keys() & series[delta].keys()
+    return len(common) >= 2 and all(math.isclose(series[source_id][t] - series[norm][t], series[delta][t],
+                                                 rel_tol=1e-8, abs_tol=1e-8) for t in common)
+
+
 def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
@@ -356,6 +383,9 @@ def check_cascade(token, ui):
     wait("оценка группы выше порога, штатный триггер Zabbix открыл проблему", lambda:
          any(v > 4 for v in scores_since(started)) and zabbix("event.get", {"objectids": [anomaly_trigger["triggerid"]],
              "time_from": int(started), "value": 1, "output": ["eventid"]}, token), 120)
+
+    wait("штатный график содержит метрику и норму, отклонение совпадает по времени и значению",
+         lambda: native_metric_graph(token, baseline_started), 120)
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],

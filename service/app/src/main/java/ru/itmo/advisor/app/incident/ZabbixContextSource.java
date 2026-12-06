@@ -197,7 +197,7 @@ public class ZabbixContextSource implements ContextSource {
     private List<Item> limitPerHost(List<Item> items) {
         // The derived alarm is already represented by its inputs and should not consume an evidence slot.
         Map<String, List<Item>> byHost = items.stream()
-                .filter(item -> !ServiceAnomalyProcessor.SCORE_KEY.equals(item.key()))
+                .filter(item -> !item.baselineOutput() && !ServiceAnomalyProcessor.SCORE_KEY.equals(item.key()))
                 .collect(Collectors.groupingBy(Item::hostid, LinkedHashMap::new, Collectors.toList()));
         return byHost.values().stream().flatMap(l -> l.stream().limit(cfg.maxItemsPerHost())).toList();
     }

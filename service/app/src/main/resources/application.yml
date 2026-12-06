@@ -25,6 +25,8 @@ advisor:
   security:
     ui-token: ${ADVISOR_UI_TOKEN:dev-ui-token}
     connector-token: ${ADVISOR_CONNECTOR_TOKEN:dev-connector-token}
+  baseline:
+    refresh-interval: ${ADVISOR_BASELINE_REFRESH_INTERVAL:PT5M}
   analysis:
     delay: 60s
     lookback: 15m

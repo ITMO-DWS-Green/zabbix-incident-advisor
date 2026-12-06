@@ -15,6 +15,8 @@ import ru.itmo.advisor.analysis.ranking.ReviewCalibration;
 import ru.itmo.advisor.analysis.stream.LogSignatureStore;
 import ru.itmo.advisor.analysis.stream.NewLogSignatureProcessor;
 import ru.itmo.advisor.analysis.stream.ServiceAnomalyProcessor;
+import ru.itmo.advisor.analysis.stream.MetricBaselineProcessor;
+import ru.itmo.advisor.app.incident.ZabbixWriterImpl;
 import ru.itmo.advisor.domain.port.CauseSymptomPolicy;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
@@ -81,5 +83,10 @@ public class BusinessLogicConfig {
     @Bean
     ServiceAnomalyProcessor serviceAnomalyProcessor(Clock clock) {
         return new ServiceAnomalyProcessor(clock);
+    }
+
+    @Bean
+    MetricBaselineProcessor metricBaselineProcessor(ZabbixWriterImpl zabbix) {
+        return new MetricBaselineProcessor(zabbix::pushMetricReadings);
     }
 }
