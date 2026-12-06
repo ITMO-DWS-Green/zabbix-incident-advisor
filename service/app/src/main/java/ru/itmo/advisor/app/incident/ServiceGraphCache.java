@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -47,6 +48,11 @@ public class ServiceGraphCache implements DisposableBean {
     }
 
     public ServiceGraph get() {
+        return available().orElseGet(ServiceGraph::empty);
+    }
+
+    /** Пустая карта из каталога и недоступный каталог дают разные результаты проверки покрытия. */
+    public Optional<ServiceGraph> available() {
         Instant now = clock.instant();
         if (cached == null) {
             refresh(now, false);
@@ -56,17 +62,17 @@ public class ServiceGraphCache implements DisposableBean {
             refreshInBackground();
         }
         if (current == null) {
-            return ServiceGraph.empty();
+            return Optional.empty();
         }
         if (now.isBefore(current.expiresAt())) {
-            return current.graph();
+            return Optional.of(current.graph());
         }
         // Пока обновление идёт, оставляем теги и ещё действующие наблюдения для объединения проблем.
         Map<String, Set<String>> fresh = new LinkedHashMap<>();
         current.graph().snapshot().edges().stream()
                 .filter(e -> e.source() == Source.HOST_TAG || e.observedAt().plus(ServiceGraphProvider.OBSERVATION_TTL).isAfter(now))
                 .forEach(e -> fresh.computeIfAbsent(e.caller(), k -> new LinkedHashSet<>()).add(e.target()));
-        return new ServiceGraph(fresh);
+        return Optional.of(new ServiceGraph(fresh));
     }
 
     @EventListener(ApplicationReadyEvent.class)

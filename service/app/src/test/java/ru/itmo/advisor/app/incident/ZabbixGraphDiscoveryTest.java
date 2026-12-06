@@ -87,6 +87,29 @@ class ZabbixGraphDiscoveryTest {
     }
 
     @Test
+    void episodeSlicesRecoverBothAddressedEdgesAfterRecoveryNoiseEvictsThem() {
+        var catalog = new Catalog(START, List.of(info("1", "api"), info("2", "jobs"), info("3", "store"), info("4", "other")));
+        when(api.graphLogItems(any(), eq(false), anyInt())).thenReturn(List.of(
+                item(host("1", "api"), ValueType.LOG), item(host("2", "jobs"), ValueType.LOG)));
+        when(api.latestHistory(eq(ValueType.LOG), any(), any(), any(), anyInt())).thenAnswer(i -> {
+            List<String> ids = i.getArgument(1);
+            String id = ids.getFirst();
+            Instant from = i.getArgument(2), to = i.getArgument(3);
+            int limit = i.getArgument(4);
+            var input = new ArrayList<HistoryRecord>();
+            input.add(row(id, START, "ERROR downstream store responded 503"));
+            for (int n = 0; n < 180; n++) input.add(row(id, END.minusSeconds(10).plusMillis(n), "INFO working"));
+            input.add(row(id, END.plusNanos(1), "ERROR downstream other responded 503"));
+            return input.stream().filter(r -> r.clock() >= from.getEpochSecond() && r.clock() <= to.getEpochSecond())
+                    .toList().reversed().stream().limit(limit).toList().reversed();
+        });
+        var graph = provider.build(discovery.discover(catalog, END, List.of("api", "jobs"), List.of(START)));
+        assertThat(graph.snapshot().edges()).extracting(e -> e.caller() + "/" + e.target())
+                .containsExactly("api/store", "jobs/store");
+        assertThat(graph.snapshot().edges()).allMatch(e -> e.source() == GraphSnapshot.Source.ADDRESSED_LOG);
+    }
+
+    @Test
     void readsJsonClientAndSpansAndExcludesFutureRowsEvenInTheCutoffSecond() {
         var catalog = new Catalog(START, List.of(info("1", "api"), info("2", "orders"), info("3", "db")));
         when(catalogs.at(END)).thenReturn(Optional.of(catalog));

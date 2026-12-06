@@ -26,6 +26,7 @@ import ru.itmo.advisor.domain.model.MetricAssessment.Phase;
 import ru.itmo.advisor.domain.model.MetricAssessment.Resolution;
 import ru.itmo.advisor.domain.model.MetricAssessment.Status;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.MetricSeries.Point;
 import ru.itmo.advisor.domain.model.TimeWindow;
@@ -46,8 +47,13 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
     public Result assess(IncidentContext context) {
         List<MetricDeviation> deviations = new ArrayList<>();
         List<MetricAssessment> reports = new ArrayList<>();
+        var demand = new java.util.HashMap<String, Map<Long, Double>>();
+        context.metrics().stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
+            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new java.util.HashMap<>());
+            s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
+        });
         for (var series : context.metrics()) {
-            var evaluation = new Evaluation(context, series);
+            var evaluation = new Evaluation(context, series, demand.getOrDefault(series.item().host(), Map.of()));
             var outcome = evaluation.evaluate();
             if (outcome.run() != null) deviations.add(evaluation.deviation(outcome.run()));
             reports.add(evaluation.report(outcome));
@@ -77,7 +83,12 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         final Seasonal seasonal;
         final double maxGap;
 
-        Evaluation(IncidentContext context, MetricSeries series) {
+        private final MetricKind kind;
+        private final Map<Long, Double> requests;
+
+        Evaluation(IncidentContext context, MetricSeries series, Map<Long, Double> requests) {
+            this.kind = MetricKind.of(series.item());
+            this.requests = requests;
             this.context = context;
             this.series = series;
             trigger = context.incident().startedAt();
@@ -105,8 +116,10 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             maxGap = 3 * cadence();
         }
 
-        private static void insert(Map<Instant, Double> ordered, Point p) {
-            ordered.merge(p.time(), p.value(), (a, b) -> a.equals(b) ? a : Double.NaN);
+        private void insert(Map<Instant, Double> ordered, Point p) {
+            boolean missing = kind == MetricKind.LATENCY && requests.getOrDefault(p.time().getEpochSecond(), 1.0) == 0;
+            double value = missing || p.value() != kind.boundExpected(p.value()) ? Double.NaN : p.value();
+            ordered.merge(p.time(), value, (a, b) -> a.equals(b) ? a : Double.NaN);
         }
 
         private Reference earlierReference(TimeWindow reference, Instant before) {
@@ -139,13 +152,17 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
         Level independent(Instant time) {
             Level slot = seasonal.at(time);
-            return slot != null || archive.fit() == null ? slot : archive.fit().at(time);
+            return bounded(slot != null || archive.fit() == null ? slot : archive.fit().at(time));
         }
 
         Level expected(Instant time) {
             Level slot = seasonal.at(time);
-            if (slot != null) return slot;
-            return local.fit() != null ? local.fit().at(time) : independent(time);
+            if (slot != null) return bounded(slot);
+            return local.fit() != null ? bounded(local.fit().at(time)) : independent(time);
+        }
+
+        private Level bounded(Level level) {
+            return level == null ? null : new Level(kind.boundExpected(level.center()), level.spread(), level.basis());
         }
 
         Outcome evaluate() {

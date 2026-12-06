@@ -1,5 +1,6 @@
 package ru.itmo.advisor.domain.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -29,6 +30,12 @@ public record Problem(
     public static Problem of(ZabbixEvent e) {
         return new Problem(e.eventid(), e.name(), e.severity() == null ? 0 : e.severity(), e.hosts(), e.tags(),
                 e.time(), null);
+    }
+
+    /** Use the exact Zabbix ID even when it exceeds JavaScript's safe integer range. */
+    @JsonProperty(value = "eventIdText", access = JsonProperty.Access.READ_ONLY)
+    public String eventIdText() {
+        return Long.toString(eventId);
     }
 
     public boolean isOpen() {

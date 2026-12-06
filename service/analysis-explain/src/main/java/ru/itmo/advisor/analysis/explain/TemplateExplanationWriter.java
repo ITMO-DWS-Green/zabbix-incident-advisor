@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -38,16 +39,23 @@ public class TemplateExplanationWriter implements ExplanationWriter {
     public Explanation write(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,
                              List<LogEvidence> logs) {
         String facts = facts(context, suspects, deviations, logs);
-        String summary = suspects.isEmpty()
-                ? noSource(context.episode())
-                : (suspects.get(0).hypothesis() == null ? "Вероятный источник — " : "Гипотеза — ")
-                        + location(suspects.get(0)) + ". " + String.join("; ", suspects.get(0).reasons());
+        var diagnosis = Diagnosis.from(suspects);
+        String reasons = suspects.isEmpty() ? "" : " " + String.join("; ", suspects.getFirst().reasons());
+        String summary = switch (diagnosis.kind()) {
+            case INSUFFICIENT_DATA -> suspects.isEmpty()
+                    ? noSource(context.episode())
+                    : "Недостаточно данных для локализации сбоя." + reasons;
+            case ALTERNATIVES -> "Равносильные гипотезы: " + String.join(", ", diagnosis.alternatives()) + ".";
+            case PATH -> "Гипотеза — путь " + diagnosis.alternatives().getFirst() + "." + reasons;
+            case SERVICE -> "Вероятный источник — " + diagnosis.source() + "." + reasons;
+        };
         String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
         if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
         Set<String> sensitive = new HashSet<>(context.scope());
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
-        return new Explanation(firstSentences(response.text()) + revision, response.text() + intervals, response.model());
+        String visibleSummary = diagnosis.kind() == Diagnosis.Kind.SERVICE ? firstSentences(response.text()) : summary;
+        return new Explanation(visibleSummary + revision, response.text() + intervals, response.model());
     }
 
     private static String noSource(EpisodeAnalysis episode) {

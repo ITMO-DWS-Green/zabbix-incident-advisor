@@ -30,13 +30,19 @@ import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.domain.fixtures.CascadeFixture;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
+import ru.itmo.advisor.domain.model.CallObservation;
+import ru.itmo.advisor.domain.model.Diagnosis;
+import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
+import ru.itmo.advisor.domain.model.Suspect;
+import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
@@ -115,6 +121,52 @@ class AnalysisServiceTest {
         assertThat(incidents.find(open.id()).orElseThrow().analysis().graph()).isEqualTo(first);
         assertThat(first.asOf()).isEqualTo(end);
         assertThat(first.edges()).allMatch(edge -> !edge.observedAt().isAfter(end));
+    }
+
+    @Test
+    void storesSourceWithHealthSignalAndTwoAddressedClientsWithoutTargetTelemetry() {
+        var open = incident(48, "ledger", "availability check", START);
+        var p = open.problems().getFirst();
+        var outage = open.withProblems(List.of(new Problem(p.eventId(), p.triggerName(), p.severity(), p.hosts(),
+                List.of(new Tag("advisor.signal", "down")), START, null)));
+        incidents.createIfAbsent(outage);
+
+        service(new FakeSource() {
+            @Override
+            public List<ServiceGraphProvider.HostInfo> hosts() {
+                return List.of("ledger", "frontend", "worker", "unrelated").stream()
+                        .map(h -> new ServiceGraphProvider.HostInfo(h, h, List.of(), List.of())).toList();
+            }
+
+            @Override
+            public ServiceGraphProvider.Input discover(ServiceGraphProvider.Catalog catalog, Instant asOf, List<String> hosts) {
+                var calls = List.of("frontend", "worker").stream().map(h ->
+                        new ServiceGraphProvider.Call(h, "ledger", START, h + "-log")).toList();
+                return new ServiceGraphProvider.Input(asOf, catalog, calls, List.of(), List.of());
+            }
+
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(START.minusSeconds(900), now);
+                var logs = List.of("frontend", "worker").stream().map(h -> {
+                    var stream = IncidentFixtures.logSeries(h, List.of(
+                            new LogSeries.Line(START, "ERROR downstream ledger unreachable", null, null),
+                            new LogSeries.Line(START.plusSeconds(8), "ERROR downstream ledger unreachable", null, null)));
+                    return new LogSeries(stream.item(), stream.lines(),
+                            List.of(new TimeWindow(window.from(), START.minusSeconds(330))));
+                }).toList();
+                return context(i, window, graph, List.of("ledger", "frontend", "worker"), List.of(), logs);
+            }
+        }).analyze(outage.id());
+
+        var result = incidents.find(outage.id()).orElseThrow().analysis();
+        assertThat(result.diagnosis()).isEqualTo(new Diagnosis(Diagnosis.Kind.SERVICE, "ledger", List.of()));
+        assertThat(result.graph().edges()).hasSize(2).allMatch(e -> e.target().equals("ledger")
+                && e.source() == GraphSnapshot.Source.ADDRESSED_LOG);
+        assertThat(result.callObservations()).extracting(CallObservation::caller)
+                .containsExactlyInAnyOrder("frontend", "worker");
+        assertThat(result.suspects().getFirst().hypothesis().telemetry()).isEqualTo(Suspect.Telemetry.NO_DATA);
+        assertThat(result.explanation().details()).contains("frontend", "worker", "нет метрик и логов ledger");
     }
 
     @Test
@@ -267,8 +319,8 @@ class AnalysisServiceTest {
             return explanation;
         };
 
-        service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)))
-                .analyze(incident.id());
+        var service = service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)));
+        service.analyze(incident.id());
 
         var analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
@@ -285,6 +337,16 @@ class AnalysisServiceTest {
         assertThat(report.rows().getFirst().timeToAnswer()).isEqualTo(Duration.ofSeconds(150));
         assertThat(comments).hasSize(1);
         assertThat(time.get()).isEqualTo(contextTime.plusSeconds(67));
+        assertThat(analyzed.analysis().firstCompletedAt()).isEqualTo(contextTime.plusSeconds(30));
+        assertThat(analyzed.analysis().algorithmVersion()).isNotBlank();
+
+        assertThat(incidents.queueAnalysis(incident.id())).isTrue();
+        service.analyze(incident.id());
+        var reanalyzed = incidents.find(incident.id()).orElseThrow();
+        assertThat(reanalyzed.analysis().completedAt()).isAfter(analyzed.analysis().completedAt());
+        assertThat(reanalyzed.analysis().firstCompletedAt()).isEqualTo(analyzed.analysis().firstCompletedAt());
+        assertThat(new TimeOverlapEvaluator().evaluate(List.of(fault), List.of(reanalyzed)).meanTimeToAnswer())
+                .isEqualTo(Duration.ofSeconds(150));
     }
 
     private AnalysisService service(ContextSource source) {

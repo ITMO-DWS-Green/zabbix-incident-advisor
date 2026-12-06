@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
+import ru.itmo.advisor.domain.model.LogPattern;
 import ru.itmo.advisor.domain.model.LogSeries;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.TimeWindow;
@@ -152,7 +153,7 @@ class PatternLogEvidenceExtractorTest {
 
     @Test
     void digitsInsideWordsStayAndUnitsAreGeneralised() {
-        assertThat(PatternLogEvidenceExtractor.normalize("oauth2 token refresh took 150ms (v2, attempt 3)"))
+        assertThat(LogPattern.normalize("oauth2 token refresh took 150ms (v2, attempt 3)"))
                 .isEqualTo("oauth2 token refresh took <N>ms (v2, attempt <N>)");
     }
 
