@@ -4,10 +4,12 @@
 комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушка Telegram) →
 разметка сбоя от test-server → отчёт о точности.
 """
+from datetime import datetime
 import json
 import os
 import sys
 import time
+import urllib.parse
 import urllib.request
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
@@ -63,7 +65,6 @@ def wait(what, check, seconds):
 def check_module_page():
     """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
     import http.cookiejar
-    import urllib.parse
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     form = urllib.parse.urlencode({"name": "Admin", "password": "zabbix", "enter": "Sign in"}).encode()
@@ -71,10 +72,36 @@ def check_module_page():
     page = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.view", timeout=20).read().decode()
     assert 'id="incident-advisor"' in page, "страница модуля не отрисовалась"
     assert "incident-advisor.js" in page, "JS модуля не подключился"
-    proxied = json.loads(opener.open(
-        ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
+    proxied = module_get(opener, "/api/info")
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
-    return True
+    return opener
+
+
+def module_get(opener, path):
+    query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": path})
+    with opener.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as resp:
+        return json.load(resp)
+
+
+def check_shift(opener, token, end, problem_id, expect_open):
+    start = end - 12 * 3600
+    report = module_get(opener, f"/api/shift-summary?from={start}&to={end}")
+    # Независимая сверка с журналом событий Zabbix, включая восстановленные после конца смены.
+    events = zabbix("event.get", {"value": 1, "problem_time_from": start, "problem_time_till": end - 1,
+                                  "output": ["eventid", "clock", "r_eventid"]}, token)
+    recovery_ids = {e["r_eventid"] for e in events if e["r_eventid"] != "0"}
+    recoveries = zabbix("event.get", {"eventids": list(recovery_ids), "output": ["eventid", "clock"]},
+                        token) if recovery_ids else []
+    clocks = {r["eventid"]: int(r["clock"]) for r in recoveries}
+    resolved = {e["eventid"] for e in events if start <= clocks.get(e["r_eventid"], end) < end}
+    opened = {e["eventid"] for e in events} - resolved
+    assert str(problem_id) in (opened if expect_open else resolved), (problem_id, events)
+    assert report["open"]["total"] == len(opened) and report["resolved"]["total"] == len(resolved), report
+    assert report["started"]["total"] == sum(int(e["clock"]) >= start for e in events), report
+    for key in ("started", "open", "resolved", "analyses"):
+        assert len(report[key]["examples"]) == min(2, report[key]["total"]), report
+    print("Сводка за 12 часов:", json.dumps(report, ensure_ascii=False))
+    return report
 
 
 def log_lines(token, host, since):
@@ -89,7 +116,7 @@ def log_lines(token, host, since):
 def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
-    wait("страница модуля и прокси в сервис работают", check_module_page, 120)
+    module = wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
 
     baseline_started = time.time()
@@ -181,6 +208,18 @@ def main():
     report = wait("разметка сбоя пришла и учтена в отчёте",
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
+    def resolved_incident():
+        current = advisor(f"/api/incidents/{incident['id']}")
+        return current if current["resolvedAt"] and current["analysisStatus"] == "DONE" else None
+
+    resolved = wait("каскад закрыт и разобран", resolved_incident, 180)
+    during = int(datetime.fromisoformat(resolved["startedAt"]).timestamp()) + 1
+    check_shift(module, token, during, incident["problemEventId"], True)
+    ready_at = datetime.fromisoformat(resolved["analysis"]["completedAt"]).timestamp()
+    wait("конец смены включает готовый разбор", lambda: int(time.time()) > ready_at, 30)
+    handover = check_shift(module, token, int(time.time()), incident["problemEventId"], False)
+    assert handover["analyses"]["total"] >= 1, handover
+    assert any(a["incidentId"] == incident["id"] and a["summary"] for a in handover["analyses"]["examples"]), handover
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 

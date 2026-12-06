@@ -135,6 +135,70 @@
 		}
 	}
 
+	// ---------- передача смены ----------
+
+	function lastNight(now) {
+		const end = new Date(now);
+		end.setHours(8, 0, 0, 0);
+		if (end > now) end.setDate(end.getDate() - 1);
+		const start = new Date(end);
+		start.setDate(start.getDate() - 1);
+		start.setHours(20);
+		return [start, end];
+	}
+
+	function shiftPanel(api) {
+		const localValue = date => {
+			const pad = n => String(n).padStart(2, '0');
+			return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+		};
+		const field = () => el('input', {type: 'datetime-local', class: 'ia-field', required: true});
+		const from = field(), to = field();
+		const output = el('div', {class: 'ia-shift-result', role: 'status', 'aria-live': 'polite'});
+		const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		let request = 0, custom = false;
+		async function load() {
+			const current = ++request;
+			const start = new Date(from.value).getTime() / 1000;
+			const end = new Date(to.value).getTime() / 1000;
+			if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > Date.now() / 1000) {
+				output.textContent = 'Проверьте начало и конец прошедшей смены.';
+				return;
+			}
+			output.textContent = 'Загружаю сводку…';
+			try {
+				const report = await api.get(`/api/shift-summary?from=${start}&to=${end}`);
+				if (current !== request) return;
+				const line = (label, section) => el('p', {}, el('strong', {}, label + ' — ' + section.total),
+					section.examples.length ? '. ' + section.examples.join(' · ') : '');
+				output.replaceChildren(
+					line('Остались открытыми к концу смены', report.open),
+					line('Начались за смену', report.started), line('Закрылись за смену', report.resolved),
+					el('p', {}, el('strong', {}, 'Разборы за смену — ' + report.analyses.total)),
+					...report.analyses.examples.map(a => el('p', {},
+						el('a', {href: '#incident=' + encodeURIComponent(a.incidentId)}, a.title),
+						a.summary ? ' — ' + a.summary : '')));
+			} catch (error) {
+				if (current === request) output.textContent = 'Не удалось загрузить сводку. ' + error.message;
+			}
+		}
+		const form = el('form', {class: 'ia-shift-form', onsubmit: e => { e.preventDefault(); load(); },
+			oninput: () => { custom = true; ++request; output.replaceChildren(); }},
+			el('label', {}, 'Начало смены', from), el('label', {}, 'Конец смены', to),
+			el('button', {type: 'submit', class: 'ia-btn ia-btn-primary ia-btn-sm'}, 'Показать сводку'));
+		const panel = el('details', {class: 'ia-details', ontoggle: () => {
+			if (!panel.open || custom) return;
+			const [start, end] = lastNight(new Date()).map(localValue);
+			if (!request || end !== to.value) {
+				from.value = start;
+				to.value = end;
+				load();
+			}
+		}}, el('summary', {}, 'Сводка за смену'),
+			el('div', {class: 'ia-shift-body'}, el('p', {class: 'ia-muted'}, 'Местное время · ' + zone), form, output));
+		return panel;
+	}
+
 	// ---------- неизменяемые снимки оценки ----------
 
 	const EVALUATION_PAGE_SIZE = 50;
@@ -418,6 +482,7 @@
 				el('header', {class: 'ia-header'}, this.info,
 					el('div', {class: 'ia-header-actions'}, this.liveBtn, this.refreshBtn)),
 				this.banner,
+				shiftPanel(this.api),
 				root.dataset.canManageRetention === '1' ? this.retentionPanel() : document.createDocumentFragment(),
 				root.dataset.canManageRetention === '1' ? new EvaluationPanel(this.api).panel : document.createDocumentFragment(),
 				this.stats,

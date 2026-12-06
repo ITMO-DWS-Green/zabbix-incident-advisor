@@ -17,7 +17,7 @@ class Node {
 		this.open = false;
 		this._text = text;
 	}
-	setAttribute(key, value) { this.attributes[key] = String(value); }
+	setAttribute(key, value) { this.attributes[key] = String(value); if (key === 'value') this.value = String(value); }
 	addEventListener(key, listener) { this.listeners[key] = listener; }
 	append(...nodes) { this.children.push(...nodes); }
 	replaceChildren(...nodes) { this.children = nodes; this._text = ''; }
@@ -31,10 +31,10 @@ const document = {
 	addEventListener() {}
 };
 const source = fs.readFileSync(path.join(__dirname, 'incident-advisor.js'), 'utf8')
-	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType};\n\tfunction boot() {');
+	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType, lastNight, shiftPanel};\n\tfunction boot() {');
 const context = {document, Node, URLSearchParams, console};
 vm.runInNewContext(source, context);
-const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType} = context.__test;
+const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType, lastNight, shiftPanel} = context.__test;
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => {
 	let resolve, reject;
@@ -147,4 +147,37 @@ test('ошибки не раскрывают ответ сервера, выбо
 	panel.summaries = [{id: 'other'}];
 	panel.renderControls();
 	assert.equal(panel.selects.A.value, 'chosen');
+});
+
+test('последняя завершённая ночь меняется ровно в 08:00 по местному времени', () => {
+	const span = now => Array.from(lastNight(now), d => [d.getMonth(), d.getDate(), d.getHours()]);
+	assert.deepEqual(span(new Date(2026, 11, 1, 7, 59)), [[10, 29, 20], [10, 30, 8]]);
+	assert.deepEqual(span(new Date(2026, 11, 1, 8)), [[10, 30, 20], [11, 1, 8]]);
+});
+
+test('сводка загружается по открытию, смена периода отменяет старый результат', async () => {
+	const calls = [];
+	const panel = shiftPanel({get(url) { const call = deferred(); calls.push({url, ...call}); return call.promise; }});
+	const [, body] = panel.children;
+	const [, form, output] = body.children;
+	assert.equal(calls.length, 0);
+	panel.open = true;
+	panel.listeners.toggle();
+	assert.match(calls[0].url, /^\/api\/shift-summary\?from=\d+&to=\d+$/);
+	form.listeners.input();
+	form.listeners.submit({preventDefault() {}});
+	const empty = {total: 0, examples: []};
+	calls[1].resolve({started: empty, resolved: empty, open: {total: 3, examples: ['Канал А', 'Канал Б']},
+		analyses: {total: 1, examples: [{incidentId: 'abc', title: 'Каскад', summary: '<ошибка>'}]}});
+	await flush();
+	calls[0].reject(new Error('старый запрос'));
+	await flush();
+	assert.match(output.textContent, /Остались открытыми к концу смены — 3/);
+	assert.match(output.textContent, /Закрылись за смену — 0/);
+	assert.match(output.textContent, /<ошибка>/);
+	assert.equal(output.children.at(-1).children[0].attributes.href, '#incident=abc');
+	form.listeners.submit({preventDefault() {}});
+	calls[2].reject(new Error('Zabbix недоступен'));
+	await flush();
+	assert.match(output.textContent, /Не удалось загрузить сводку.*Zabbix недоступен/);
 });

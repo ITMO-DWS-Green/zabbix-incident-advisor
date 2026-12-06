@@ -3,6 +3,7 @@ package ru.itmo.advisor.app.api;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -46,6 +47,7 @@ import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.FaultLabel;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
 import ru.itmo.advisor.zabbix.ZabbixApi;
+import ru.itmo.advisor.zabbix.model.ProblemPeriod;
 
 /** Сквозь HTTP и настоящую PostgreSQL: коннектор → инцидент → API интерфейса. Zabbix не нужен. */
 @SpringBootTest(properties = {
@@ -100,6 +102,60 @@ class ApiIntegrationTest {
 
     @MockitoBean
     ZabbixApi zabbix;
+
+    @Test
+    @Transactional
+    void shiftCountsTransitionsAndDisclosesOnlyFullyVisibleAnalysesCompletedDuringTheShift() throws Exception {
+        UUID group = shiftAnalysis("\"1970-01-01T00:01:40Z\"", List.of(3101L, 3102L));
+        UUID late = shiftAnalysis("\"1970-01-01T00:03:19.999999999Z\"", List.of(3109L));
+        shiftAnalysis("150.5", List.of(3107L, 3108L));
+        shiftAnalysis("\"1970-01-01T00:03:20Z\"", List.of(3110L));
+        shiftAnalysis("null", List.of(3111L));
+        shiftAnalysis("150", List.of(3112L));
+        String path = "/api/shift-summary";
+        mvc.perform(get(path + "/analysis-events").param("from", "100").param("to", "200")
+                        .header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5));
+        var ids = List.of(3101L, 3102L, 3103L, 3104L, 3105L);
+        when(zabbix.problemPeriods(ids)).thenReturn(List.of(
+                new ProblemPeriod(3101, 90, "Закрыта в начале смены", 4, 100),
+                new ProblemPeriod(3102, 100, "Короткий сбой", 5, 150),
+                new ProblemPeriod(3103, 160, "Нет ответа", 3, 0),
+                new ProblemPeriod(3104, 95, "Закрыта на правой границе", 5, 200),
+                new ProblemPeriod(3105, 120, "Закрыта позднее", 1, 210)));
+        // 3109 закрылась раньше смены, у каскада 3107+3108 видна только первая проблема.
+        String body = """
+                {"problems":[3101,3102,3103,3104,3105,3101],"analyses":[3101,3102,3107,3109,3110,3111,3112]}""";
+        mvc.perform(post(path).param("from", "100").param("to", "200").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Advisor-Token", "ui").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.started.total").value(3))
+                .andExpect(jsonPath("$.resolved.total").value(2)).andExpect(jsonPath("$.open.total").value(3))
+                .andExpect(jsonPath("$.open.examples.length()").value(2))
+                .andExpect(jsonPath("$.open.examples[0]").value("Закрыта на правой границе"))
+                .andExpect(jsonPath("$.analyses.total").value(2))
+                .andExpect(jsonPath("$.analyses.examples[0].incidentId").value(late.toString()))
+                .andExpect(jsonPath("$.analyses.examples[1].incidentId").value(group.toString()));
+        mvc.perform(post(path).param("from", "200").param("to", "200").contentType(MediaType.APPLICATION_JSON)
+                        .header("X-Advisor-Token", "ui").content(body)).andExpect(status().isBadRequest());
+        mvc.perform(post(path).param("from", "100").param("to", "200").contentType(MediaType.APPLICATION_JSON)
+                        .content(body)).andExpect(status().isUnauthorized());
+    }
+
+    private UUID shiftAnalysis(String completedJson, List<Long> ids) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, status, analysis_status, analysis)
+                VALUES (:id, :first, '5xx', 3, to_timestamp(10), 'RESOLVED', 'DONE',
+                    jsonb_build_object('completedAt', CAST(:at AS jsonb), 'explanation', jsonb_build_object('summary', 'Сбой БД')))
+                """).param("id", id).param("first", ids.getFirst()).param("at", completedJson).update();
+        for (Long event : ids) {
+            jdbc.sql("""
+                    INSERT INTO incident_problem (event_id, incident_id, trigger_name, severity, started_at)
+                    VALUES (:event, :id, '5xx', 3, to_timestamp(10))
+                    """).param("event", event).param("id", id).update();
+        }
+        return id;
+    }
 
     @Test
     void anotherInstanceRejectsReanalysisDuringPublicationAndDoesNotRecoverAnActiveRun() throws Exception {

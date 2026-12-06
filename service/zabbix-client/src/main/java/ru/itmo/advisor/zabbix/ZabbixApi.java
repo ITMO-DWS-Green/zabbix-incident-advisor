@@ -3,16 +3,20 @@ package ru.itmo.advisor.zabbix;
 import com.fasterxml.jackson.core.type.TypeReference;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import ru.itmo.advisor.zabbix.model.Event;
 import ru.itmo.advisor.zabbix.model.Host;
 import ru.itmo.advisor.zabbix.model.HistoryRecord;
 import ru.itmo.advisor.zabbix.model.Item;
 import ru.itmo.advisor.zabbix.model.Problem;
 import ru.itmo.advisor.zabbix.model.ProblemUpdate;
+import ru.itmo.advisor.zabbix.model.ProblemPeriod;
 import ru.itmo.advisor.zabbix.model.PushResult;
 import ru.itmo.advisor.zabbix.model.PushValue;
 import ru.itmo.advisor.zabbix.model.Trend;
@@ -157,6 +161,43 @@ public class ZabbixApi {
         p.put("sortfield", List.of("eventid"));
         p.put("sortorder", "DESC");
         return rpc.call("problem.get", p, new TypeReference<>() { });
+    }
+
+    /** Периоды проблем для сводки. Идентификаторы уже отобраны в сессии читателя модуля. */
+    public List<ProblemPeriod> problemPeriods(List<Long> eventIds) {
+        List<ProblemPeriod> result = new ArrayList<>();
+        for (int start = 0; start < eventIds.size(); start += 500) {
+            var batch = eventIds.subList(start, Math.min(start + 500, eventIds.size()));
+            List<ProblemPeriod> recent = rpc.call("problem.get", Map.of(
+                    "eventids", batch, "recent", true,
+                    "output", List.of("eventid", "clock", "name", "severity", "r_clock")), new TypeReference<>() { });
+            result.addAll(recent);
+            var found = recent.stream().map(ProblemPeriod::eventid).collect(Collectors.toSet());
+            var archived = batch.stream().filter(id -> !found.contains(id)).toList();
+            if (!archived.isEmpty()) result.addAll(archivedProblems(archived));
+        }
+        return result;
+    }
+
+    private List<ProblemPeriod> archivedProblems(List<Long> ids) {
+        List<Event> problems = eventFields(ids, List.of("eventid", "name", "clock", "severity", "r_eventid"));
+        var recoveryIds = problems.stream().map(Event::recoveryEventId)
+                .filter(id -> id != null && !id.equals("0")).distinct().toList();
+        var recoveries = eventFields(recoveryIds, List.of("eventid", "clock")).stream()
+                .collect(Collectors.toMap(Event::eventid, Function.identity()));
+        if (problems.size() != ids.size() || recoveries.size() != recoveryIds.size()) {
+            throw new ZabbixApiException("Не удалось прочитать историю всех событий смены", null, null);
+        }
+        return problems.stream().map(p -> {
+            Event recovery = recoveries.get(p.recoveryEventId());
+            return new ProblemPeriod(Long.parseLong(p.eventid()), p.clock(), p.name(), p.severity(),
+                    recovery == null ? 0 : recovery.clock());
+        }).toList();
+    }
+
+    private List<Event> eventFields(Collection<?> ids, List<String> fields) {
+        if (ids.isEmpty()) return List.of();
+        return rpc.call("event.get", Map.of("eventids", ids, "output", fields), new TypeReference<>() { });
     }
 
     /** События с хостами, тегами и историей действий. */

@@ -178,6 +178,11 @@ html[color-scheme="dark"] #incident-advisor {
 #incident-advisor .ia-retention-form label { display: grid; gap: 5px; }
 #incident-advisor .ia-retention-actions { display: flex; align-items: center; gap: 10px; align-self: end; }
 
+#incident-advisor .ia-shift-body { padding: 0 14px 14px; }
+#incident-advisor .ia-shift-body p { margin: 10px 0; overflow-wrap: anywhere; }
+#incident-advisor .ia-shift-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+#incident-advisor .ia-shift-form label { display: grid; gap: 5px; }
+
 /* ---------- снимки точности ---------- */
 #incident-advisor .ia-evaluation { background: var(--ia-surface); }
 #incident-advisor .ia-eval-body { padding: 14px; }

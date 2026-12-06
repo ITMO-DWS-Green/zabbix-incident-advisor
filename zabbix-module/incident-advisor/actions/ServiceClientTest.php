@@ -6,6 +6,17 @@ namespace {
 	const USER_TYPE_ZABBIX_ADMIN = 2;
 	const USER_TYPE_SUPER_ADMIN = 3;
 
+	class API {
+		public static array $calls = [];
+		public static array $answers = [];
+
+		public static function Event(): self { return new self(); }
+		public function get(array $params) {
+			self::$calls[] = $params;
+			return array_shift(self::$answers);
+		}
+	}
+
 	class CWebUser {
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
@@ -33,7 +44,10 @@ namespace Modules\IncidentAdvisor\Actions {
 	}
 	function curl_setopt_array($ch, $options) { $GLOBALS['forwarded'][$ch]['options'] = $options; }
 	function curl_setopt($ch, $option, $value) { $GLOBALS['forwarded'][$ch]['options'][$option] = $value; }
-	function curl_exec($ch) { return '{"ok":true}'; }
+	function curl_exec($ch) {
+		return str_contains($GLOBALS['forwarded'][$ch]['url'], '/shift-summary/analysis-events?')
+			? '[10,20,30]' : '{"ok":true}';
+	}
 	function curl_getinfo($ch, $option) { return 200; }
 	function curl_close($ch) {}
 
@@ -89,5 +103,21 @@ namespace Modules\IncidentAdvisor\Actions {
 			check_request($method, $path, USER_TYPE_ZABBIX_USER, 200);
 		}
 	}
+	$shift = '/api/shift-summary?from=100&to=200';
+	check_request('POST', $shift, USER_TYPE_ZABBIX_USER, 405);
+	check_request('GET', '/api/shift-summary/analysis-events?from=100&to=200', USER_TYPE_ZABBIX_USER, 404);
+	check_request('GET', '/api/shift-summary?from=200&to=100', USER_TYPE_ZABBIX_USER, 400);
+	\API::$answers = [[['eventid' => '10']], [['eventid' => '20']]];
+	[$status] = ServiceClient::forward('GET', $shift.'&eventids=30');
+	$request = end($GLOBALS['forwarded']);
+	if ($status !== 200 || \API::$calls[0]['problem_time_till'] !== 199
+			|| \API::$calls[1]['eventids'] !== [20, 30]
+			|| !str_ends_with($request['url'], $shift) || $request['options'][CURLOPT_CUSTOMREQUEST] !== 'POST'
+			|| json_decode($request['options'][CURLOPT_POSTFIELDS], true)
+				!== ['problems' => ['10'], 'analyses' => [10, '20']]) {
+		throw new \RuntimeException('Сводка должна использовать события текущей сессии, включая поздние разборы.');
+	}
+	\API::$answers = [false];
+	check_request('GET', $shift, USER_TYPE_ZABBIX_USER, 502);
 	print "ServiceClient tests passed\n";
 }
