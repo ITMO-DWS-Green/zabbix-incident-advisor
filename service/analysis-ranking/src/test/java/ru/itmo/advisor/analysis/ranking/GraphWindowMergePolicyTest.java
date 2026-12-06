@@ -139,6 +139,13 @@ class GraphWindowMergePolicyTest {
     }
 
     @Test
+    void aSharedTemplateWithDifferentResourcesIsInsufficient() {
+        assertThat(group(policy, ServiceGraph.empty(),
+                problem("db", "Высокая загрузка процессора", 0), problem("db", "Высокая загрузка диска", 1),
+                problem("db", "Не хватает памяти", 2), problem("db", "Не хватает мощности", 3))).hasSize(4);
+    }
+
+    @Test
     void semanticMatchRequiresOverlappingProblemsOnSameHostInsideTheOriginalWindow() {
         var a = problem("orders", "Не отвечает", 0);
         var b = problem("orders", "Таймаут", 60);

@@ -28,11 +28,12 @@ final class LocalProblemEmbeddings {
             List.of("доля 5xx", "ошибки 5xx", "внутренняя ошибка сервера", "http 500", "internal server error"),
             List.of("доля 4xx", "ошибки 4xx", "ошибки клиентских запросов", "http client errors"));
 
-    // Эти теги описывают размещение, маршрутизацию и идентификаторы, а не наблюдаемый симптом.
+    // Служебные теги описывают размещение, маршрутизацию и идентификаторы событий.
     private static final Set<String> METADATA = Set.of("host", "hostname", "service", "team", "depends_on",
             "env", "environment", "stand", "site", "region", "severity", "priority", "itemid", "triggerid");
     private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
     private static final double MIN_EXAMPLE_COSINE = 0.70;
+    private static final double MIN_EXAMPLE_COVERAGE = 0.70;
     private static final double MIN_PROBLEM_COSINE = 0.90;
 
     private final Map<String, Double> idf = new HashMap<>();
@@ -97,15 +98,24 @@ final class LocalProblemEmbeddings {
         double[] result = new double[examples.size()];
         if (input.isEmpty()) return result;
         for (int i = 0; i < examples.size(); i++) {
-            for (var example : examples.get(i)) {
-                double cosine = 0;
-                for (var term : example.entrySet()) {
-                    cosine += term.getValue() * input.getOrDefault(term.getKey(), 0.0);
-                }
-                if (cosine >= MIN_EXAMPLE_COSINE) result[i] = Math.max(result[i], cosine);
-            }
+            result[i] = examples.get(i).stream().mapToDouble(example -> exampleScore(input, example)).max().orElse(0);
         }
         return result;
+    }
+
+    private static double exampleScore(Map<String, Double> input, Map<String, Double> example) {
+        double cosine = 0;
+        double coverage = 0;
+        for (var term : example.entrySet()) {
+            Double observed = input.get(term.getKey());
+            if (observed != null) {
+                double weight = term.getValue();
+                cosine += weight * observed;
+                coverage += weight * weight;
+            }
+        }
+        // Общей части «высокая загрузка» мало для примера «высокая загрузка процессора».
+        return cosine >= MIN_EXAMPLE_COSINE && coverage >= MIN_EXAMPLE_COVERAGE ? cosine : 0;
     }
 
     /** Бинарный TF-IDF слов и соседних пар слов. Порядок различает, например, «нет ответа» и «время ответа». */
