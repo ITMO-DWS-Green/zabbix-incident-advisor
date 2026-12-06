@@ -9,6 +9,7 @@ import os
 import sys
 import time
 import urllib.request
+import uuid
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
 ADVISOR = os.environ.get("ADVISOR_URL", "http://localhost:8095")
@@ -74,7 +75,53 @@ def check_module_page():
     proxied = json.loads(opener.open(
         ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
-    return True
+    return opener
+
+
+def check_semantic_group(token, ui):
+    """Два разных триггера на одном измерении проходят через Zabbix и появляются в одной карточке модуля."""
+    host = "semantic-" + uuid.uuid4().hex[:12]
+    group = zabbix("hostgroup.get", {"filter": {"name": ["test-server"]}, "output": ["groupid"]}, token)[0]
+    hostid = zabbix("host.create", {"host": host, "groups": [group]}, token)["hostids"][0]
+
+    def module(path):
+        url = ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=" + path
+        with ui.open(url, timeout=20) as response:
+            return json.load(response)
+
+    try:
+        key = "advisor.semantic.probe"
+        item = zabbix("item.create", {"hostid": hostid, "name": "Проверка доступности", "key_": key,
+                                      "type": 2, "value_type": 3, "delay": "0"}, token)["itemids"][0]
+        titles = [f"{host}: сервис недоступен", f"{host}: нет ответа больше минуты"]
+        zabbix("trigger.create", [{"description": title, "expression": f"last(/{host}/{key}){condition}",
+                                   "priority": 3} for title, condition in zip(titles, ["=1", ">0"])], token)
+
+        def push(value):
+            entry = zabbix("history.push", [{"itemid": item, "value": str(value)}], token)["data"][0]
+            if "error" in entry:
+                raise RuntimeError(entry["error"])
+
+        def observed():
+            push(1)
+            rows = [r for r in module("/api/incidents") if any(h["host"] == host for h in r["hosts"])]
+            return rows if sum(r["problemCount"] for r in rows) >= 2 else None
+
+        rows = wait("обе тревоги доступны в модуле Zabbix", observed, 180)
+        assert len(rows) == 1 and rows[0]["problemCount"] == 2, f"ожидалась одна карточка с двумя проблемами: {rows}"
+        path = "/api/incidents/" + rows[0]["id"]
+        problems = module(path)["problems"]
+        assert {p["triggerName"] for p in problems} == set(titles), problems
+        assert len({p["eventId"] for p in problems}) == 2, problems
+        print(f"  один инцидент {rows[0]['id']}, события {[p['eventId'] for p in problems]}")
+
+        def resolved():
+            push(0)
+            return module(path)["status"] == "RESOLVED"
+
+        wait("карточка закрыта после восстановления обоих триггеров", resolved, 120)
+    finally:
+        zabbix("host.delete", [hostid], token)
 
 
 def log_lines(token, host, since):
@@ -89,10 +136,12 @@ def log_lines(token, host, since):
 def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
-    wait("страница модуля и прокси в сервис работают", check_module_page, 120)
+    ui = wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
 
     baseline_started = time.time()
+    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    check_semantic_group(token, ui)
     wait("собрано шесть минут здоровой истории для детектора",
          lambda: time.time() - baseline_started >= 360, 400)
 
@@ -125,8 +174,6 @@ def main():
               if i["id"] != incident["id"] and "5xx" in i["triggerName"]]
     if others:
         sys.exit(f"каскад разбит на несколько инцидентов: лишние {others}")
-
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],
