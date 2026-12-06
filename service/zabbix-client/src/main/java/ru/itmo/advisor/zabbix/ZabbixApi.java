@@ -7,8 +7,11 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import ru.itmo.advisor.zabbix.model.Event;
 import ru.itmo.advisor.zabbix.model.Host;
+import ru.itmo.advisor.zabbix.model.HostRef;
 import ru.itmo.advisor.zabbix.model.HistoryRecord;
 import ru.itmo.advisor.zabbix.model.Item;
 import ru.itmo.advisor.zabbix.model.Problem;
@@ -59,6 +62,29 @@ public class ZabbixApi {
         Map<String, Object> p = hostParams();
         p.put("filter", Map.of("host", names));
         return rpc.call("host.get", p, new TypeReference<>() { });
+    }
+
+    /** Хосты из области видимости пользователя, доступные также сервису. */
+    public List<HostRef> monitoredHosts(Collection<String> hostIds) {
+        return rpc.call("host.get", Map.of("hostids", hostIds, "monitored_hosts", true, "output", HOST_REF),
+                new TypeReference<>() { });
+    }
+
+    /** Для проверки покрытия нужны свойства элементов, без последних значений и истории. */
+    public List<Item> coverageItems(Collection<String> hostIds) {
+        return rpc.call("item.get", Map.of("hostids", hostIds, "monitored", true, "webitems", true,
+                "output", List.of("itemid", "hostid", "name", "key_", "value_type", "state"),
+                "selectTags", List.of("tag", "value")), new TypeReference<>() { });
+    }
+
+    /** ID элементов из действующих триггеров, включая выражения с несколькими элементами. */
+    public Set<String> monitoredTriggerItemIds(Collection<String> hostIds) {
+        record ItemRef(String itemid) { }
+        record TriggerItems(List<ItemRef> items) { }
+        var triggers = rpc.call("trigger.get", Map.of("hostids", hostIds, "monitored", true,
+                "output", List.of("triggerid"), "selectItems", List.of("itemid")),
+                new TypeReference<List<TriggerItems>>() { });
+        return triggers.stream().flatMap(t -> t.items().stream()).map(ItemRef::itemid).collect(Collectors.toSet());
     }
 
     /** Элементы данных хостов с тегами. */

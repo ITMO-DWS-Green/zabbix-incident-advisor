@@ -14,6 +14,19 @@ namespace {
 			return self::$type;
 		}
 	}
+
+	class API {
+		public static array $hosts = [];
+
+		public static function Host(): self { return new self(); }
+
+		public function get(array $params): array {
+			if ($params !== ['output' => ['hostid'], 'monitored_hosts' => true]) {
+				throw new \RuntimeException('Expected monitored host IDs');
+			}
+			return self::$hosts;
+		}
+	}
 }
 
 namespace Modules\IncidentAdvisor\Actions {
@@ -87,6 +100,17 @@ namespace Modules\IncidentAdvisor\Actions {
 		}
 		foreach ($ordinary as $path) {
 			check_request($method, $path, USER_TYPE_ZABBIX_USER, 200);
+		}
+	}
+	foreach ([[], [['hostid' => '42']]] as $hosts) {
+		\API::$hosts = $hosts;
+		foreach (['GET', 'POST'] as $method) {
+			[$status] = ServiceClient::forward($method, '/api/coverage?hostids=100', '["100"]');
+			$options = end($GLOBALS['forwarded'])['options'];
+			if ($status !== 200 || $options[CURLOPT_CUSTOMREQUEST] !== 'POST'
+					|| json_decode($options[CURLOPT_POSTFIELDS], true) !== array_column($hosts, 'hostid')) {
+				throw new \RuntimeException('Coverage must use the hosts visible to the current session');
+			}
 		}
 	}
 	print "ServiceClient tests passed\n";

@@ -89,9 +89,9 @@ public class ZabbixContextSource implements ContextSource {
         Map<String, MonitoredItem> logs = new LinkedHashMap<>();
         for (Item item : items) {
             MonitoredItem m = toMonitored(item);
-            if (item.type().numeric()) {
+            if (item.numeric()) {
                 numeric.put(item.itemid(), m);
-            } else if (item.type() == ValueType.LOG || m.tags().contains(new Tag("component", "logs"))) {
+            } else if (item.logSource()) {
                 logs.put(item.itemid(), m);
             }
         }
