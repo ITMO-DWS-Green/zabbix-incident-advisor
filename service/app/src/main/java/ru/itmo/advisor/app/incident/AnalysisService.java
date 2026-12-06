@@ -88,9 +88,12 @@ public class AnalysisService {
             var window = new TimeWindow(incident.startedAt().minus(props.analysis().lookback()), asOf);
             var history = incidents.history(window, scope, incidentId);
             IncidentContext raw = source.load(incident, graph, asOf, EpisodeAttribution.boundaries(history));
-            IncidentContext context = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
+            IncidentContext scoped = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
                     props.analysis().graphDepth(), detector);
-            List<MetricDeviation> deviations = detector.detect(context);
+            var evaluated = detector.assess(scoped);
+            List<MetricDeviation> deviations = evaluated.deviations();
+            var context = new IncidentContext(scoped.incident(), scoped.window(), scoped.graph(), scoped.scope(),
+                    scoped.metrics(), scoped.logs(), scoped.episode().withMetricAssessments(evaluated.assessments()));
             List<LogEvidence> logs = logExtractor.extract(context);
             var calls = DependencyEvidence.observe(context, catalog, logs);
             List<Suspect> suspects = DependencyEvidence.localize(context, deviations, logs, calls,

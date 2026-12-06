@@ -18,6 +18,7 @@ import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ProblemSignal;
 import ru.itmo.advisor.domain.model.Suspect.Hypothesis;
 import ru.itmo.advisor.domain.model.Suspect.Location;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.port.SuspectRanker;
@@ -58,7 +59,7 @@ public final class GraphEvidenceRanker implements SuspectRanker {
             }
         }
         for (MetricDeviation d : deviations) {
-            if (scope.contains(d.host()) && context.supportsFailure(d)
+            if (scope.contains(d.host()) && inEpisode(context, d) && context.metricKind(d).supportsFailure(d.expected(), d.actual())
                     && Double.isFinite(d.score()) && d.score() > 0) {
                 Evidence e = evidence.computeIfAbsent(d.host(), k -> new Evidence());
                 e.metrics.add(d);
@@ -166,6 +167,13 @@ public final class GraphEvidenceRanker implements SuspectRanker {
     private static double weight(Map<String, ReviewCalibration.Votes> votes, String key) {
         var signal = votes.get(key);
         return signal == null ? 1.0 : signal.weight();
+    }
+
+    private static boolean inEpisode(IncidentContext context, MetricDeviation deviation) {
+        if (context.inSymptomWindow(deviation.startedAt())) return true;
+        return context.episode() != null && context.episode().metricAssessments().stream().anyMatch(a ->
+                a.status() == MetricAssessment.Status.DEVIATION && a.host().equals(deviation.host())
+                        && a.itemId().equals(deviation.itemId()) && a.search().window().contains(deviation.startedAt()));
     }
 
     private static Set<String> reachable(ServiceGraph graph, String host) {

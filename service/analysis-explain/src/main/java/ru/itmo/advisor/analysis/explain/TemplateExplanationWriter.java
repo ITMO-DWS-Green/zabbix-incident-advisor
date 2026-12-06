@@ -10,6 +10,7 @@ import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.LlmClient;
@@ -42,7 +43,7 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         String reasons = suspects.isEmpty() ? "" : " " + String.join("; ", suspects.getFirst().reasons());
         String summary = switch (diagnosis.kind()) {
             case INSUFFICIENT_DATA -> suspects.isEmpty()
-                    ? "Источник не определён: недостаточно данных, отклонений метрик не найдено."
+                    ? noSource(context.episode())
                     : "Недостаточно данных для локализации сбоя." + reasons;
             case ALTERNATIVES -> "Равносильные гипотезы: " + String.join(", ", diagnosis.alternatives()) + ".";
             case PATH -> "Гипотеза — путь " + diagnosis.alternatives().getFirst() + "." + reasons;
@@ -55,6 +56,15 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
         String visibleSummary = diagnosis.kind() == Diagnosis.Kind.SERVICE ? firstSentences(response.text()) : summary;
         return new Explanation(visibleSummary + revision, response.text() + intervals, response.model());
+    }
+
+    private static String noSource(EpisodeAnalysis episode) {
+        if (episode != null) {
+            var uncertain = episode.metricAssessments().stream().filter(a -> a.status() == MetricAssessment.Status.INSUFFICIENT_DATA
+                    || a.status() == MetricAssessment.Status.BASELINE_CONFLICT).findFirst();
+            if (uncertain.isPresent()) return "Источник не определён. " + uncertain.get().reason() + ".";
+        }
+        return "Источник не определён: отклонений метрик не найдено.";
     }
 
     private static String episodeDetails(EpisodeAnalysis e) {
@@ -71,6 +81,13 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                 .append(", эпизод ").append(s.incidentId()).append(", от ").append(s.interval().from())
                 .append(" до ").append(s.interval().to()).append(", наблюдений ").append(s.observations())
                 .append(". ").append(s.reason()).append(".\n"));
+        for (var assessment : e.metricAssessments()) {
+            if (assessment.status() == MetricAssessment.Status.INSUFFICIENT_DATA
+                    || assessment.status() == MetricAssessment.Status.BASELINE_CONFLICT) {
+                text.append("Норма метрики ").append(assessment.host()).append(" / ").append(assessment.metric())
+                        .append(" не подтверждена. ").append(assessment.reason()).append(".\n");
+            }
+        }
         return text.toString();
     }
 
