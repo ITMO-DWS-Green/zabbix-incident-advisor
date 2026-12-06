@@ -1,6 +1,7 @@
 package ru.itmo.advisor.analysis.ranking;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashSet;
@@ -9,12 +10,15 @@ import java.util.Optional;
 import java.util.Set;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
+import ru.itmo.advisor.domain.model.ProblemSignal;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
 
 /**
- * Проблема присоединяется к открытому инциденту в двух случаях.
+ * Точное совпадение сигнала имеет приоритет. Затем выбирается совпадение по смыслу, затем по графу.
  * <ol>
+ *   <li><b>Один симптом.</b> Одновременные проблемы одного хоста в пределах окна имеют похожие
+ *       векторы названий и тегов.</li>
  *   <li><b>Каскад.</b> Началась не дальше {@code window} от начала инцидента (в любую сторону: события приходят
  *       не по порядку), и её хост связан с хостом активной проблемы цепочкой зависимостей
  *       по карте связей — в любую сторону: сбой зависимости поднимается к зависимым.</li>
@@ -34,6 +38,7 @@ import ru.itmo.advisor.domain.port.IncidentMergePolicy;
  */
 public class GraphWindowMergePolicy implements IncidentMergePolicy {
 
+    private static final LocalProblemEmbeddings EMBEDDINGS = new LocalProblemEmbeddings();
     private final Duration window;
 
     public GraphWindowMergePolicy(Duration window) {
@@ -60,10 +65,33 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
                 .toList();
         List<Incident> matches = possible.stream()
                 .filter(i -> i.problems().stream().anyMatch(problem::sameSignal)).toList();
+        if (matches.isEmpty() && !possible.isEmpty()) {
+            double[] embedding = EMBEDDINGS.embed(problem);
+            if (embedding.length > 0) {
+                matches = possible.stream().filter(i -> sameSymptom(problem, embedding, i)).toList();
+            }
+        }
+        if (matches.isEmpty()) {
+            matches = possible.stream().filter(i -> i.problems().stream()
+                    .anyMatch(p -> sameLocalOutage(p, problem))).toList();
+        }
         if (matches.isEmpty()) {
             matches = possible.stream().filter(i -> cascade(problem, i, graph) || lateCause(problem, i, graph)).toList();
         }
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
+    private boolean sameLocalOutage(Problem a, Problem b) {
+        var left = ProblemSignal.of(a);
+        var right = ProblemSignal.of(b);
+        boolean outage = (left == ProblemSignal.DOWN && outageSymptom(right))
+                || (right == ProblemSignal.DOWN && outageSymptom(left));
+        return outage && a.hostNames().stream().anyMatch(b.hostNames()::contains)
+                && overlap(a, b) && Duration.between(a.startedAt(), b.startedAt()).abs().compareTo(window) <= 0;
+    }
+
+    private static boolean outageSymptom(ProblemSignal signal) {
+        return signal == ProblemSignal.SERVER_ERRORS || signal == ProblemSignal.LATENCY;
     }
 
     private static boolean overlap(Problem a, Problem b) {
@@ -71,8 +99,21 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
                 && (b.isOpen() || b.resolvedAt().isAfter(a.startedAt()));
     }
 
+    private boolean sameSymptom(Problem problem, double[] embedding, Incident incident) {
+        if (!withinWindow(incident.startedAt(), problem.startedAt())) return false;
+        var hosts = problem.hostNames();
+        return incident.problems().stream().anyMatch(previous -> overlap(problem, previous)
+                && withinWindow(previous.startedAt(), problem.startedAt())
+                && previous.hostNames().stream().anyMatch(h -> h != null && !h.isBlank() && hosts.contains(h))
+                && LocalProblemEmbeddings.similar(embedding, EMBEDDINGS.embed(previous)));
+    }
+
+    private boolean withinWindow(Instant a, Instant b) {
+        return Duration.between(a, b).abs().compareTo(window) <= 0;
+    }
+
     private boolean cascade(Problem problem, Incident incident, ServiceGraph graph) {
-        if (Duration.between(incident.startedAt(), problem.startedAt()).abs().compareTo(window) > 0) {
+        if (!withinWindow(incident.startedAt(), problem.startedAt())) {
             return false;
         }
         for (Problem previous : incident.problems()) {

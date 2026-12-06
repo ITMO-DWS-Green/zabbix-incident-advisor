@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import ru.itmo.advisor.analysis.graph.IncidentImpact;
 import ru.itmo.advisor.analysis.explain.PostmortemWriter;
 import ru.itmo.advisor.analysis.explain.PostmortemWriter.ProblemHistory;
 import ru.itmo.advisor.app.config.SecurityFilter;
@@ -65,7 +68,7 @@ public class IncidentController {
     public record Details(UUID id, long problemEventId, String triggerName, int severity, List<HostRef> hosts,
                           List<Tag> tags, Instant startedAt, Instant resolvedAt, IncidentStatus status,
                           AnalysisStatus analysisStatus, String analysisError, AnalysisResult analysis,
-                          List<Feedback> feedback, List<Problem> problems, long revision) {
+                          List<Feedback> feedback, List<Problem> problems, long revision, IncidentImpact impact) {
     }
 
     public record FeedbackRequest(@NotNull Feedback.Verdict verdict, String actualSource, String comment) {
@@ -77,11 +80,13 @@ public class IncidentController {
     }
 
     @GetMapping("/{id}")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<Details> get(@PathVariable UUID id) {
         return incidents.find(id)
                 .map(i -> new Details(i.id(), i.problemEventId(), i.triggerName(), i.severity(), i.hosts(), i.tags(),
                         i.startedAt(), i.resolvedAt(), i.status(), i.analysisStatus(), i.analysisError(),
-                        i.analysis(), feedback.findByIncident(i.id()), i.problems(), i.revision()))
+                        i.analysis(), feedback.findByIncident(i.id()), i.problems(), i.revision(),
+                        IncidentImpact.assess(i)))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }

@@ -504,6 +504,31 @@ class TimeOverlapEvaluatorTest {
         }
     }
 
+    @Test
+    void triggerBaselineDetectsPendingIncidentWithoutCountingItAsAdvisorAnswer() {
+        FaultLabel label = fault("s", "f", "type", "db", START, Duration.ofSeconds(60));
+        Instant trigger = START.plusSeconds(15);
+        Incident pending = withProblems(incident(1, "db", "pending", trigger), problem(1, trigger, "db"));
+        Incident outside = withProblems(incident(2, "db", "outside", START.plusSeconds(240)),
+                problem(2, START.plusSeconds(240), "db"));
+        var report = evaluator.evaluate(List.of(label), List.of(pending, outside),
+                new ru.itmo.advisor.domain.model.TimeWindow(START, START.plusSeconds(300)));
+        assertThat(report.advisor().noAnalysis()).isEqualTo(1);
+        assertThat(report.baseline().top1()).isEqualTo(1);
+        assertThat(report.baseline().meanTime()).isEqualTo(Duration.ofSeconds(15));
+        assertThat(report.baselineOutsideWindowIncidentIds()).containsExactly(outside.id().toString());
+        assertThat(report.byType().get("type").baseline()).isEqualTo(report.baseline());
+    }
+
+    @Test
+    void triggerBaselineDoesNotCountSharedCandidateTwice() {
+        Instant trigger = START.plusSeconds(15);
+        Incident shared = withProblems(incident(1, "database", "shared", trigger), problem(1, trigger, "database"));
+        var report = evaluator.evaluate(overlappingFaults(), List.of(shared));
+        assertThat(report.baseline().detected()).isZero();
+        assertThat(report.baseline().ambiguous()).isEqualTo(2);
+    }
+
     private static Problem problem(long id, Instant time, String... hosts) {
         return new Problem(id, "problem", 3, Arrays.stream(hosts)
                 .map(host -> new HostRef(host, "visible " + host)).toList(), List.of(), time, null);
