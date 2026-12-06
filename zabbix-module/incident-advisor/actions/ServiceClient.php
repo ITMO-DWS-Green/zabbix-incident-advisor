@@ -26,6 +26,16 @@ class ServiceClient {
 				&& CWebUser::getType() < USER_TYPE_ZABBIX_ADMIN) {
 			return [403, json_encode(['error' => 'forbidden'])];
 		}
+		if (rtrim($uri_path, '/') === '/api/coverage') {
+			// Область чтения задаёт сессия Zabbix, в том числе при прямом обращении к прокси.
+			$hosts = \API::Host()->get(['output' => ['hostid'], 'monitored_hosts' => true]);
+			if (!is_array($hosts)) {
+				return [502, json_encode(['error' => 'Не удалось получить список доступных хостов'])];
+			}
+			// При большом числе хостов список может не поместиться в URL.
+			$method = 'POST';
+			$body = json_encode(array_column($hosts, 'hostid'));
+		}
 
 		$config = require __DIR__.'/../config.php';
 		$ch = curl_init(rtrim($config['service_url'], '/').$path);
