@@ -18,6 +18,12 @@ public record Item(
         int status,
         int state) {
 
+    public static final String BASELINE_TAG = "advisor.derived";
+
+    public boolean baselineOutput() {
+        return tags.stream().anyMatch(tag -> BASELINE_TAG.equals(tag.tag()));
+    }
+
     public Item {
         tags = tags == null ? List.of() : tags;
         hosts = hosts == null ? List.of() : hosts;

@@ -50,12 +50,14 @@ TEAMS = {
     "database": "data",
 }
 
-HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE = 19, 18, 7
-FLOAT, CHAR, LOG, TEXT = 0, 1, 2, 4
+HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE, TRAPPER = 19, 18, 7, 2
+FLOAT, CHAR, LOG, UNSIGNED, TEXT = 0, 1, 2, 3, 4
 JSONPATH, JAVASCRIPT = 12, 21
 BEARER = 5
 EVENTS, ITEM_VALUES = 1, 0
-TAG_EXISTS = 12
+TAG_EXISTS = 12  # connector.create
+ITEM_TAG_EXISTS, ITEM_TAG_ABSENT = 4, 5  # item.get
+BASELINE_TAG = "advisor.derived"
 MEDIA_TYPE_WEBHOOK = 4
 EVENT_SOURCE_TRIGGERS = 0
 CONDITION_TYPE_EVENT_TAG = 25
@@ -207,6 +209,44 @@ def create_stand_host(service, deps, groupid):
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 
 
+def ensure_metric_trapper(source, kind, label):
+    hostid = source["hostid"]
+    key = f"advisor.{kind}[{source['itemid']}]"
+    fields = {"name": f"{label} · {source['name']}"[:255], "units": source["units"]}
+    found = call("item.get", {"hostids": [hostid], "filter": {"key_": key}, "selectTags": ["tag"],
+                              "output": ["itemid", "type", "value_type", "name", "units"]})
+    if found:
+        row = found[0]
+        if (int(row["type"]) != TRAPPER or int(row["value_type"]) != FLOAT
+                or not any(tag["tag"] == BASELINE_TAG for tag in row["tags"])):
+            raise RuntimeError(f"Ключ {key} на хосте {hostid} занят другим элементом")
+        if any(row[k] != v for k, v in fields.items()):
+            call("item.update", {"itemid": row["itemid"], **fields})
+        return row["itemid"]
+    return call("item.create", {"hostid": hostid, "key_": key, "type": TRAPPER, "value_type": FLOAT,
+                                "tags": [{"tag": BASELINE_TAG, "value": "baseline"}], **fields})["itemids"][0]
+
+
+def ensure_metric_graphs():
+    """Парные трапперы и график на хосте каждой числовой метрики с тегом advisor, включая существующие хосты."""
+    sources = call("item.get", {
+        "monitored": True, "filter": {"value_type": [FLOAT, UNSIGNED]},
+        "tags": [{"tag": "advisor", "operator": ITEM_TAG_EXISTS}, {"tag": BASELINE_TAG, "operator": ITEM_TAG_ABSENT}],
+        "output": ["itemid", "hostid", "name", "units"],
+    })
+    for source in sources:
+        itemid = source["itemid"]
+        norm = ensure_metric_trapper(source, "norm", "Норма")
+        ensure_metric_trapper(source, "deviation", "Отклонение")
+        graphs = call("graph.get", {"itemids": [norm], "output": ["graphid"], "selectGraphItems": ["itemid"]})
+        if not any(any(line["itemid"] == itemid for line in graph["gitems"]) for graph in graphs):
+            call("graph.create", {
+                "name": f"Advisor #{itemid} · {source['name']}"[:128], "width": 900, "height": 240,
+                "gitems": [{"itemid": itemid, "color": "2774A4", "sortorder": 0},
+                           {"itemid": norm, "color": "DF7800", "sortorder": 1}],
+            })
+
+
 def ensure_stand_tags(hostid, service, deps):
     """Синхронизировать depends_on со схемой стенда, сохранив теги других настроек."""
     existing = call("host.get", {"hostids": [hostid], "selectTags": ["tag", "value"]})[0]["tags"]
@@ -353,6 +393,7 @@ def main():
         groupid = ensure_group("test-server")
         for service, deps in STAND.items():
             create_stand_host(service, deps, groupid)
+    ensure_metric_graphs()
     print("Готово: http://localhost:8070 (Admin / zabbix) → Monitoring → Incident advisor")
 
 

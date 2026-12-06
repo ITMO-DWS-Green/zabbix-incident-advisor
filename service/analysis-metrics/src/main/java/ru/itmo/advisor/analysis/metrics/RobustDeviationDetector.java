@@ -1,14 +1,16 @@
 package ru.itmo.advisor.analysis.metrics;
 
+import static ru.itmo.advisor.analysis.metrics.SeasonalBaseline.median;
+import static ru.itmo.advisor.analysis.metrics.SeasonalBaseline.stats;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import ru.itmo.advisor.analysis.metrics.SeasonalBaseline.Stats;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
@@ -37,7 +39,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                 continue;
             }
             Baseline raw = baseline(baseline);
-            Seasonal seasonal = new Seasonal(series.trends(), split);
+            SeasonalBaseline seasonal = new SeasonalBaseline(series.trends(), split);
             List<MetricSeries.Point> residuals = baseline.stream().filter(p -> seasonal.at(p.time()) != null)
                     .map(p -> new MetricSeries.Point(p.time(), p.value() - seasonal.at(p.time()).center())).toList();
             Baseline residual = residuals.size() >= MIN_BASELINE ? baseline(residuals) : null;
@@ -124,52 +126,4 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         return median(gaps);
     }
 
-    private static Stats stats(List<Double> values) {
-        double center = median(values);
-        return new Stats(center, 1.4826 * median(values.stream().map(v -> Math.abs(v - center)).toList()));
-    }
-
-    private static double median(List<Double> values) {
-        List<Double> sorted = values.stream().sorted().toList();
-        int n = sorted.size();
-        return n % 2 == 1 ? sorted.get(n / 2) : sorted.get(n / 2 - 1) / 2 + sorted.get(n / 2) / 2;
-    }
-
-    private record Stats(double center, double spread) { }
-
-    /** Weekly slot needs three weeks; daily slot needs seven days. All slots use UTC. */
-    private static final class Seasonal {
-        private final Map<Integer, Stats> weekly = new HashMap<>();
-        private final Map<Integer, Stats> daily = new HashMap<>();
-
-        Seasonal(List<MetricSeries.HourlyTrend> trends, Instant split) {
-            Map<Instant, MetricSeries.HourlyTrend> unique = new TreeMap<>();
-            trends.stream().filter(t -> t.samples() > 0 && Double.isFinite(t.min())
-                            && Double.isFinite(t.avg()) && Double.isFinite(t.max())
-                            && t.min() <= t.avg() && t.avg() <= t.max()
-                            && !t.start().plusSeconds(3600).isAfter(split)
-                            && !t.start().isBefore(split.minus(Duration.ofDays(28))))
-                    .forEach(t -> unique.putIfAbsent(t.start(), t));
-            Map<Integer, List<MetricSeries.HourlyTrend>> weeks = new HashMap<>(), days = new HashMap<>();
-            unique.values().forEach(t -> {
-                var hour = t.start().atZone(ZoneOffset.UTC);
-                weeks.computeIfAbsent(hour.getDayOfWeek().getValue() * 24 + hour.getHour(), k -> new ArrayList<>()).add(t);
-                days.computeIfAbsent(hour.getHour(), k -> new ArrayList<>()).add(t);
-            });
-            weeks.forEach((key, rows) -> { if (rows.size() >= 3) weekly.put(key, aggregate(rows)); });
-            days.forEach((key, rows) -> { if (rows.size() >= 7) daily.put(key, aggregate(rows)); });
-        }
-
-        private static Stats aggregate(List<MetricSeries.HourlyTrend> rows) {
-            Stats means = stats(rows.stream().map(MetricSeries.HourlyTrend::avg).toList());
-            // Hourly averages hide within-hour variability: do not treat the mean as an exact raw value.
-            double range = median(rows.stream().map(t -> Math.max(t.avg() - t.min(), t.max() - t.avg())).toList());
-            return new Stats(means.center(), Math.max(means.spread(), range));
-        }
-
-        Stats at(Instant time) {
-            var hour = time.atZone(ZoneOffset.UTC);
-            return weekly.getOrDefault(hour.getDayOfWeek().getValue() * 24 + hour.getHour(), daily.get(hour.getHour()));
-        }
-    }
 }
