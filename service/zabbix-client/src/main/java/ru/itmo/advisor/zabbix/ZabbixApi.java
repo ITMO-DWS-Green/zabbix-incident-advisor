@@ -27,6 +27,7 @@ import ru.itmo.advisor.zabbix.model.Trend;
 import ru.itmo.advisor.zabbix.model.Trigger;
 import ru.itmo.advisor.zabbix.model.TriggerEvent;
 import ru.itmo.advisor.zabbix.model.TriggerRule;
+import ru.itmo.advisor.zabbix.model.TriggerDefinition;
 import ru.itmo.advisor.zabbix.model.ValueType;
 
 /**
@@ -175,6 +176,25 @@ public class ZabbixApi {
     public List<TriggerEvent> triggerRecoveries(Collection<String> eventIds) {
         return rpc.call("event.get", Map.of("source", 0, "object", 0, "value", 0, "eventids", eventIds,
                 "output", List.of("eventid", "objectid", "clock", "ns", "userid", "correlationid", "c_eventid")),
+                new TypeReference<>() { });
+    }
+
+    /** Only independent, editable host triggers with the standard problem/recovery semantics. */
+    public List<TriggerDefinition> thresholdTrigger(String triggerId) {
+        return rpc.call("trigger.get", Map.of(
+                "triggerids", List.of(triggerId), "editable", true, "monitored", true, "dependent", false,
+                "filter", Map.of("templateid", "0", "flags", 0, "recovery_mode", 0, "type", 0),
+                "output", List.of("triggerid", "description", "expression"),
+                "selectFunctions", "extend",
+                "selectItems", List.of("itemid", "hostid", "key_", "name", "value_type", "units"),
+                "selectHosts", HOST_REF), new TypeReference<>() { });
+    }
+
+    /** Problem events of this exact trigger, including already recovered problems. */
+    public List<Event> triggerProblemEvents(String triggerId, int limit) {
+        return rpc.call("event.get", Map.of("source", 0, "object", 0, "objectids", List.of(triggerId),
+                "value", 1, "output", List.of("eventid", "objectid", "clock", "ns"),
+                "sortfield", List.of("clock", "eventid"), "sortorder", "DESC", "limit", limit),
                 new TypeReference<>() { });
     }
 

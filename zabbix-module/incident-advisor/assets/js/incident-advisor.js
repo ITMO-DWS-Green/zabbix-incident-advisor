@@ -906,6 +906,7 @@
 				parts.push(this.timeline(d, a));
 			}
 			parts.push(this.problemsSection(d));
+			if (d.analysisStatus === 'DONE' && problems.length) parts.push(this.thresholdPanel(d));
 			if (a) {
 				parts.push(
 					this.tableSection('deviations', 'Отклонения метрик', a.deviations.length,
@@ -1124,6 +1125,60 @@
 						s.problems.length ? s.problems.map(p => el('div', {}, `#${p.eventId} · ${p.triggerName}`))
 							: el('span', {class: 'ia-muted'}, 'Возможное влияние по карте, проблем в инциденте нет')]), true));
 			return section;
+		}
+
+		thresholdPanel(d) {
+			const status = el('p', {class: 'ia-muted', role: 'status'});
+			const results = el('div', {});
+			const select = el('select', {class: 'ia-field', 'aria-label': 'Проблема для подбора порога',
+				onchange: () => { results.replaceChildren(); status.textContent = ''; }},
+				d.problems.map(p => el('option', {value: p.eventIdText || p.eventId}, p.triggerName,
+					' · #', p.eventIdText || p.eventId)));
+			const calculate = el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm', onclick: async () => {
+				select.disabled = calculate.disabled = true;
+				results.replaceChildren();
+				status.textContent = 'Проверяю историю метрики…';
+				try {
+					const preview = await this.api.get('/api/trigger-tuning/events/' + encodeURIComponent(select.value));
+					const p = preview.proposal;
+					if (!p) {
+						status.textContent = preview.message;
+						return;
+					}
+					const e = p.estimate;
+					const improved = e.incidents.filter(row => row.gainSeconds > 0).length;
+					const unit = p.units ? ' ' + p.units : '';
+					status.textContent = `${p.host} · ${p.metric}. Диапазон до отклонения: ${e.normalMin}…${e.normalMax}${unit} (${e.normalSamples} значений).`;
+					results.append(el('p', {}, 'Сейчас ', el('code', {}, p.currentExpression),
+						' → предложено ', el('code', {}, p.proposedExpression)),
+						this.tableSection('threshold-evidence', `Раньше в ${improved} из ${e.incidents.length} проверенных инцидентов`,
+							e.incidents.length, ['Инцидент', 'Сработал', 'При новом пороге', 'Значение при новом → при текущем пороге', 'Выигрыш'],
+							e.incidents.map(row => [el('a', {href: '#incident=' + encodeURIComponent(row.incidentId),
+								title: row.incidentId}, 'Событие #' + row.eventId), fmtTime(row.firedAt), fmtTime(row.proposedAt),
+								`${row.valueAtProposedAlarm} → ${row.valueAtAlarm}${unit}`, fmtSpan(row.gainSeconds * 1000)]), true));
+					if (this.root.dataset.canTuneTriggers !== '1') return;
+					const apply = el('button', {type: 'button', class: 'ia-btn ia-btn-primary ia-btn-sm', onclick: async () => {
+						if (!window.confirm(`Изменить порог триггера «${p.name}» в Zabbix?\n${p.currentExpression} → ${p.proposedExpression}`)) return;
+						select.disabled = calculate.disabled = apply.disabled = true;
+						try {
+							await this.api.post('/api/trigger-tuning/' + encodeURIComponent(p.triggerId) + '/apply',
+								{confirmed: true, version: preview.version});
+							status.textContent = 'Порог изменён в Zabbix.';
+						} catch (error) {
+							status.textContent = error.message;
+						} finally {
+							select.disabled = calculate.disabled = false;
+						}
+					}}, 'Применить порог…');
+					results.append(apply);
+				} catch (error) {
+					status.textContent = error.message;
+				} finally {
+					select.disabled = calculate.disabled = false;
+				}
+			}}, 'Рассчитать');
+			return el('details', {class: 'ia-details', 'data-key': 'threshold-tuning'}, el('summary', {}, 'Подбор порога триггера'),
+				el('div', {class: 'ia-eval-body'}, el('div', {class: 'ia-eval-controls'}, select, calculate), status, results));
 		}
 
 		problemsSection(d) {

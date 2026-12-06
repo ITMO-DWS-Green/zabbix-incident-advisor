@@ -34,3 +34,35 @@ jobs:
           persist-credentials: false
       - run: node --test zabbix-module/incident-advisor/assets/js/incident-advisor.test.js
       - run: php zabbix-module/incident-advisor/actions/ServiceClientTest.php
+
+  threshold-tuning:
+    name: Подбор порога на стенде Zabbix
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ADVISOR_ANALYSIS_DELAY: 20s
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Собрать Advisor
+        working-directory: service
+        run: ./gradlew :app:bootJar
+      - name: Запустить стенд и дождаться настройки Zabbix
+        run: |
+          image_context=$(mktemp -d)
+          cp "$(find service/app/build/libs -name '*.jar' ! -name '*-plain.jar')" "$image_context/app.jar"
+          image=$(docker compose config --format json | jq -er '.services.advisor.image // (.name + "-advisor")')
+          docker build --target prebuilt -t "$image" -f service/Dockerfile "$image_context"
+          docker compose --profile stand build gateway
+          docker compose --profile stand up -d --no-build
+          code=$(docker wait "$(docker compose ps -aq setup)")
+          docker compose logs --no-log-prefix setup
+          test "$code" = 0
+      - name: Проверить изменение порога по двум инцидентам
+        run: python3 infra/setup/threshold_tuning_e2e.py

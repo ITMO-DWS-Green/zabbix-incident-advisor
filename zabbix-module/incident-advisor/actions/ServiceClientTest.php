@@ -13,10 +13,14 @@ namespace {
 		ALERT_STATUS_NEW = 3;
 
 	class CWebUser {
+		public static bool $configureHosts = true;
+		public static function checkAccess(string $rule): bool {
+			return self::$configure && self::$configureHosts && $rule === CRoleHelper::UI_CONFIGURATION_HOSTS;
+		}
+
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
 		public static bool $configure = true;
-		public static function checkAccess($rule): bool { return self::$configure; }
 
 		public static function getType(): int {
 			return self::$type;
@@ -29,6 +33,7 @@ namespace {
 	}
 
 	class API {
+		public static bool $editable = false;
 		public static array $hosts = [];
 		public static array $events = [];
 		public static array $requests = [];
@@ -46,10 +51,12 @@ namespace {
 				self::$calls[] = $params;
 				return array_shift(self::$answers);
 			}
+			if (($params['eventids'] ?? null) === ['123']) return [['eventid' => '123']];
 			if (isset($params['eventids'])) {
 				self::$requests[] = $params;
 				return array_intersect_key(self::$events, array_flip($params['eventids']));
 			}
+			if (($params['triggerids'] ?? null) === ['7']) return self::$editable ? [['triggerid' => '7']] : [];
 			if (isset($params['triggerids'])) {
 				$allowed = $params['editable'] ? ['42'] : ['42', '43'];
 				return array_fill_keys(array_intersect($params['triggerids'], $allowed), true);
@@ -257,6 +264,26 @@ namespace Modules\IncidentAdvisor\Actions {
 	$headers = end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER];
 	if (!in_array('X-Advisor-Trigger-Token: module-test-token', $headers, true)) {
 		throw new \RuntimeException('Missing trigger authorization.');
+	}
+
+	$apply = '/api/trigger-tuning/7/apply';
+	putenv('INCIDENT_ADVISOR_TRIGGER_TUNING_TOKEN=unit-test-secret');
+	check_request('GET', '/api/trigger-tuning/events/123', USER_TYPE_ZABBIX_USER, 200);
+	check_request('GET', '/api/trigger-tuning/events/321', USER_TYPE_ZABBIX_USER, 403);
+	check_request('POST', $apply, USER_TYPE_ZABBIX_ADMIN, 403);
+	\API::$editable = true;
+	check_request('POST', $apply, USER_TYPE_ZABBIX_USER, 403);
+	\CWebUser::$configureHosts = false;
+	check_request('POST', $apply, USER_TYPE_ZABBIX_ADMIN, 403);
+	\CWebUser::$configureHosts = true;
+	check_request('POST', $apply.'?review=1', USER_TYPE_ZABBIX_ADMIN, 200);
+	$admin_headers = end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER];
+	if (!in_array('X-Advisor-Trigger-Tuning-Token: unit-test-secret', $admin_headers, true)) {
+		throw new \RuntimeException('Missing scoped credential for confirmed change');
+	}
+	check_request('POST', '/api/incidents', USER_TYPE_ZABBIX_ADMIN, 200);
+	if (in_array('X-Advisor-Trigger-Tuning-Token: unit-test-secret', end($GLOBALS['forwarded'])['options'][CURLOPT_HTTPHEADER], true)) {
+		throw new \RuntimeException('Scoped credential forwarded to unrelated endpoint');
 	}
 	print "ServiceClient tests passed\n";
 }

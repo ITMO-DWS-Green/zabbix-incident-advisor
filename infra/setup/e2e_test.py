@@ -246,6 +246,22 @@ def main():
     ui = wait("страница модуля и прокси в сервис работают", check_module_page, 120)
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
     token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    master = zabbix("item.get", {"host": "database", "filter": {"key_": "testserver.error_rate"},
+                                 "output": ["itemid", "hostid"]}, token)[0]
+    # У копии тот же реальный поток 5xx, но собственный itemid и ни одного правила.
+    item_id = zabbix("item.create", {"hostid": master["hostid"], "name": "Метрика приёмки #29",
+                                    "key_": f"advisor.e2e.blind.{time.time_ns()}", "type": 18, "value_type": 0,
+                                    "master_itemid": master["itemid"]}, token)["itemids"][0]
+    try:
+        check_cascade(token, ui)
+        check_trigger_recommendation(token, item_id)
+    finally:
+        zabbix("item.delete", [item_id], token)
+    print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
+
+
+def check_cascade(token, ui):
+    baseline_started = time.time()
     items = zabbix("item.get", {"filter": {"key_": [SIGNATURE_KEY]}, "selectHosts": ["host"],
                                 "output": ["itemid"]}, token)
     signature_items = {i["hosts"][0]["host"]: i["itemid"] for i in items}
@@ -257,24 +273,6 @@ def main():
         rows = signature_history(token, ids, time.time() - 45)
         return {r["itemid"] for r in rows} == ids and all(int(r["value"]) == 0 for r in rows)
 
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
-    master = zabbix("item.get", {"host": "database", "filter": {"key_": "testserver.error_rate"},
-                                 "output": ["itemid", "hostid"]}, token)[0]
-    # У копии тот же реальный поток 5xx, но собственный itemid и ни одного правила.
-    item_id = zabbix("item.create", {"hostid": master["hostid"], "name": "Метрика приёмки #29",
-                                    "key_": f"advisor.e2e.blind.{time.time_ns()}", "type": 18, "value_type": 0,
-                                    "master_itemid": master["itemid"]}, token)["itemids"][0]
-    try:
-        check_cascade(token)
-        check_trigger_recommendation(token, item_id)
-    finally:
-        zabbix("item.delete", [item_id], token)
-    print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
-
-
-def check_cascade(token):
-    baseline_started = time.time()
-    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
     check_semantic_group(token, ui)
     wait("собрано шесть минут здоровой истории для детектора",
          lambda: time.time() - baseline_started >= 360, 400)

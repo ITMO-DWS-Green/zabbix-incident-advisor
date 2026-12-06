@@ -326,3 +326,33 @@ test('сводка загружается по открытию, смена пе
 	await flush();
 	assert.match(output.textContent, /Не удалось загрузить сводку.*Zabbix недоступен/);
 });
+
+test('подбор порога показывает конкретный эпизод и запрашивает подтверждение перед записью', async () => {
+	const calls = [];
+	const api = {get: async path => {
+		calls.push(path);
+		return {version: 'v1', proposal: {triggerId: '44', name: 'Latency', host: 'db', metric: 'latency',
+			currentExpression: 'avg(/db/latency,1m)>100', proposedExpression: 'avg(/db/latency,1m)>25',
+			estimate: {threshold: '25', normalMin: 10, normalMax: 10, normalSamples: 60, incidents: [
+				{eventId: '9007199254740993', incidentId: 'case-1', gainSeconds: 30, valueAtAlarm: 110,
+					valueAtProposedAlarm: 40, firedAt: '2026-01-01T10:01:00Z', proposedAt: '2026-01-01T10:00:30Z'}]}}};
+	}, post: async (path, body) => calls.push([path, body.version, body.confirmed])};
+	const app = Object.assign(Object.create(App.prototype), {api, root: {dataset: {canTuneTriggers: '1'}}});
+	const panel = app.thresholdPanel({problems: [{eventIdText: '9007199254740993', triggerName: 'Latency'}]});
+	const all = (node, tag) => [node, ...node.children.flatMap(n => all(n, tag))].filter(n => n.tag === tag);
+	// The browser selects the first option by default.
+	all(panel, 'select')[0].value = '9007199254740993';
+	await all(panel, 'button')[0].listeners.click();
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0], '/api/trigger-tuning/events/9007199254740993');
+	assert.equal(all(panel, 'a')[0].attributes.href, '#incident=case-1');
+	assert.match(panel.textContent, /30 с/);
+	const apply = all(panel, 'button')[1];
+	context.window = {confirm: () => false};
+	await apply.listeners.click();
+	assert.equal(calls.length, 1);
+	context.window.confirm = () => true;
+	await apply.listeners.click();
+	assert.deepEqual(calls[1], ['/api/trigger-tuning/44/apply', 'v1', true]);
+	assert.equal(apply.disabled, true);
+});

@@ -19,7 +19,7 @@ class NoisyTriggerControllerTest {
     @Test
     void onlyConfirmedAuthorizedPostCanApplyAValidPreview() throws Exception {
         var service = mock(NoisyTriggerService.class);
-        var security = new SecurityFilter(null, "module-secret", "/unused");
+        var security = new SecurityFilter(null, "module-secret", "/unused", "", "/unused");
         var mvc = MockMvcBuilders.standaloneSetup(new NoisyTriggerController(service, security)).build();
         String path = "/api/noisy-triggers/42/apply";
         String body = """
