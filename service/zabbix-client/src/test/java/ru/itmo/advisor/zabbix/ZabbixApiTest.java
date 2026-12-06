@@ -144,6 +144,39 @@ class ZabbixApiTest {
     }
 
     @Test
+    void shiftReadsRecentAndArchivedProblemsWithTheirOwnRecoveryTimes() throws IOException {
+        ZabbixApi api = start(r -> {
+            String result = switch (r.get("method").asText()) {
+                case "problem.get" -> """
+                        [{"eventid":"1","name":"open","clock":"10","severity":"3","r_clock":"0"},
+                         {"eventid":"2","name":"recent","clock":"20","severity":"4","r_clock":"50"}]""";
+                case "event.get" -> r.at("/params/eventids/0").asText().equals("3")
+                        ? """
+                          [{"eventid":"3","name":"archive","clock":"5","severity":"2","r_eventid":"8"}]"""
+                        : """
+                          [{"eventid":"8","clock":"30"}]""";
+                default -> throw new AssertionError(r.toString());
+            };
+            return "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":" + result + "}";
+        });
+
+        assertThat(api.problemPeriods(List.of())).isEmpty();
+        var rows = api.problemPeriods(List.of(1L, 2L, 3L));
+        assertThat(rows).extracting(p -> p.recoveryClock()).containsExactly(0L, 50L, 30L);
+        assertThat(requests).hasSize(3);
+        assertThat(requests.getFirst().at("/params/recent").asBoolean()).isTrue();
+        assertThat(requests.get(1).at("/params/eventids").toString()).isEqualTo("[3]");
+        assertThat(requests.get(2).at("/params/eventids").toString()).isEqualTo("[\"8\"]");
+    }
+
+    @Test
+    void missingArchivedEventDoesNotProduceAQuietShift() throws IOException {
+        ZabbixApi api = start(r -> "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}");
+        assertThatThrownBy(() -> api.problemPeriods(List.of(3L)))
+                .isInstanceOf(ZabbixApiException.class).hasMessageContaining("историю");
+    }
+
+    @Test
     void versionIsAnonymous() throws IOException {
         ZabbixApi api = start(r -> "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"7.0.21\"}");
 

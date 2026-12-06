@@ -12,17 +12,6 @@ namespace {
 	const ALERT_TYPE_COMMAND = 1, ALERT_STATUS_NOT_SENT = 0, ALERT_STATUS_SENT = 1, ALERT_STATUS_FAILED = 2,
 		ALERT_STATUS_NEW = 3;
 
-	class API {
-		public static array $events = [];
-		public static array $requests = [];
-
-		public static function Event(): self { return new self(); }
-		public function get(array $options): array {
-			self::$requests[] = $options;
-			return array_intersect_key(self::$events, array_flip($options['eventids']));
-		}
-	}
-
 	class CWebUser {
 		public static array $data = ['username' => 'test'];
 		public static int $type = USER_TYPE_ZABBIX_USER;
@@ -39,11 +28,25 @@ namespace {
 
 	class API {
 		public static array $hosts = [];
+		public static array $events = [];
+		public static array $requests = [];
+		public static array $calls = [];
+		public static array $answers = [];
+
+		public static function Event(): self { return new self(); }
 
 		public static function Host(): self { return new self(); }
 		public static function Item(): self { return new self(); }
 
-		public function get(array $params): array {
+		public function get(array $params) {
+			if (self::$answers) {
+				self::$calls[] = $params;
+				return array_shift(self::$answers);
+			}
+			if (isset($params['eventids'])) {
+				self::$requests[] = $params;
+				return array_intersect_key(self::$events, array_flip($params['eventids']));
+			}
 			if (isset($params['itemids'])) {
 				$id = $params['itemids'][0];
 				return $id === '42' || ($id === '41' && !$params['editable']) ? [['itemid' => $id]] : [];
@@ -74,7 +77,11 @@ namespace Modules\IncidentAdvisor\Actions {
 	}
 	function curl_setopt_array($ch, $options) { $GLOBALS['forwarded'][$ch]['options'] = $options; }
 	function curl_setopt($ch, $option, $value) { $GLOBALS['forwarded'][$ch]['options'][$option] = $value; }
-	function curl_exec($ch) { return array_shift($GLOBALS['responses']) ?? '{"ok":true}'; }
+	function curl_exec($ch) {
+		if ($GLOBALS['responses']) return array_shift($GLOBALS['responses']);
+		return str_contains($GLOBALS['forwarded'][$ch]['url'], '/shift-summary/analysis-events?')
+			? '[10,20,30]' : '{"ok":true}';
+	}
 	function curl_getinfo($ch, $option) { return 200; }
 	function curl_close($ch) {}
 
@@ -205,5 +212,22 @@ namespace Modules\IncidentAdvisor\Actions {
 	$before = count($GLOBALS['forwarded']);
 	[$code] = ServiceClient::forward('POST', $path, '{"history":[]}');
 	expect($code === 405 && $before === count($GLOBALS['forwarded']), 'Browser supplied its own history');
+
+	$shift = '/api/shift-summary?from=100&to=200';
+	check_request('POST', $shift, USER_TYPE_ZABBIX_USER, 405);
+	check_request('GET', '/api/shift-summary/analysis-events?from=100&to=200', USER_TYPE_ZABBIX_USER, 404);
+	check_request('GET', '/api/shift-summary?from=200&to=100', USER_TYPE_ZABBIX_USER, 400);
+	\API::$answers = [[['eventid' => '10']], [['eventid' => '20']]];
+	[$status] = ServiceClient::forward('GET', $shift.'&eventids=30');
+	$request = end($GLOBALS['forwarded']);
+	if ($status !== 200 || \API::$calls[0]['problem_time_till'] !== 199
+			|| \API::$calls[1]['eventids'] !== [20, 30]
+			|| !str_ends_with($request['url'], $shift) || $request['options'][CURLOPT_CUSTOMREQUEST] !== 'POST'
+			|| json_decode($request['options'][CURLOPT_POSTFIELDS], true)
+				!== ['problems' => ['10'], 'analyses' => [10, '20']]) {
+		throw new \RuntimeException('Сводка должна использовать события текущей сессии, включая поздние разборы.');
+	}
+	\API::$answers = [false];
+	check_request('GET', $shift, USER_TYPE_ZABBIX_USER, 502);
 	print "ServiceClient tests passed\n";
 }

@@ -59,6 +59,13 @@ class ServiceClient {
 			}
 			return self::postmortem($m[1]);
 		}
+		if ($uri_path === '/api/shift-summary') {
+			return $method === 'GET' ? self::shiftSummary($path)
+				: [405, json_encode(['error' => 'Откройте сводку методом GET.'])];
+		}
+		if (strpos($uri_path, '/api/shift-summary/') === 0) {
+			return [404, json_encode(['error' => 'unknown path'])];
+		}
 		return self::request($method, $path, $body);
 	}
 
@@ -85,6 +92,46 @@ class ServiceClient {
 		}
 		return self::request('POST', $incident_path.'/postmortem',
 			json_encode(['revision' => $incident['revision'], 'history' => $history], JSON_THROW_ON_ERROR));
+	}
+
+	private static function shiftSummary(string $path): array {
+		parse_str(parse_url($path, PHP_URL_QUERY) ?? '', $query);
+		$from = filter_var($query['from'] ?? null, FILTER_VALIDATE_INT);
+		$to = filter_var($query['to'] ?? null, FILTER_VALIDATE_INT);
+		if ($from === false || $to === false || $from < 0 || $to <= $from || $to > time()) {
+			return [400, json_encode(['error' => 'Проверьте начало и конец прошедшей смены.'])];
+		}
+		$query = '?from='.$from.'&to='.$to;
+		$fields = ['source' => 0, 'object' => 0, 'value' => 1, 'output' => ['eventid']];
+		// Внутренний API Zabbix применяет права дежурного на хосты и теги, включая архивные события.
+		$events = \API::Event()->get($fields + ['problem_time_from' => $from, 'problem_time_till' => $to - 1,
+			'limit' => 10001]);
+		if (!is_array($events)) {
+			return [502, json_encode(['error' => 'Не удалось прочитать события Zabbix.'])];
+		}
+		if (count($events) > 10000) {
+			return [413, json_encode(['error' => 'За этот период больше 10 000 событий. Выберите более короткий период.'])];
+		}
+		$problems = array_column($events, 'eventid');
+		[$status, $body] = self::request('GET', '/api/shift-summary/analysis-events'.$query);
+		if ($status !== 200) {
+			return [$status, $body];
+		}
+		$candidates = json_decode($body, true);
+		if (!is_array($candidates)) {
+			return [502, json_encode(['error' => 'Не удалось прочитать список разборов.'])];
+		}
+		$analyses = array_intersect($candidates, $problems);
+		// Разбор мог закончиться в эту смену, даже если его проблемы закрылись до её начала.
+		foreach (array_chunk(array_diff($candidates, $problems), 500) as $batch) {
+			$visible = \API::Event()->get($fields + ['eventids' => $batch]);
+			if (!is_array($visible)) {
+				return [502, json_encode(['error' => 'Не удалось проверить доступ к событиям разбора.'])];
+			}
+			$analyses = array_merge($analyses, array_column($visible, 'eventid'));
+		}
+		return self::request('POST', '/api/shift-summary'.$query,
+			json_encode(['problems' => $problems, 'analyses' => array_values($analyses)]));
 	}
 
 	private static function request(string $method, string $path, ?string $body = null): array {

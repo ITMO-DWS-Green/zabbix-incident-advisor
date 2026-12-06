@@ -4,6 +4,7 @@
 комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушка Telegram) →
 разметка сбоя от test-server → отчёт о точности.
 """
+from datetime import datetime
 import json
 import os
 import re
@@ -82,8 +83,7 @@ def check_module_page():
     page = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.view", timeout=20).read().decode()
     assert 'id="incident-advisor"' in page, "страница модуля не отрисовалась"
     assert "incident-advisor.js" in page, "JS модуля не подключился"
-    proxied = json.loads(opener.open(
-        ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
+    proxied = module_get(opener, "/api/info")
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
     assert 'action=incidentadvisor.coverage' in page, "из модуля нет перехода на покрытие"
     coverage = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.coverage", timeout=20).read().decode()
@@ -142,6 +142,33 @@ def check_semantic_group(token, ui):
         wait("карточка закрыта после восстановления обоих триггеров", resolved, 120)
     finally:
         zabbix("host.delete", [hostid], token)
+
+
+def module_get(opener, path):
+    query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": path})
+    with opener.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as resp:
+        return json.load(resp)
+
+
+def check_shift(opener, token, end, problem_id, expect_open):
+    start = end - 12 * 3600
+    report = module_get(opener, f"/api/shift-summary?from={start}&to={end}")
+    # Независимая сверка с журналом событий Zabbix, включая восстановленные после конца смены.
+    events = zabbix("event.get", {"value": 1, "problem_time_from": start, "problem_time_till": end - 1,
+                                  "output": ["eventid", "clock", "r_eventid"]}, token)
+    recovery_ids = {e["r_eventid"] for e in events if e["r_eventid"] != "0"}
+    recoveries = zabbix("event.get", {"eventids": list(recovery_ids), "output": ["eventid", "clock"]},
+                        token) if recovery_ids else []
+    clocks = {r["eventid"]: int(r["clock"]) for r in recoveries}
+    resolved = {e["eventid"] for e in events if start <= clocks.get(e["r_eventid"], end) < end}
+    opened = {e["eventid"] for e in events} - resolved
+    assert str(problem_id) in (opened if expect_open else resolved), (problem_id, events)
+    assert report["open"]["total"] == len(opened) and report["resolved"]["total"] == len(resolved), report
+    assert report["started"]["total"] == sum(int(e["clock"]) >= start for e in events), report
+    for key in ("started", "open", "resolved", "analyses"):
+        assert len(report[key]["examples"]) == min(2, report[key]["total"]), report
+    print("Сводка за 12 часов:", json.dumps(report, ensure_ascii=False))
+    return report
 
 
 def log_lines(token, host, since):
@@ -329,6 +356,18 @@ def check_cascade(token):
     if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary_path, "a", encoding="utf-8") as summary:
             summary.write(markdown + "\n")
+    def resolved_incident():
+        current = advisor(f"/api/incidents/{incident['id']}")
+        return current if current["resolvedAt"] and current["analysisStatus"] == "DONE" else None
+
+    resolved = wait("каскад закрыт и разобран", resolved_incident, 180)
+    during = int(datetime.fromisoformat(resolved["startedAt"]).timestamp()) + 1
+    check_shift(ui, token, during, incident["problemEventId"], True)
+    ready_at = datetime.fromisoformat(resolved["analysis"]["completedAt"]).timestamp()
+    wait("конец смены включает готовый разбор", lambda: int(time.time()) > ready_at, 30)
+    handover = check_shift(ui, token, int(time.time()), incident["problemEventId"], False)
+    assert handover["analyses"]["total"] >= 1, handover
+    assert any(a["incidentId"] == incident["id"] and a["summary"] for a in handover["analyses"]["examples"]), handover
     check_repeated_incident(incident, token)
 
 
