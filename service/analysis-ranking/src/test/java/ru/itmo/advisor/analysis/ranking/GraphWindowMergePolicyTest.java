@@ -15,6 +15,7 @@ import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
+import ru.itmo.advisor.domain.model.Tag;
 
 /** Объединение проблем в инцидент на карте стенда: gateway → orders → payments → database, orders → database. */
 class GraphWindowMergePolicyTest {
@@ -53,36 +54,14 @@ class GraphWindowMergePolicyTest {
 
     @Test
     void independentFaultLaterOnRelatedServiceIsSecondIncident() {
-        // two-incidents: 5xx на database, через минуту — утечка памяти на gateway (другой триггер)
+        // two-incidents: 5xx на database, через минуту — утечка памяти на gateway
         List<Incident> incidents = group(policy, STAND,
                 problem("database", 0), problem("orders", 10), problem("gateway", 15),
-                problem("gateway", 75, "gateway: утечка памяти"));
+                problem("gateway", "memory", 75));
 
         assertThat(incidents).hasSize(2);
         assertThat(incidents.get(0).problems()).hasSize(3);
         assertThat(incidents.get(1).hostNames()).containsExactly("gateway");
-    }
-
-    @Test
-    void telemetryGapDoesNotSplitContinuousSameTriggerFailure() {
-        // Непрерывный сбой: разрыв в телеметрии даёт повторное срабатывание того же триггера через 120 с
-        // (вдвое больше окна) без восстановления — это тот же эпизод, а не новый инцидент.
-        List<Incident> incidents = group(policy, STAND,
-                problem("database", 0), problem("database", 120));
-
-        assertThat(incidents).singleElement()
-                .satisfies(i -> assertThat(i.problems()).hasSize(2));
-    }
-
-    @Test
-    void sameTriggerAfterRecoveryIsNewIncident() {
-        // Восстановление закрыло проблему — повторное срабатывание того же триггера уже новый эпизод.
-        Problem database = problem("database", 0);
-        Incident resolved = Incident.open(UUID.randomUUID(), database)
-                .withProblems(List.of(new Problem(database.eventId(), database.triggerName(), 3, database.hosts(),
-                        List.of(), database.startedAt(), T0.plusSeconds(50))));
-
-        assertThat(policy.mergeInto(problem("database", 70), List.of(resolved), STAND)).isEmpty();
     }
 
     @Test
@@ -109,8 +88,8 @@ class GraphWindowMergePolicyTest {
         assertThat(policy.mergeInto(problem("database", 121), List.of(ongoing), STAND)).isEmpty();
         // поздний сбой на зависимом сервисе или там, где уже есть симптом, — не причина, а отдельный сбой
         assertThat(policy.mergeInto(problem("gateway", 64), List.of(ongoing), STAND)).isEmpty();
-        // тот же хост, но другой триггер — новый сбой, а не продолжение эпизода
-        assertThat(policy.mergeInto(problem("orders", 64, "orders: новая проблема"), List.of(ongoing), STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", "memory", 64), List.of(ongoing), STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", 640), List.of(ongoing), STAND)).contains(ongoing);
     }
 
     @Test
@@ -121,9 +100,86 @@ class GraphWindowMergePolicyTest {
     }
 
     @Test
+    void sharedDependencyAndDifferentSignalsOnOneHostAreInsufficientForMerging() {
+        var shared = new ServiceGraph(Map.of("a", Set.of("db"), "b", Set.of("db")));
+        assertThat(group(policy, shared, problem("a", 0), problem("b", 1))).hasSize(2);
+        assertThat(group(policy, shared, problem("a", "disk full", 0), problem("a", "bad certificate", 1))).hasSize(2);
+        var a = Incident.open(UUID.randomUUID(), problem("a", 0));
+        var b = Incident.open(UUID.randomUUID(), problem("b", 1));
+        assertThat(policy.mergeInto(problem("db", 2), List.of(a, b), shared)).isEmpty();
+    }
+
+    @Test
     void sameHostMergesWithoutGraph() {
         assertThat(group(policy, ServiceGraph.empty(), problem("database", 0), problem("database", 30)))
                 .singleElement().satisfies(i -> assertThat(i.problems()).hasSize(2));
+    }
+
+    @Test
+    void overlappingAvailabilityAndLatencySignalsOnOneHostAreGroupedWithoutTags() {
+        var latency = problem("ledger", "ledger: средняя задержка выше 800 мс", 0);
+        var down = problem("ledger", "ledger: сервис недоступен", 20);
+        assertThat(group(policy, ServiceGraph.empty(), latency, down)).singleElement()
+                .satisfies(i -> assertThat(i.problems()).containsExactly(latency, down));
+
+        var recovered = new Problem(latency.eventId(), latency.triggerName(), latency.severity(), latency.hosts(),
+                latency.tags(), latency.startedAt(), T0.plusSeconds(10));
+        assertThat(group(policy, ServiceGraph.empty(), recovered, down)).hasSize(2);
+    }
+
+    @Test
+    void paraphrasesOnOneHostMergeInEventTimeWithoutAGraph() {
+        var noReply = problem("orders", "orders: НЕТ ОТВЕТА больше минуты", 50);
+        var unavailable = problem("orders", "orders: сервис недоступен", 0);
+        var timeout = problem("orders", "Connection timed out", 60);
+        assertThat(group(policy, ServiceGraph.empty(), noReply, unavailable, timeout))
+                .singleElement().satisfies(i -> assertThat(i.problems()).containsExactly(unavailable, noReply, timeout));
+    }
+
+    @Test
+    void descriptiveTagsCanSupplyTheSymptomButSharedMetadataCannot() {
+        var a = problem("api", "Проверка 001", 0, new Tag("symptom", "диск заполнен"));
+        var b = problem("api", "Warning 42", 1, new Tag("error_pattern", "low_disk_space"));
+        var c = problem("api", "Время ответа выше нормы", 2);
+        var d = problem("api", "Нет ответа", 3);
+        assertThat(group(policy, ServiceGraph.empty(), a, b, c, d))
+                .extracting(Incident::problems).containsExactly(List.of(a, b), List.of(c), List.of(d));
+
+        Tag team = new Tag("team", "timeout");
+        assertThat(group(policy, ServiceGraph.empty(), problem("timeout", "timeout: probe A", 0, team),
+                problem("timeout", "timeout: probe B", 1, team))).hasSize(2);
+    }
+
+    @Test
+    void aSharedTemplateWithDifferentResourcesIsInsufficient() {
+        assertThat(group(policy, ServiceGraph.empty(),
+                problem("db", "Высокая загрузка процессора", 0), problem("db", "Высокая загрузка диска", 1),
+                problem("db", "Не хватает памяти", 2), problem("db", "Не хватает мощности", 3))).hasSize(4);
+    }
+
+    @Test
+    void semanticMatchRequiresOverlappingProblemsOnSameHostInsideTheOriginalWindow() {
+        var a = problem("orders", "Не отвечает", 0);
+        var b = problem("orders", "Таймаут", 60);
+        var c = problem("orders", "Недоступен", 61);
+        var otherHost = problem("payments", "Unavailable", 10);
+        assertThat(group(policy, ServiceGraph.empty(), a, b, c, otherHost))
+                .extracting(Incident::problems).containsExactly(List.of(a, b), List.of(c), List.of(otherHost));
+        assertThat(group(policy, ServiceGraph.empty(), a.recoveredAt(T0.plusSeconds(60)), b)).hasSize(2);
+        assertThat(group(new GraphWindowMergePolicy(Duration.ZERO), STAND, a, b)).hasSize(2);
+    }
+
+    @Test
+    void ambiguousParaphraseStartsSeparatelyAndExactSignalWins() {
+        Incident first = Incident.open(UUID.randomUUID(), problem("orders", "Таймаут", 0));
+        Incident second = Incident.open(UUID.randomUUID(), problem("orders", "Недоступен", 80));
+        var candidates = List.of(first, second);
+        assertThat(policy.mergeInto(problem("orders", "Нет ответа", 40), candidates, STAND)).isEmpty();
+        assertThat(policy.mergeInto(problem("orders", "Таймаут", 40), candidates, STAND)).contains(first);
+
+        Incident database = Incident.open(UUID.randomUUID(), problem("database", "Диск заполнен", 5));
+        assertThat(policy.mergeInto(problem("orders", "Нет ответа", 10), List.of(database, first), STAND))
+                .contains(first);
     }
 
     @Test
@@ -151,11 +207,11 @@ class GraphWindowMergePolicyTest {
     }
 
     private Problem problem(String host, int atSeconds) {
-        return problem(host, atSeconds, host + ": проблема");
+        return problem(host, host + ": проблема", atSeconds);
     }
 
-    private Problem problem(String host, int atSeconds, String trigger) {
-        return new Problem(nextEventId++, trigger, 3, List.of(new HostRef(host, host)), List.of(),
+    private Problem problem(String host, String name, int atSeconds, Tag... tags) {
+        return new Problem(nextEventId++, name, 3, List.of(new HostRef(host, host)), List.of(tags),
                 T0.plusSeconds(atSeconds), null);
     }
 }

@@ -1,13 +1,16 @@
 package ru.itmo.advisor.analysis.graph;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 
@@ -48,45 +51,50 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
     }
 
     @Override
-    public ServiceGraph build(List<HostInfo> hosts) {
-        return tags.build(hosts);
+    public ServiceGraph build(Input input) {
+        return tags.build(input);
     }
 
     @Override
+    public GraphSnapshot withMetricCandidates(ServiceGraph graph,
+            List<MetricDeviation> deviations) {
+        return tags.withMetricCandidates(graph, deviations);
+    }
+
     public ServiceGraph build(List<HostInfo> hosts, List<LogSeries> logs) {
-        ServiceGraph base = tags.build(hosts);
-        Map<String, Set<String>> edges = new LinkedHashMap<>();
-        base.dependsOn().forEach((from, deps) -> edges.put(from, new LinkedHashSet<>(deps)));
-        for (HostInfo host : hosts) {
-            edges.putIfAbsent(host.host(), new LinkedHashSet<>());
+        var matcher = new Targets(hosts);
+        var calls = new ArrayList<Call>();
+        for (var series : logs) {
+            for (var line : series.lines()) {
+                String peer = matcher.peer(series.item().host(), line.text());
+                if (peer != null) calls.add(new Call(series.item().host(), peer, line.time(), series.item().itemId()));
+            }
         }
+        Instant asOf = calls.stream().map(Call::time).max(Instant::compareTo).orElseGet(Instant::now);
+        return tags.build(new Input(asOf, new Catalog(asOf, hosts), calls, List.of(), List.of()));
+    }
 
-        // Имена хостов известны до цикла по логам — компилируем по одному паттерну на хост,
-        // а не на каждую пару (строка лога × имя хоста).
-        Map<String, Pattern> namePatterns = new LinkedHashMap<>();
-        for (HostInfo host : hosts) {
-            if (!isAmbiguous(host.host())) {
-                namePatterns.put(host.host(), hostPattern(host.host()));
+    /** Match only a single unambiguous peer named alongside a dependency error. */
+    public static final class Targets {
+        private final Map<String, Pattern> names = new LinkedHashMap<>();
+
+        public Targets(List<HostInfo> hosts) {
+            for (var host : hosts) {
+                if (!isAmbiguous(host.host())) names.put(host.host(), hostPattern(host.host()));
             }
         }
 
-        for (LogSeries series : logs) {
-            String from = series.item().host();
-            for (LogSeries.Line line : series.lines()) {
-                String text = line.text() == null ? "" : line.text();
-                if (!DEPENDENCY_SIGNAL.matcher(text).find()) {
-                    continue;
-                }
-                for (Map.Entry<String, Pattern> name : namePatterns.entrySet()) {
-                    String to = name.getKey();
-                    if (to.equals(from) || !name.getValue().matcher(text).find()) {
-                        continue;
-                    }
-                    edges.computeIfAbsent(from, k -> new LinkedHashSet<>()).add(to);
+        public String peer(String caller, String line) {
+            if (line == null || !DEPENDENCY_SIGNAL.matcher(line).find()) return null;
+            String peer = null;
+            for (var entry : names.entrySet()) {
+                if (!entry.getKey().equals(caller) && entry.getValue().matcher(line).find()) {
+                    if (peer != null) return null;
+                    peer = entry.getKey();
                 }
             }
+            return peer;
         }
-        return new ServiceGraph(edges);
     }
 
     /** Общее слово — неоднозначный идентификатор хоста, по нему ребро не строим. */

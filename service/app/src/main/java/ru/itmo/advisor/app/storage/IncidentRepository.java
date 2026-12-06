@@ -8,8 +8,29 @@ import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
+import ru.itmo.advisor.domain.model.TimeWindow;
 
 public interface IncidentRepository {
+
+    /** Последовательно применяем пакеты событий, в том числе при двух экземплярах сервиса. */
+    void lockIngestion();
+
+    Optional<Instant> pendingRecovery(long eventId);
+
+    void rememberRecovery(long eventId, Instant at);
+
+    void forgetRecovery(long eventId);
+
+    List<Incident> overlapping(TimeWindow window);
+
+    List<Incident> history(TimeWindow window, List<String> scope, UUID except);
+
+    /** Последний завершённый эпизод этого хоста и сигнала до начала новой проблемы. */
+    Optional<Incident> previous(UUID currentId, Problem problem, String host);
+
+    Optional<Incident> nextAfterRecovery(UUID currentId, Problem problem, String host);
+
+    boolean invalidate(UUID id);
 
     /** Создать вместе с его проблемами, если ни одной из них ещё нет ни в каком инциденте. */
     Optional<Incident> createIfAbsent(Incident incident);
@@ -26,6 +47,8 @@ public interface IncidentRepository {
     /** Инцидент, в который входит проблема с таким eventId. */
     Optional<Incident> findByEventId(long problemEventId);
 
+    List<Incident> analyzedByEventIds(List<Long> eventIds);
+
     /** Новые первыми. */
     List<Incident> findRecent(int limit);
 
@@ -38,12 +61,16 @@ public interface IncidentRepository {
     /** Load only the specified incidents, including their problems. */
     List<Incident> findByIds(List<UUID> ids);
 
-    /** Закрыть проблему; инцидент закрывается, когда закрыты все его проблемы. */
-    void resolve(long problemEventId, Instant resolvedAt);
+    /** Применить восстановление и возможное разделение по времени одной транзакцией. */
+    void regroup(Incident original, List<Incident> groups, Problem recovered);
 
-    void setAnalysisStatus(UUID id, AnalysisStatus status);
+    Optional<Incident> claimAnalysis(UUID id);
 
-    void saveAnalysis(UUID id, AnalysisResult result);
+    boolean queueAnalysis(UUID id);
 
-    void saveFailure(UUID id, String error);
+    boolean requeueInterruptedAnalysis(UUID id);
+
+    boolean saveAnalysis(UUID id, AnalysisResult result);
+
+    void saveFailure(UUID id, long revision, String error);
 }

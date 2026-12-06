@@ -50,12 +50,17 @@ TEAMS = {
     "database": "data",
 }
 
-HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE = 19, 18, 7
-FLOAT, CHAR, LOG, TEXT = 0, 1, 2, 4
-JSONPATH, JAVASCRIPT = 12, 21
+HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE, TRAPPER = 19, 18, 7, 2
+FLOAT, CHAR, LOG, UNSIGNED, TEXT = 0, 1, 2, 3, 4
+SIGNATURE_KEY = "advisor.log.new_signatures_5m"
+MULTIPLIER, PER_SECOND, JSONPATH, JAVASCRIPT, PROMETHEUS = 1, 10, 12, 21, 22
+ANOMALY_KEY = "advisor.anomaly.score"
+MODEL_TAGS = [{"tag": "advisor", "value": "stream"}, {"tag": "advisor.model", "value": "service"}]
 BEARER = 5
 EVENTS, ITEM_VALUES = 1, 0
-TAG_EXISTS = 12
+TAG_EXISTS = 12  # connector.create
+ITEM_TAG_EXISTS, ITEM_TAG_ABSENT = 4, 5  # item.get
+BASELINE_TAG = "advisor.derived"
 MEDIA_TYPE_WEBHOOK = 4
 EVENT_SOURCE_TRIGGERS = 0
 CONDITION_TYPE_EVENT_TAG = 25
@@ -150,70 +155,168 @@ def ratio(field):
 def ensure_log_item(hostid, service):
     """Активная проверка агента: имя хоста в Zabbix = Hostname агента (compose.yaml). 100 строк/с — запас на поток ошибок."""
     key = f"log[{STAND_LOG_DIR}/{service}.log,,,100]"
-    if call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}}):
+    tags = [{"tag": "component", "value": "logs"}, {"tag": "advisor", "value": "stream"}]
+    existing = call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}, "output": ["itemid"],
+                                 "selectTags": ["tag", "value"]})
+    if existing:
+        current = existing[0]["tags"]
+        missing = [tag for tag in tags if tag not in current]
+        if missing:
+            call("item.update", {"itemid": existing[0]["itemid"], "tags": current + missing})
         return
     call("item.create", {
         "hostid": hostid, "name": "Лог сервиса", "key_": key, "type": ZABBIX_ACTIVE, "value_type": LOG,
-        "delay": "1s", "history": "1d", "tags": [{"tag": "component", "value": "logs"}],
+        "delay": "1s", "history": "1d", "tags": tags,
     })
     print(f"Хост {service}: лог-элемент {key}")
+
+
+def ensure_signature_monitor(hostid, service):
+    if not call("item.get", {"hostids": [hostid], "filter": {"key_": [SIGNATURE_KEY]}, "output": ["itemid"]}):
+        call("item.create", {
+            "hostid": hostid, "name": "Новых сигнатур ERROR за 5 минут", "key_": SIGNATURE_KEY,
+            "type": TRAPPER, "value_type": UNSIGNED, "history": "7d", "trapper_hosts": "zabbix-web,advisor",
+        })
+    description = f"{service}: новые типы ошибок в логах"
+    if not call("trigger.get", {"hostids": [hostid], "filter": {"description": [description]},
+                                "output": ["triggerid"]}):
+        call("trigger.create", {
+            "description": description, "expression": f"last(/{service}/{SIGNATURE_KEY})>0", "priority": 2,
+            "tags": [{"tag": "service", "value": service}, {"tag": "metric", "value": SIGNATURE_KEY}],
+        })
+
+
+def preprocessing(kind, params):
+    return {"type": kind, "params": params, "error_handler": 0, "error_handler_params": ""}
+
+
+def ensure_item(hostid, items, key, name, kind, value_type, **params):
+    existing = items.get(key)
+    if existing:
+        tags = existing["tags"]
+        missing = [tag for tag in params.get("tags", []) if tag not in tags]
+        if missing:
+            call("item.update", {"itemid": existing["itemid"], "tags": tags + missing})
+        return existing["itemid"]
+    return call("item.create", {"hostid": hostid, "name": name, "key_": key, "type": kind,
+                                "value_type": value_type, **params})["itemids"][0]
 
 
 def create_stand_host(service, deps, groupid):
     existing = call("host.get", {"filter": {"host": [service]}, "output": ["hostid"]})
     if existing:
         hostid = existing[0]["hostid"]
-        ensure_log_item(hostid, service)
-        ensure_team_tag(hostid, service)
-        print(f"Хост {service} уже есть")
-        return
-    tags = [{"tag": "stand", "value": "test-server"}, {"tag": "team", "value": TEAMS[service]}]
-    if deps:
-        tags.append({"tag": "depends_on", "value": ",".join(deps)})
-    hostid = call("host.create", {"host": service, "groups": [{"groupid": groupid}], "tags": tags})["hostids"][0]
+        ensure_stand_tags(hostid, service, deps)
+    else:
+        tags = [{"tag": "stand", "value": "test-server"}, {"tag": "team", "value": TEAMS[service]}]
+        if deps:
+            tags.append({"tag": "depends_on", "value": ",".join(deps)})
+        hostid = call("host.create", {"host": service, "groups": [{"groupid": groupid}], "tags": tags})["hostids"][0]
     base = STAND_URL.format(service=service)
-    stream_tag = [{"tag": "advisor", "value": "stream"}]
-
-    call("item.create", {
-        "hostid": hostid, "name": "Здоровье", "key_": "testserver.health", "type": HTTP_AGENT, "value_type": CHAR,
-        "url": f"{base}/actuator/health", "status_codes": "200,503", "delay": "10s", "timeout": "3s",
-        "preprocessing": [{"type": JSONPATH, "params": "$.status", "error_handler": 0, "error_handler_params": ""}],
-    })
-    master = call("item.create", {
-        "hostid": hostid, "name": "Статус test-server (JSON)", "key_": "testserver.status", "type": HTTP_AGENT,
-        "value_type": TEXT, "url": f"{base}/chaos/status", "delay": "5s", "timeout": "3s", "history": "1d",
-    })["itemids"][0]
-    for name, key, units, prep_type, prep in [
-        ("Запросов в секунду", "testserver.rps", "rps", JSONPATH, "$.stats.requests"),
-        ("Доля 5xx", "testserver.error_rate", "", JAVASCRIPT, ratio("serverErrors")),
-        ("Доля 4xx", "testserver.client_error_rate", "", JAVASCRIPT, ratio("clientErrors")),
-        ("Средняя задержка", "testserver.latency", "ms", JSONPATH, "$.stats.avgLatencyMs"),
+    items = {i["key_"]: i for i in call("item.get", {"hostids": [hostid], "output": ["itemid", "key_"],
+                                                    "selectTags": ["tag", "value"]})}
+    ensure_item(hostid, items, "testserver.health", "Здоровье", HTTP_AGENT, CHAR,
+                url=f"{base}/actuator/health", status_codes="200,503", delay="10s", timeout="3s",
+                preprocessing=[preprocessing(JSONPATH, "$.status")])
+    status = ensure_item(hostid, items, "testserver.status", "Статус test-server (JSON)", HTTP_AGENT, TEXT,
+                         url=f"{base}/chaos/status", delay="5s", timeout="3s", history="1d")
+    for name, key, units, metric_kind, kind, expr in [
+        ("Запросов в секунду", "testserver.rps", "rps", "demand", JSONPATH, "$.stats.requests"),
+        ("Доля 5xx", "testserver.error_rate", "", "error_fraction", JAVASCRIPT, ratio("serverErrors")),
+        ("Доля 4xx", "testserver.client_error_rate", "", "error_fraction", JAVASCRIPT, ratio("clientErrors")),
+        ("Средняя задержка", "testserver.latency", "ms", "latency", JSONPATH, "$.stats.avgLatencyMs"),
+        ("Процесс запущен за последние 30 с", "testserver.recent_start", "", None, JAVASCRIPT,
+         "return Number(JSON.parse(value).uptimeSeconds < 30);"),
     ]:
-        call("item.create", {
-            "hostid": hostid, "name": name, "key_": key, "type": DEPENDENT, "master_itemid": master,
-            "value_type": FLOAT, "units": units, "tags": stream_tag,
-            "preprocessing": [{"type": prep_type, "params": prep, "error_handler": 0, "error_handler_params": ""}],
-        })
+        ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=status, units=units,
+                    tags=MODEL_TAGS + ([{"tag": "advisor.metric", "value": metric_kind}] if metric_kind else []),
+                    preprocessing=[preprocessing(kind, expr)])
+
+    prometheus = ensure_item(hostid, items, "testserver.prometheus", "Метрики процесса", HTTP_AGENT, TEXT,
+                             url=f"{base}/actuator/prometheus", delay="5s", timeout="3s", history="0")
+    for name, key, units, pattern, transforms in [
+        ("Загрузка CPU процесса", "testserver.cpu", "cores", "process_cpu_time_ns_total\nvalue\n",
+         [preprocessing(PER_SECOND, ""), preprocessing(MULTIPLIER, "0.000000001")]),
+        ("Использовано памяти в куче JVM", "testserver.heap", "B", 'jvm_memory_used_bytes{area="heap"}\nfunction\nsum', []),
+        ("Ошибок в логе в секунду", "testserver.log_errors", "eps", 'logback_events_total{level="error"}\nvalue\n',
+         [preprocessing(PER_SECOND, "")]),
+    ]:
+        ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=prometheus, units=units,
+                    tags=MODEL_TAGS, preprocessing=[preprocessing(PROMETHEUS, pattern)] + transforms)
+
+    score = ensure_item(hostid, items, ANOMALY_KEY, "Аномальность сервиса", TRAPPER, FLOAT, history="7d",
+                        tags=[{"tag": "advisor.output", "value": "anomaly"}])
+    graph = "Аномальность сервиса"
+    if not call("graph.get", {"hostids": [hostid], "filter": {"name": [graph]}, "output": ["graphid"]}):
+        call("graph.create", {"name": graph, "width": 900, "height": 200,
+                              "gitems": [{"itemid": score, "color": "2962A3"}]})
     triggers = [
-        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4),
-        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4),
-        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3),
-        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2),
-        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2),
+        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4, "down"),
+        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4, "no_data"),
+        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3, "server_errors"),
+        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2, "client_errors"),
+        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2, "latency"),
+        (f"{service}: аномальное сочетание метрик", f"min(/{service}/{ANOMALY_KEY},#2)>4", 2, "anomaly"),
     ]
-    call("trigger.create", [{"description": d, "expression": e, "priority": p,
-                             "tags": [{"tag": "service", "value": service}]} for d, e, p in triggers])
+    present = {t["description"] for t in call("trigger.get", {"hostids": [hostid], "output": ["description"]})}
+    missing = [{"description": d, "expression": e, "priority": p, "tags": [{"tag": "service", "value": service}, {"tag": "advisor.signal", "value": signal}]}
+               for d, e, p, signal in triggers if d not in present]
+    if missing:
+        call("trigger.create", missing)
     ensure_log_item(hostid, service)
+    ensure_signature_monitor(hostid, service)
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 
 
-def ensure_team_tag(hostid, service):
-    """Тег team нужен и на хостах, созданных прошлым запуском setup, — иначе оповещение не найдёт команду."""
-    tags = call("host.get", {"hostids": [hostid], "selectTags": "extend"})[0]["tags"]
-    if any(t["tag"] == "team" for t in tags):
-        return
-    call("host.update", {"hostid": hostid, "tags": tags + [{"tag": "team", "value": TEAMS[service]}]})
-    print(f"Хост {service}: добавлен тег team={TEAMS[service]}")
+def ensure_metric_trapper(source, kind, label):
+    hostid = source["hostid"]
+    key = f"advisor.{kind}[{source['itemid']}]"
+    fields = {"name": f"{label} · {source['name']}"[:255], "units": source["units"]}
+    found = call("item.get", {"hostids": [hostid], "filter": {"key_": key}, "selectTags": ["tag"],
+                              "output": ["itemid", "type", "value_type", "name", "units"]})
+    if found:
+        row = found[0]
+        if (int(row["type"]) != TRAPPER or int(row["value_type"]) != FLOAT
+                or not any(tag["tag"] == BASELINE_TAG for tag in row["tags"])):
+            raise RuntimeError(f"Ключ {key} на хосте {hostid} занят другим элементом")
+        if any(row[k] != v for k, v in fields.items()):
+            call("item.update", {"itemid": row["itemid"], **fields})
+        return row["itemid"]
+    return call("item.create", {"hostid": hostid, "key_": key, "type": TRAPPER, "value_type": FLOAT,
+                                "tags": [{"tag": BASELINE_TAG, "value": "baseline"}], **fields})["itemids"][0]
+
+
+def ensure_metric_graphs():
+    """Парные трапперы и график на хосте каждой числовой метрики с тегом advisor, включая существующие хосты."""
+    sources = call("item.get", {
+        "monitored": True, "filter": {"value_type": [FLOAT, UNSIGNED]},
+        "tags": [{"tag": "advisor", "operator": ITEM_TAG_EXISTS}, {"tag": BASELINE_TAG, "operator": ITEM_TAG_ABSENT}],
+        "output": ["itemid", "hostid", "name", "units"],
+    })
+    for source in sources:
+        itemid = source["itemid"]
+        norm = ensure_metric_trapper(source, "norm", "Норма")
+        ensure_metric_trapper(source, "deviation", "Отклонение")
+        graphs = call("graph.get", {"itemids": [norm], "output": ["graphid"], "selectGraphItems": ["itemid"]})
+        if not any(any(line["itemid"] == itemid for line in graph["gitems"]) for graph in graphs):
+            call("graph.create", {
+                "name": f"Advisor #{itemid} · {source['name']}"[:128], "width": 900, "height": 240,
+                "gitems": [{"itemid": itemid, "color": "2774A4", "sortorder": 0},
+                           {"itemid": norm, "color": "DF7800", "sortorder": 1}],
+            })
+
+
+def ensure_stand_tags(hostid, service, deps):
+    """Синхронизировать depends_on со схемой стенда, сохранив теги других настроек."""
+    existing = call("host.get", {"hostids": [hostid], "selectTags": ["tag", "value"]})[0]["tags"]
+    tags = [t for t in existing if t["tag"] != "depends_on"]
+    if not any(t["tag"] == "team" for t in tags):
+        tags.append({"tag": "team", "value": TEAMS[service]})
+    if deps:
+        tags.append({"tag": "depends_on", "value": ",".join(deps)})
+    if sorted((t["tag"], t["value"]) for t in tags) != sorted((t["tag"], t["value"]) for t in existing):
+        call("host.update", {"hostid": hostid, "tags": tags})
+        print(f"Хост {service}: обновлены теги стенда")
 
 
 def telegram_parameters():
@@ -330,9 +433,11 @@ def ensure_telegram_notifications():
 
 def main():
     global token
-    if RETENTION_TOKEN_FILE:
+    for path in (RETENTION_TOKEN_FILE, os.environ.get("TRIGGER_TUNING_TOKEN_FILE")):
+        if not path:
+            continue
         try:
-            with open(RETENTION_TOKEN_FILE, "x", encoding="ascii") as f:
+            with open(path, "x", encoding="ascii") as f:
                 f.write(secrets.token_urlsafe(32))
         except FileExistsError:
             pass
@@ -349,6 +454,7 @@ def main():
         groupid = ensure_group("test-server")
         for service, deps in STAND.items():
             create_stand_host(service, deps, groupid)
+    ensure_metric_graphs()
     print("Готово: http://localhost:8070 (Admin / zabbix) → Monitoring → Incident advisor")
 
 

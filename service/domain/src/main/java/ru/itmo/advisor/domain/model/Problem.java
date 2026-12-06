@@ -1,7 +1,9 @@
 package ru.itmo.advisor.domain.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Проблема Zabbix — одно срабатывание триггера. Инцидент объединяет связанные проблемы.
@@ -30,8 +32,40 @@ public record Problem(
                 e.time(), null);
     }
 
+    /** Use the exact Zabbix ID even when it exceeds JavaScript's safe integer range. */
+    @JsonProperty(value = "eventIdText", access = JsonProperty.Access.READ_ONLY)
+    public String eventIdText() {
+        return Long.toString(eventId);
+    }
+
     public boolean isOpen() {
         return resolvedAt == null;
+    }
+
+    public Problem recoveredAt(Instant time) {
+        return new Problem(eventId, triggerName, severity, hosts, tags, startedAt, time);
+    }
+
+    /** При наличии точного признака инсталляции переименование триггера не меняет связь. */
+    public Optional<Tag> signalTag() {
+        for (String key : List.of("itemid", "metric", "error_pattern")) {
+            var match = tag(key);
+            if (match.isPresent()) return match;
+        }
+        return Optional.empty();
+    }
+
+    public Optional<Tag> tag(String key) {
+        return tags.stream().filter(t -> key.equals(t.tag()) && t.value() != null && !t.value().isBlank()).findFirst();
+    }
+
+    public String signature() {
+        return signalTag().map(t -> t.tag() + "=" + t.value()).orElse("trigger=" + triggerName);
+    }
+
+    public boolean sameSignal(Problem other) {
+        return (signalTag().isPresent() || !triggerName.isBlank()) && signature().equals(other.signature())
+                && hostNames().stream().anyMatch(other.hostNames()::contains);
     }
 
     /** Технические имена хостов проблемы. */

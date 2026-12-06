@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import ru.itmo.advisor.app.incident.AnalysisService;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.FaultLabel;
@@ -30,7 +31,7 @@ import ru.itmo.advisor.domain.port.QualityEvaluator;
 @Service
 public class EvaluationRunService {
     public static final String SCOPE = "window_approximation";
-    public static final String METHODOLOGY = "time-overlap-v1";
+    public static final String METHODOLOGY = "time-overlap-v2";
     public static final int SCHEMA_VERSION = 1;
     public static final int MAX_LABELS = 1000;
     public static final int MAX_INCIDENTS = 1000;
@@ -92,13 +93,14 @@ public class EvaluationRunService {
         List<EvaluationRun.IncidentInput> inputs = incidentRows.stream()
                 .map(row -> new EvaluationRun.IncidentInput(row.id(), row.startedAt(), row.analysisStatus(),
                         row.analysisPresent(), completedAt(row.completedAt()),
-                        strings(row.rankedSourcesJson()), problems.getOrDefault(row.id(), List.of())))
+                        strings(row.rankedSourcesJson()), problems.getOrDefault(row.id(), List.of()),
+                        completedAt(row.firstCompletedAt()), row.algorithmVersion()))
                 .toList();
         List<Incident> incidents = inputs.stream().map(EvaluationRunService::toIncident).toList();
         // Work on copies: a mutable evaluator implementation must not alter the captured inputs.
         var report = evaluator.evaluate(new ArrayList<>(labels), new ArrayList<>(incidents), new TimeWindow(from, to));
         EvaluationRun run = new EvaluationRun(UUID.randomUUID(), Instant.now().truncatedTo(ChronoUnit.MICROS),
-                from, to, SCHEMA_VERSION, METHODOLOGY, SCOPE, labels, inputs, report);
+                from, to, SCHEMA_VERSION, METHODOLOGY, SCOPE, labels, inputs, report, AnalysisService.ALGORITHM_VERSION);
         repository.insert(run);
         return run;
     }
@@ -153,7 +155,7 @@ public class EvaluationRunService {
         AnalysisResult analysis = input.analysisPresent()
                 ? new AnalysisResult(null, List.of(), input.rankedSources().stream()
                         .map(host -> new Suspect(host, 0, null, List.of())).toList(), List.of(), List.of(), null,
-                        input.completedAt()) : null;
+                        input.completedAt(), null, null, List.of(), input.firstCompletedAt(), input.algorithmVersion()) : null;
         return new Incident(input.id(), 0, "", 0, List.of(), List.of(), input.startedAt(), null,
                 IncidentStatus.OPEN, analysisStatus(input.analysisStatus()), analysis, null, problems);
     }

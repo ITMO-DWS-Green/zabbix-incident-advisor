@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisResult;
-import ru.itmo.advisor.domain.model.AnalysisStatus;
+import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -18,6 +18,7 @@ import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.model.Suspect;
+import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.CauseSymptomPolicy;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.LogEvidenceExtractor;
@@ -37,6 +38,8 @@ import ru.itmo.advisor.domain.port.ZabbixWriter;
 public class AnalysisService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
+    /** Increment when the diagnosis pipeline changes. */
+    public static final String ALGORITHM_VERSION = "advisor-diagnosis-v1";
     public static final String COMMENT_PREFIX = "[incident-advisor] ";
 
     private final IncidentRepository incidents;
@@ -69,63 +72,61 @@ public class AnalysisService {
     }
 
     public void analyze(UUID incidentId) {
-        Incident incident = incidents.find(incidentId).orElse(null);
+        Incident incident = incidents.claimAnalysis(incidentId).orElse(null);
         if (incident == null) {
             return;
         }
-        incidents.setAnalysisStatus(incidentId, AnalysisStatus.RUNNING);
         AnalysisResult result;
         try {
             Instant now = clock.instant();
-            ServiceGraph graph = graphs.build(source.hosts());
-            IncidentContext context = source.load(incident, graph, now);
-            // #14: связи из логов дополняют граф, когда тегов нет; scope не расширяем,
-            // чтобы не перечитывать Zabbix — достроенные рёбра уточняют ранжирование в уже загруженном scope.
-            ServiceGraph enriched = graphs.build(source.hosts(), context.logs());
-            if (!enriched.equals(graph)) {
-                context = new IncidentContext(context.incident(), context.window(), enriched,
-                        context.scope(), context.metrics(), context.logs());
-            }
-            List<MetricDeviation> deviations = detector.detect(context);
+            boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
+            Instant asOf = historical ? incident.resolvedAt() : now;
+            var catalog = source.catalog(asOf, historical);
+            ServiceGraph graph = graphs.build(source.discover(catalog, asOf, incident));
+            var scope = incident.hostNames().stream().flatMap(h -> graph.neighbourhood(h, props.analysis().graphDepth()).stream())
+                    .distinct().toList();
+            var window = new TimeWindow(incident.startedAt().minus(props.analysis().lookback()), asOf);
+            var history = incidents.history(window, scope, incidentId);
+            IncidentContext raw = source.load(incident, graph, asOf, EpisodeAttribution.boundaries(history));
+            IncidentContext scoped = EpisodeAttribution.apply(raw, history, incidents, props.incident().mergeWindow(),
+                    props.analysis().graphDepth(), detector);
+            var evaluated = detector.assess(scoped);
+            List<MetricDeviation> deviations = evaluated.deviations();
+            var context = new IncidentContext(scoped.incident(), scoped.window(), scoped.graph(), scoped.scope(),
+                    scoped.metrics(), scoped.logs(), scoped.episode().withMetricAssessments(evaluated.assessments()));
             List<LogEvidence> logs = logExtractor.extract(context);
-            List<Suspect> suspects = ranker.rank(context, deviations, logs);
+            var calls = DependencyEvidence.observe(context, catalog, logs);
+            List<Suspect> suspects = DependencyEvidence.localize(context, deviations, logs, calls,
+                    ranker.rank(context, deviations, logs));
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
+            var graphSnapshot = graphs.withMetricCandidates(graph, deviations);
             Instant completedAt = clock.instant();
-            result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation, completedAt);
-            incidents.saveAnalysis(incidentId, result);
+            AnalysisResult previous = incident.analysis();
+            Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
+            result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
+                    completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
+            if (!incidents.saveAnalysis(incidentId, result)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
         } catch (RuntimeException e) {
             LOG.warn("Разбор инцидента {} не удался: {}", incidentId, e.getMessage(), e);
-            incidents.saveFailure(incidentId, e.getClass().getSimpleName() + ": " + e.getMessage());
+            incidents.saveFailure(incidentId, incident.revision(), e.getClass().getSimpleName() + ": " + e.getMessage());
             return;
         }
         afterAnalysis(incident, result);
     }
 
-    /**
-     * Проблема присоединилась к инциденту, который уже разобран: разбор не повторяем,
-     * только пишем его комментарием и к ней.
-     */
-    public void onProblemJoined(Incident incident, long eventId) {
-        if (incident.analysisStatus() == AnalysisStatus.DONE && incident.analysis() != null) {
-            comment(eventId, incident.analysis());
-        }
-    }
-
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */
     private void afterAnalysis(Incident incident, AnalysisResult result) {
-        // Перечитываем: пока шёл разбор, к инциденту могли присоединиться проблемы.
-        Incident analyzed = incidents.find(incident.id()).orElse(incident);
-        analyzed.problemEventIds().forEach(eventId -> comment(eventId, result));
+        incident.problemEventIds().forEach(eventId -> comment(eventId, result));
         try {
-            causes.causeOf(analyzed, incidents.findOpen()).ifPresent(cause -> {
-                zabbix.markSymptom(analyzed.problemEventId(), cause);
-                LOG.info("Проблема {} помечена симптомом {}", analyzed.problemEventId(), cause);
+            causes.causeOf(incident, incidents.findOpen()).ifPresent(cause -> {
+                zabbix.markSymptom(incident.problemEventId(), cause);
+                LOG.info("Проблема {} помечена симптомом {}", incident.problemEventId(), cause);
             });
         } catch (RuntimeException e) {
-            LOG.warn("Причина и симптомы для {} не записаны: {}", analyzed.problemEventId(), e.getMessage());
+            LOG.warn("Причина и симптомы для {} не записаны: {}", incident.problemEventId(), e.getMessage());
         }
     }
 

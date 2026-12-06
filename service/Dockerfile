@@ -7,8 +7,13 @@ RUN ./gradlew :app:bootJar --no-daemon -x test || \
     (sleep 30 && ./gradlew :app:bootJar --no-daemon -x test) || \
     (sleep 90 && ./gradlew :app:bootJar --no-daemon -x test)
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:21-jre AS runtime
 WORKDIR /opt/advisor
-COPY --from=build /src/app/build/libs/*.jar app.jar
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
+
+FROM runtime AS prebuilt
+COPY app.jar app.jar
+
+FROM runtime
+COPY --from=build /src/app/build/libs/*.jar app.jar

@@ -30,11 +30,19 @@ import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.domain.fixtures.CascadeFixture;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
+import ru.itmo.advisor.domain.model.CallObservation;
+import ru.itmo.advisor.domain.model.Diagnosis;
+import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricSeries;
+import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.Problem;
 import ru.itmo.advisor.domain.model.ServiceGraph;
+import ru.itmo.advisor.domain.model.Suspect;
+import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
@@ -88,6 +96,180 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void resolvedIncidentUsesTheCatalogAndHistoryAtRecoveryEvenOnReanalysis() {
+        var open = incident(46, "gateway", "5xx", START);
+        Instant end = START.plusSeconds(30);
+        incidents.createIfAbsent(open.withProblems(List.of(open.problems().getFirst().recoveredAt(end))));
+        FakeSource timeline = new FakeSource() {
+            @Override
+            public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+                assertThat(historical).isTrue();
+                assertThat(asOf).isEqualTo(end);
+                return super.catalog(asOf, historical);
+            }
+
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                assertThat(now).isEqualTo(end);
+                return super.load(i, graph, now);
+            }
+        };
+        service(timeline).analyze(open.id());
+        var first = incidents.find(open.id()).orElseThrow().analysis().graph();
+        assertThat(incidents.queueAnalysis(open.id())).isTrue();
+        service(timeline).analyze(open.id());
+        assertThat(incidents.find(open.id()).orElseThrow().analysis().graph()).isEqualTo(first);
+        assertThat(first.asOf()).isEqualTo(end);
+        assertThat(first.edges()).allMatch(edge -> !edge.observedAt().isAfter(end));
+    }
+
+    @Test
+    void storesSourceWithHealthSignalAndTwoAddressedClientsWithoutTargetTelemetry() {
+        var open = incident(48, "ledger", "availability check", START);
+        var p = open.problems().getFirst();
+        var outage = open.withProblems(List.of(new Problem(p.eventId(), p.triggerName(), p.severity(), p.hosts(),
+                List.of(new Tag("advisor.signal", "down")), START, null)));
+        incidents.createIfAbsent(outage);
+
+        service(new FakeSource() {
+            @Override
+            public List<ServiceGraphProvider.HostInfo> hosts() {
+                return List.of("ledger", "frontend", "worker", "unrelated").stream()
+                        .map(h -> new ServiceGraphProvider.HostInfo(h, h, List.of(), List.of())).toList();
+            }
+
+            @Override
+            public ServiceGraphProvider.Input discover(ServiceGraphProvider.Catalog catalog, Instant asOf, List<String> hosts) {
+                var calls = List.of("frontend", "worker").stream().map(h ->
+                        new ServiceGraphProvider.Call(h, "ledger", START, h + "-log")).toList();
+                return new ServiceGraphProvider.Input(asOf, catalog, calls, List.of(), List.of());
+            }
+
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(START.minusSeconds(900), now);
+                var logs = List.of("frontend", "worker").stream().map(h -> {
+                    var stream = IncidentFixtures.logSeries(h, List.of(
+                            new LogSeries.Line(START, "ERROR downstream ledger unreachable", null, null),
+                            new LogSeries.Line(START.plusSeconds(8), "ERROR downstream ledger unreachable", null, null)));
+                    return new LogSeries(stream.item(), stream.lines(),
+                            List.of(new TimeWindow(window.from(), START.minusSeconds(330))));
+                }).toList();
+                return context(i, window, graph, List.of("ledger", "frontend", "worker"), List.of(), logs);
+            }
+        }).analyze(outage.id());
+
+        var result = incidents.find(outage.id()).orElseThrow().analysis();
+        assertThat(result.diagnosis()).isEqualTo(new Diagnosis(Diagnosis.Kind.SERVICE, "ledger", List.of()));
+        assertThat(result.graph().edges()).hasSize(2).allMatch(e -> e.target().equals("ledger")
+                && e.source() == GraphSnapshot.Source.ADDRESSED_LOG);
+        assertThat(result.callObservations()).extracting(CallObservation::caller)
+                .containsExactlyInAnyOrder("frontend", "worker");
+        assertThat(result.suspects().getFirst().hypothesis().telemetry()).isEqualTo(Suspect.Telemetry.NO_DATA);
+        assertThat(result.explanation().details()).contains("frontend", "worker", "нет метрик и логов ledger");
+    }
+
+    @Test
+    void changingFirstBurstCannotChangeSourceOrOnsetOfSecondEpisode() {
+        Instant firstStart = START.minusSeconds(420), recovery = START.minusSeconds(300), repeat = START.minusSeconds(180);
+        var old = incident(930, "orders", "timeout", firstStart);
+        incidents.createIfAbsent(old.withProblems(List.of(old.problems().getFirst().recoveredAt(recovery))));
+        var current = incident(931, "orders", "timeout", repeat);
+        incidents.createIfAbsent(current);
+
+        class Replay extends FakeSource {
+            boolean includeBurst = true;
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(repeat.minusSeconds(900), now);
+                var lines = new ArrayList<LogSeries.Line>();
+                if (includeBurst) {
+                    for (int n = 0; n < 100; n++) lines.add(new LogSeries.Line(firstStart.plusSeconds(n),
+                            "ERROR Timeout on request " + n, null, null));
+                }
+                lines.add(new LogSeries.Line(repeat.plusSeconds(5), "ERROR Timeout on request 222", null, null));
+                var metrics = List.of(IncidentFixtures.sustainedChange("database", "latency", window,
+                        repeat.minusSeconds(20), 10, 200));
+                return context(i, window, graph, List.of("database", "orders", "gateway"), metrics,
+                        List.of(IncidentFixtures.logSeries("orders", lines)));
+            }
+        }
+        var source = new Replay();
+        var analysis = service(source);
+        analysis.analyze(current.id());
+        var with = incidents.find(current.id()).orElseThrow().analysis();
+        assertThat(with.topSuspect()).isEqualTo("database");
+        assertThat(with.suspects().getFirst().firstDeviationAt()).isEqualTo(repeat.minusSeconds(20));
+        assertThat(with.logEvidence()).singleElement().satisfies(l -> assertThat(l.firstSeen()).isEqualTo(repeat.plusSeconds(5)));
+        assertThat(with.episode().contextOnly()).anyMatch(s -> s.incidentId().equals(old.id()) && s.observations() == 100);
+        assertThat(with.episode().previous()).singleElement().satisfies(r -> assertThat(r.incidentId()).isEqualTo(old.id()));
+        assertThat(with.explanation().details()).contains(old.id().toString(), "Только контекст", "timeout");
+        source.includeBurst = false;
+        assertThat(incidents.queueAnalysis(current.id())).isTrue();
+        analysis.analyze(current.id());
+        var without = incidents.find(current.id()).orElseThrow().analysis();
+        assertThat(without.suspects()).isEqualTo(with.suspects());
+        assertThat(without.logEvidence()).isEqualTo(with.logEvidence());
+        assertThat(without.deviations()).isEqualTo(with.deviations());
+    }
+
+    @Test
+    void confirmedLateOnsetReachesRankingAndLabelledEvaluation() {
+        var current = incident(933, "database", "latency high", START);
+        var onset = START.minus(Duration.ofHours(6));
+        incidents.createIfAbsent(current);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var history = new TimeWindow(MetricSeries.referenceBefore(START).from(), START.minusSeconds(900));
+                var window = new TimeWindow(history.to(), now);
+                var early = IncidentFixtures.metricSeries("database", "latency", history, Duration.ofMinutes(1),
+                        t -> t.isBefore(onset) ? 100 : 400);
+                var raw = IncidentFixtures.metricSeries("database", "latency", window, Duration.ofMinutes(1), t -> 400);
+                var series = new MetricSeries(raw.item(), raw.points(), List.of(), early.points(), List.of(), false);
+                return context(i, window, graph, List.of("database"), List.of(series), List.of());
+            }
+        }).analyze(current.id());
+        var saved = incidents.find(current.id()).orElseThrow();
+        assertThat(saved.analysis().suspects()).singleElement().satisfies(s -> {
+            assertThat(s.host()).isEqualTo("database");
+            assertThat(s.firstDeviationAt()).isEqualTo(onset);
+        });
+        var label = IncidentFixtures.fault("109", "late", "LATENCY", "database", onset, Duration.ofHours(7));
+        var score = new TimeOverlapEvaluator().evaluate(List.of(label), List.of(saved));
+        assertThat(score.sourceCorrect()).isOne();
+        assertThat(score.sourceInTop3()).isOne();
+    }
+
+    @Test
+    void coldMetricKeepsReasonInSavedResultAndDoesNotNameTheTriggerHostAsSource() {
+        var current = incident(932, "database", "latency", START);
+        incidents.createIfAbsent(current);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                var window = new TimeWindow(START.minusSeconds(900), now);
+                var series = IncidentFixtures.metricSeries("database", "latency", new TimeWindow(START, now),
+                        Duration.ofSeconds(10), t -> 400);
+                return context(i, window, graph, List.of("database"), List.of(series), List.of());
+            }
+        }).analyze(current.id());
+        var result = incidents.find(current.id()).orElseThrow().analysis();
+        var report = result.episode().metricAssessments().getFirst();
+        assertThat(report.status()).isEqualTo(MetricAssessment.Status.INSUFFICIENT_DATA);
+        assertThat(result.explanation().details()).contains(report.reason());
+        assertThat(result.explanation().summary()).contains("Источник не определён");
+        assertThat(result.topSuspect()).isNull();
+        assertThat(result.suspects()).isEmpty();
+        assertThat(result.deviations()).isEmpty();
+        var label = IncidentFixtures.fault("109", "cold", "LATENCY", "database", START, Duration.ofHours(1));
+        var score = new TimeOverlapEvaluator().evaluate(List.of(label), incidents.findAll());
+        assertThat(score.faults()).isOne();
+        assertThat(score.sourceCorrect()).isZero();
+        assertThat(score.sourceInTop3()).isZero();
+    }
+
+    @Test
     void failureIsStoredAndDoesNotThrow() {
         Incident incident = incident(43, "gateway", "x", START);
         incidents.createIfAbsent(incident);
@@ -137,8 +319,8 @@ class AnalysisServiceTest {
             return explanation;
         };
 
-        service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)))
-                .analyze(incident.id());
+        var service = service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)));
+        service.analyze(incident.id());
 
         var analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
@@ -155,6 +337,16 @@ class AnalysisServiceTest {
         assertThat(report.rows().getFirst().timeToAnswer()).isEqualTo(Duration.ofSeconds(150));
         assertThat(comments).hasSize(1);
         assertThat(time.get()).isEqualTo(contextTime.plusSeconds(67));
+        assertThat(analyzed.analysis().firstCompletedAt()).isEqualTo(contextTime.plusSeconds(30));
+        assertThat(analyzed.analysis().algorithmVersion()).isNotBlank();
+
+        assertThat(incidents.queueAnalysis(incident.id())).isTrue();
+        service.analyze(incident.id());
+        var reanalyzed = incidents.find(incident.id()).orElseThrow();
+        assertThat(reanalyzed.analysis().completedAt()).isAfter(analyzed.analysis().completedAt());
+        assertThat(reanalyzed.analysis().firstCompletedAt()).isEqualTo(analyzed.analysis().firstCompletedAt());
+        assertThat(new TimeOverlapEvaluator().evaluate(List.of(fault), List.of(reanalyzed)).meanTimeToAnswer())
+                .isEqualTo(Duration.ofSeconds(150));
     }
 
     private AnalysisService service(ContextSource source) {
@@ -189,6 +381,15 @@ class AnalysisServiceTest {
     static class FakeSource implements ContextSource {
 
         @Override
+        public ServiceGraphProvider.Catalog catalog(Instant asOf, boolean historical) {
+            return new ServiceGraphProvider.Catalog(asOf, hosts());
+        }
+
+        @Override
+        public ServiceGraphProvider.Input discover(ServiceGraphProvider.Catalog catalog, Instant asOf, List<String> hosts) {
+            return new ServiceGraphProvider.Input(asOf, catalog, List.of(), List.of(), List.of());
+        }
+
         public List<ServiceGraphProvider.HostInfo> hosts() {
             return CascadeFixture.HOSTS;
         }

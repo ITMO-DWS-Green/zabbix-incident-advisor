@@ -8,7 +8,16 @@ import java.util.List;
  *
  * @param reasons почему он под подозрением — короткие фразы для объяснения
  */
-public record Suspect(String host, double score, Instant firstDeviationAt, List<String> reasons) {
+public record Suspect(String host, double score, Instant firstDeviationAt, List<String> reasons,
+                      Hypothesis hypothesis) {
+
+    public enum Location { SERVICE, PATH, INSUFFICIENT_DATA }
+    public enum Telemetry { NO_DATA, OBSERVED, DIRECT_SIGNAL }
+    public record Hypothesis(Location location, String target, Telemetry telemetry, List<String> alternatives) { }
+
+    public Suspect(String host, double score, Instant firstDeviationAt, List<String> reasons) {
+        this(host, score, firstDeviationAt, reasons, null);
+    }
 
     public Suspect {
         reasons = reasons == null ? List.of() : List.copyOf(reasons);

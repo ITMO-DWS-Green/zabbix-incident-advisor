@@ -22,12 +22,15 @@ class IncidentsView extends CController {
 	}
 
 	protected function doAction(): void {
+		$noise = $this->getAction() === 'incidentadvisor.noise';
 		$response = new CControllerResponseData([
+			'noise' => $noise,
 			'csrf_token' => CCsrfTokenHelper::get('incidentadvisor.api.post'),
+			'can_tune_triggers' => ServiceClient::canTuneTriggers(),
 			'can_manage_retention' => $this->getUserType() >= USER_TYPE_ZABBIX_ADMIN,
 			'can_write' => $this->getUserType() >= USER_TYPE_ZABBIX_USER
 		]);
-		$response->setTitle(_('Incident advisor'));
+		$response->setTitle($noise ? 'Шумные триггеры' : _('Incident advisor'));
 		$this->setResponse($response);
 	}
 }

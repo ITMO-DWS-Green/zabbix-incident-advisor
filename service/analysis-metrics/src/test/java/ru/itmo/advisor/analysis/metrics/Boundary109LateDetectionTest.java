@@ -15,15 +15,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.IncidentContext;
+import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.MetricBasis;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 
-/**
- * #109 — позднее обнаружение. Сбой открыт давно (например, 48 ч), поэтому чистой базовой линии
- * в окне разбора нет. Детектор не должен выдумывать ложный переход по зашумлённой базе; в итоге
- * разбор честно сообщает «недостаточно данных» (AnswerKind.INSUFFICIENT_DATA), а не ложный источник.
- */
+/** Отложенные примеры #113. При позднем триггере локальное окно может целиком содержать сбой. */
 class Boundary109LateDetectionTest {
 
     private final RobustDeviationDetector detector = new RobustDeviationDetector();
@@ -33,7 +30,9 @@ class Boundary109LateDetectionTest {
         // Всё окно 400 — чистой истории нет, сбой начался раньше окна.
         MetricSeries flat = metricSeries("database", "Задержка", WINDOW, Duration.ofSeconds(10), t -> 400.0);
 
-        assertThat(detector.detect(context(List.of(flat)))).isEmpty();
+        var result = detector.assess(context(List.of(flat)));
+        assertThat(result.deviations()).isEmpty();
+        assertThat(result.assessments().getFirst().status()).isEqualTo(MetricAssessment.Status.INSUFFICIENT_DATA);
     }
 
     @Test
@@ -43,7 +42,9 @@ class Boundary109LateDetectionTest {
         MetricSeries flat = metricSeries("database", "Задержка", WINDOW, Duration.ofSeconds(10), t -> 400.0);
         MetricSeries series = new MetricSeries(flat.item(), flat.points(), hourlyTrends(faultStart));
 
-        assertThat(detector.detect(context(List.of(series)))).singleElement().satisfies(d -> {
+        var result = detector.assess(context(List.of(series)));
+        assertThat(result.assessments().getFirst().onsetResolution()).isEqualTo(MetricAssessment.Resolution.HOUR);
+        assertThat(result.deviations()).singleElement().satisfies(d -> {
             assertThat(d.host()).isEqualTo("database");
             assertThat(d.expected()).isCloseTo(100, within(1.0));
             assertThat(d.actual()).isCloseTo(400, within(1.0));

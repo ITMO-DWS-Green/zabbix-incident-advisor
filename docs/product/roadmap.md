@@ -1,32 +1,18 @@
 # Дорожная карта
 
-Всего 4 спринта, зачётный — в январе. Спринт 1 позади (своя система мониторинга, см. [архив](../archive/log-collector-sprint-1/README.md)), на расширение остаются три. Задачи — в [Issues](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues), спринты — milestones. Идеи взяты из документа «Расширение Zabbix · 25 идей по приоритету» (26.10.2026); номер идеи — её место в очереди.
+Команда разрабатывает расширение Zabbix за четыре спринта. Материалы первого спринта со своей системой мониторинга сохранены в [архиве](../archive/log-collector-sprint-1/README.md). Актуальный состав работ виден в [задачах GitHub](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues). Номер идеи в названии старой задачи соответствует исходной очереди из 25 идей.
 
-**Сценарий защиты:** включили сбой на test-server → сработал триггер в Zabbix → расширение назвало источник и доказало это данными → разбор пришёл в Telegram → показали точность на десятках прогонов.
-
-| Спринт | Срок | Фокус |
+| Спринт | Срок | Результат |
 |---|---|---|
-| 1 | 01.10–23.10 | Команда, требования, аналоги, инфраструктура — сделан в log-collector |
-| 2 | до 27.11 | Подготовка и сквозной путь |
-| 3 | до 18.12 | Настоящий разбор и точность |
-| 4 | до 22.01 | Карточка, отчёт о точности, демо, защита |
+| 1 | 01.10–23.10 | Команда, требования, аналоги и инфраструктура в log-collector |
+| 2 | до 27.11 | Сквозной путь от проблемы Zabbix до разбора и уведомления |
+| [3](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/milestone/7) | до 18.12 | Улучшенный алгоритм определения источника с независимой проверкой; основные возможности: мессенджеры и LLM |
+| [4](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/milestone/8) | до 22.01 | Карточка, страница точности, эксплуатационные доработки и защита на принятой версии |
 
-```mermaid
-gantt
-  dateFormat YYYY-MM-DD
-  axisFormat %d.%m
-  section Спринт 2
-  Подготовка и сквозной путь :s2, 2026-10-27, 2026-11-27
-  section Спринт 3
-  Разбор и точность :s3, 2026-11-28, 2026-12-18
-  section Спринт 4
-  Карточка, отчёт, демо :s4, 2026-12-19, 2027-01-22
-```
-
-Приоритеты: **P1** — без этого спринт не закрыть, **P2** — важно, делаем после P1, **P3** — можно сдвинуть в следующий спринт. Порядок в таблицах — порядок, в котором берём задачи; он же записан в описании milestone.
+**P1** обозначает обязательный результат спринта, **P2** — следующую по важности работу, **P3** — доработку с более низким приоритетом.
 
 ## Спринт 2 · до 27.11 · подготовка и сквозной путь
-Цель: требования и архитектура согласованы, проблема в Zabbix доходит до Telegram через наш сервис, пусть пока с простым разбором.
+Исходная цель спринта — согласовать требования и архитектуру и довести проблему из Zabbix до Telegram с базовым разбором. Открытая работа по критериям [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) перешла в спринт 3; нефункциональные требования [#38](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/38) закрыты в milestone «Спринт 4».
 
 Сделано в каркасе: стенд одной командой, клиент API, приём коннектора, карта связей по тегам, базовый разбор и комментарий в Zabbix, БД и приём разметки, модуль интерфейса, карточка с таймлайном ([#44](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/44)–[#52](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/52)).
 
@@ -44,37 +30,70 @@ gantt
 | 10 | [#41](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/41) | P3 | Догон пропущенных событий |
 | 11 | [#39](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/39) | P3 | test-server отправляет в сервис только разметку |
 
-## Спринт 3 · до 18.12 · настоящий разбор
-| # | Задача | Приоритет | Что |
-|---|---|---|---|
-| 1 | [#8](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/8) | P1 | Отклонения метрик (FR-05, идея 1) |
-| 2 | [#9](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/9) | P1 | Ранжирование подозреваемых с учётом карты связей (FR-05, идея 1) |
-| 3 | [#15](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/15) | P1 | Точность и сравнение с базовым подходом (FR-09, FR-10, идея 7) |
-| 4 | [#10](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/10) | P1 | Доказательства из логов (FR-06, идея 2) |
-| 5 | [#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11) | P2 | Объяснение и полный разбор в комментарии (FR-07, идея 3) |
-| 6 | [#12](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/12) | P3 | Маскирование и журнал LLM (идея 4) |
+## Спринт 3 · до 18 декабря · алгоритм и основные возможности
 
-## Спринт 4 · до 22.01 · интерфейс и защита
-| # | Задача | Приоритет | Что |
-|---|---|---|---|
-| 1 | [#42](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/42) | P1 | Страница точности и прогоны всех плейбуков (FR-12) |
-| 2 | [#7](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/7) | P1 | Демо и презентация |
-| 3 | [#43](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/43) | P1 | README и документация к защите |
-| 4 | [#13](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/13) | P2 | Карточка: графики, ссылки, логи (FR-11, идея 5) |
-| 5 | [#14](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/14) | P3 | Карта связей не только из тегов (идея 6) |
+На встрече с заказчиком после защиты спринта 2 решили вести спринт по двум направлениям:
+1. **Алгоритм** — разобраться в работе определения источника и улучшить его (Евгений Матеюк, Роман Макеев).
+2. **Основные возможности** — довести подключение мессенджеров и LLM (Вячеслав Ищенко, Михаил Бочаров).
 
-## Если успеем — по порядку (метка `очередь 2`)
+Задачи по LLM ([#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11), [#12](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/12), [#22](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/22)) перенесены сюда из спринта 4. Критерии приёмки [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) и итоговая проверка [#113](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/113) связывают оба направления.
+
+### Алгоритм определения источника
+
+| Задача | Приоритет | Кто | Результат | Статус |
+|---|---|---|---|---|
+| [#108](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/108) Эпизоды и происхождение данных | P1 | Евгений | Разные сбои — разные эпизоды, данные прошлого эпизода помечены | сделано |
+| [#14](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/14) Карта зависимостей | P1 | Евгений | Направленные связи из тегов, адресных логов и span, у ребра есть происхождение | сделано |
+| [#110](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/110) Рост ошибок в логах | P1 | Роман | Значимый рост, включая двукратный, с поправкой на трафик | сделано |
+| [#111](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/111) Косвенные доказательства | P1 | Роман | Молчащая зависимость по ошибкам клиентов | сделано |
+| [#109](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/109) Устойчивая норма метрик | P1 | Евгений | Норма по здоровым интервалам, явный исход для длительного сбоя и пропусков истории | в работе |
+| [#121](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/121) Локализация на разных топологиях | P1 | Роман | Вывод не зависит от имён и порядка хостов; разбор 50 кейсов | в работе |
+| [#112](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/112) Рейтинг и неопределённость | P1 | Роман | Один источник, несколько версий или «недостаточно данных» — согласованно в API и комментарии | в работе |
+| [#19](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/19), [#20](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/20), [#24](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/24) Новые ошибки в логах, шумные триггеры, покрытие мониторинга | P2 | Евгений | Дополнительные сигналы для разбора и инженера | на ревью |
+
+### Мессенджеры и LLM
+
+| Задача | Приоритет | Кто | Результат | Статус |
+|---|---|---|---|---|
+| [#127](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/127) Доставка в настоящий Telegram | P1 | Вячеслав | Разбор реального сбоя приходит в чат команды, настройка по инструкции | в работе |
+| [#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11) Объяснение с проверкой фактов | P1 | Михаил Бочаров | Пересказ разбора через LLM без выдуманных фактов | в работе |
+| [#22](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/22) Выбор LLM, включая локальную | P1 | Михаил Бочаров | Провайдер выбирается в настройках, локальная модель поддержана | в работе |
+| [#12](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/12) Маскирование и журнал LLM | P2 | — | Маскирование данных и журнал запросов видны и проверены | запланировано |
+| [#128](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/128) Второй мессенджер | P2 | — | Мессенджер согласован с заказчиком, разбор приходит и туда | запланировано |
+
+### Качество и приёмка
+
+| Задача | Приоритет | Кто | Результат | Статус |
+|---|---|---|---|---|
+| [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) Критерии приёмки | P1 | Михаил Катан | Метрики, пороги, знаменатели и наборы сценариев согласованы до подбора параметров | на согласовании |
+| [#15](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/15) Измерение качества | P1 | Вячеслав | Прогон плейбуков, сравнение с первым триггером, сохраняемый отчёт | в работе |
+| [#113](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/113) Итоговая проверка | P1 | Вячеслав | Независимые прогоны закреплённой версии `main` с разбором ошибок | после заморозки алгоритма |
+| [#83](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/83) Комментарий при недоступности Zabbix | P1 | Михаил Катан | Разбор не теряется, если Zabbix временно недоступен | в работе |
+
+Спринт завершён, когда на независимом наборе сценариев измерены правильные локализации, ошибочные уверенные ответы, пропуски и неопределённость, а разбор с пересказом LLM доходит до настоящего Telegram-чата. Пороги 70% top-1 и 90% top-3 остаются черновыми до решения по [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2). На защите спринта [#63](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/63) команда показывает измеренные результаты.
+
+## Спринт 4 · до 22 января · применение результатов и защита
+
+Вход спринта — версия и примеры разборов из [#113](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/113). Карточка и экран точности используют сохранённые результаты алгоритма.
+
+| Приоритет | Задачи | Что получает пользователь |
+|---|---|---|
+| P1 | [#42](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/42), [#7](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/7), [#43](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/43) | Страница с принятыми результатами прогонов, воспроизводимое демо и материалы к защите |
+| P1 | [#34](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/34), [#82](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/82) | Рабочая конфигурация доступа и доступ к карточке из модуля |
+| P2 | [#13](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/13), [#16](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/16) | Карта и границы эпизодов в карточке, связь «причина — симптом» в Zabbix |
+| P2 | [#85](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/85) | Документация по фактическим возможностям |
+
+Для встречи [#64](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/64) используются отчёт, ограничения и примеры из третьего спринта.
+
+## Дополнительные идеи вне обязательной приёмки MVP (метка `очередь 2`)
 | Идея | Задача | Требование |
 |---|---|---|
-| 8. Причина и симптомы | [#16](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/16) | FR-15 |
 | 13. Оценка разбора инженером | [#21](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/21) | FR-17 |
 | 10. Похожие прошлые инциденты | [#18](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/18) | FR-16 |
-| 14. Выбор LLM, включая локальную | [#22](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/22) | FR-14 |
-| 11. Новые типы ошибок в логах | [#19](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/19) | — |
-| 12. Шумные триггеры | [#20](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/20) | — |
 | 15. Черновик пост-мортема | [#23](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/23) | — |
-| 16. Покрытие мониторинга | [#24](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/24) | — |
+
+Идеи 11, 12, 14 и 16 ([#19](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/19), [#20](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/20), [#22](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/22), [#24](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/24)) взяты в спринт 3.
 
 ## После защиты
 - Метка `очередь 3` — идеи 17–25 ([#25](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/25)–[#33](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/33)): тюнинг порогов, норма метрики и ML по группе метрик (FR-13), оценка влияния, группировка, новые триггеры, сводка за смену, подавление ожидаемых отклонений, виджет.
-- Метка `эксплуатация` — [#34](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/34)–[#37](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/37): установка в чужой Zabbix.
+- Метка `эксплуатация` — [#35](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/35) и [#37](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/37). Боевая конфигурация [#34](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/34) входит в спринт 4, настройка хранения [#36](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/36) уже реализована.
