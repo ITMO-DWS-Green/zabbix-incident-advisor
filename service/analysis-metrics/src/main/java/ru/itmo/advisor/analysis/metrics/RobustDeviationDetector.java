@@ -1,180 +1,387 @@
 package ru.itmo.advisor.analysis.metrics;
 
+import static ru.itmo.advisor.analysis.metrics.MetricBaseline.MIN_POINTS;
+import static ru.itmo.advisor.analysis.metrics.MetricBaseline.THRESHOLD;
+import static ru.itmo.advisor.analysis.metrics.MetricBaseline.coverage;
+import static ru.itmo.advisor.analysis.metrics.MetricBaseline.median;
+import static ru.itmo.advisor.analysis.metrics.MetricBaseline.seconds;
+
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+import ru.itmo.advisor.analysis.metrics.MetricBaseline.Level;
+import ru.itmo.advisor.analysis.metrics.MetricBaseline.Reference;
+import ru.itmo.advisor.analysis.metrics.MetricBaseline.Seasonal;
 import ru.itmo.advisor.domain.model.IncidentContext;
+import ru.itmo.advisor.domain.model.MetricAssessment;
+import ru.itmo.advisor.domain.model.MetricAssessment.Phase;
+import ru.itmo.advisor.domain.model.MetricAssessment.Resolution;
+import ru.itmo.advisor.domain.model.MetricAssessment.Status;
 import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
+import ru.itmo.advisor.domain.model.MetricSeries.Point;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 
-/** Median/MAD baseline; three consecutive, same-direction outliers confirm an onset. */
+/** Median/MAD relative to an episode-anchored reference. Only confirmed runs enter ranking. */
 public final class RobustDeviationDetector implements MetricDeviationDetector {
-    // Zabbix's trigger can lag behind the actual fault. Never train on this interval.
     public static final Duration LEAD = IncidentContext.MAX_TRIGGER_LEAD;
-    private static final int MIN_BASELINE = 5;
+    private static final String VERSION = "median-mad/2";
     private static final int RUN = 3;
-    private static final double THRESHOLD = 3.5;
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
-        return detect(context.metrics(), context.window(), context.symptomStart());
+        return assess(context).deviations();
     }
 
-    /** Evaluate an explicit reference/observation split, including causal replays without a trigger event. */
+    @Override
+    public Result assess(IncidentContext context) {
+        return assess(context.metrics(), context.window(), context.incident().startedAt(), context.symptomStart(), context);
+    }
+
+    /** Evaluate an explicit reference/observation split in a replay with no trigger. */
     public List<MetricDeviation> detect(List<MetricSeries> metrics, TimeWindow window, Instant split) {
-        List<MetricDeviation> result = new ArrayList<>();
-        for (MetricSeries series : metrics) {
-            // Duplicate timestamps cannot confirm persistence. Sorting is defensive for custom sources.
-            Map<Instant, MetricSeries.Point> unique = new TreeMap<>();
-            series.points().stream().filter(p -> window.contains(p.time()))
-                    .forEach(p -> unique.putIfAbsent(p.time(), p));
-            List<MetricSeries.Point> baseline = unique.values().stream()
-                    .filter(p -> p.time().isBefore(split) && Double.isFinite(p.value())).toList();
-            if (baseline.size() < MIN_BASELINE) {
-                continue;
-            }
-            Baseline raw = baseline(baseline);
-            Seasonal seasonal = new Seasonal(series.trends(), split);
-            List<MetricSeries.Point> residuals = baseline.stream().filter(p -> seasonal.at(p.time()) != null)
-                    .map(p -> new MetricSeries.Point(p.time(), p.value() - seasonal.at(p.time()).center())).toList();
-            Baseline residual = residuals.size() >= MIN_BASELINE ? baseline(residuals) : null;
-            double maxGap = 3 * cadence(baseline);
-            MetricSeries.Point first = null, previous = null;
-            int count = 0, direction = 0;
-            double firstExpected = 0, runStrength = 0;
-            for (MetricSeries.Point point : unique.values()) {
-                if (point.time().isBefore(split)) {
-                    continue;
-                }
-                Stats slot = residual == null ? null : seasonal.at(point.time());
-                double expected = slot == null ? raw.expected(point.time()) : slot.center() + residual.expected(point.time());
-                double spread = slot == null ? raw.spread() : Math.max(residual.spread(), slot.spread());
-                double scale = Math.max(spread, Math.max(Math.abs(expected) * 0.05, 1e-9));
-                double z = (point.value() - expected) / scale;
-                if (!Double.isFinite(z) || Math.abs(z) <= THRESHOLD) {
-                    first = null;
-                    previous = null;
-                    count = 0;
-                    continue;
-                }
-                int sign = z > 0 ? 1 : -1;
-                if (first == null || sign != direction
-                        || Duration.between(previous.time(), point.time()).toMillis() / 1000.0 > maxGap) {
-                    first = point;
-                    firstExpected = expected;
-                    count = 0;
-                    direction = sign;
-                    runStrength = Double.POSITIVE_INFINITY;
-                }
-                previous = point;
-                count++;
-                runStrength = Math.min(runStrength, Math.abs(z));
-                if (count == RUN) {
-                    result.add(new MetricDeviation(series.item().host(), series.item().itemId(),
-                            series.item().name(), series.item().units(), firstExpected, first.value(),
-                            first.time(), runStrength));
-                    break;
-                }
-            }
+        return assess(metrics, window, split, split, null).deviations();
+    }
+
+    private Result assess(List<MetricSeries> metrics, TimeWindow window, Instant trigger, Instant split,
+                          IncidentContext context) {
+        List<MetricDeviation> deviations = new ArrayList<>();
+        List<MetricAssessment> reports = new ArrayList<>();
+        var demand = new java.util.HashMap<String, Map<Long, Double>>();
+        metrics.stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
+            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new java.util.HashMap<>());
+            s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
+        });
+        for (var series : metrics) {
+            var evaluation = new Evaluation(context, series, window, trigger, split, demand.getOrDefault(series.item().host(), Map.of()));
+            var outcome = evaluation.evaluate();
+            if (outcome.run() != null) deviations.add(evaluation.deviation(outcome.run()));
+            reports.add(evaluation.report(outcome));
         }
-        result.sort(Comparator.comparing(MetricDeviation::startedAt)
+        deviations.sort(Comparator.comparing(MetricDeviation::startedAt)
                 .thenComparing(MetricDeviation::host).thenComparing(MetricDeviation::itemId));
-        return result;
+        return new Result(List.copyOf(deviations), List.copyOf(reports));
     }
 
-    /** Bounded Theil–Sen slope: a few historical outliers do not turn a ramp into a fault. */
-    private static Baseline baseline(List<MetricSeries.Point> points) {
-        Instant anchor = points.get(points.size() / 2).time();
-        List<MetricSeries.Point> sample = new ArrayList<>();
-        int count = Math.min(32, points.size());
-        for (int i = 0; i < count; i++) sample.add(points.get(i * (points.size() - 1) / (count - 1)));
-        List<Double> slopes = new ArrayList<>();
-        for (int i = 0; i < sample.size(); i++) {
-            for (int j = i + 1; j < sample.size(); j++) {
-                double seconds = seconds(sample.get(i).time(), sample.get(j).time());
-                double slope = (sample.get(j).value() - sample.get(i).value()) / seconds;
-                if (seconds > 0 && Double.isFinite(slope)) slopes.add(slope);
+    private record Run(Point first, Level expected, double strength, Resolution resolution) { }
+    private record Outcome(Status status, String reason, Run run) {
+        static Outcome confirmed(Run run) {
+            return new Outcome(Status.DEVIATION, run.resolution() == Resolution.HOUR
+                    ? "Начало видно с точностью до часа, отклонение подтверждено сырыми значениями"
+                    : "Последовательные значения отклонились от опорного уровня в одну сторону", run);
+        }
+    }
+
+    private static final class Evaluation {
+        final IncidentContext context;
+        final MetricSeries series;
+        final Instant trigger, split;
+        final TimeWindow window, search, current;
+        final List<Point> points, localPoints;
+        final List<TimeWindow> barriers = new ArrayList<>();
+        final Reference archive, local;
+        final Seasonal seasonal;
+        final double maxGap;
+
+        private final MetricKind kind;
+        private final Map<Long, Double> requests;
+
+        Evaluation(IncidentContext context, MetricSeries series, TimeWindow window, Instant trigger, Instant split,
+                   Map<Long, Double> requests) {
+            this.kind = MetricKind.of(series.item());
+            this.requests = requests;
+            this.context = context;
+            this.series = series;
+            this.window = window;
+            this.trigger = trigger;
+            this.split = split;
+            var reference = MetricSeries.referenceBefore(trigger);
+            search = new TimeWindow(reference.to(), window.to());
+            Instant tail = window.to().minus(Duration.ofMinutes(15));
+            current = new TimeWindow(tail.isAfter(trigger) ? tail : trigger, window.to());
+            barriers.addAll(series.missingHistory());
+            if (context != null && context.episode() != null) context.episode().contextOnly().stream()
+                    .filter(s -> s.host().equals(series.item().host()) && s.itemId().equals(series.item().itemId())
+                            && s.kind().equals("METRIC")).map(s -> s.interval()).forEach(barriers::add);
+            Map<Instant, Double> ordered = new TreeMap<>();
+            series.earlier().stream().filter(p -> !p.time().isBefore(reference.from())
+                    && p.time().isBefore(window.from())).forEach(p -> insert(ordered, p));
+            series.points().stream().filter(p -> window.contains(p.time())).forEach(p -> insert(ordered, p));
+            points = ordered.entrySet().stream().filter(e -> barriers.stream().noneMatch(w -> w.contains(e.getKey())))
+                    .map(e -> new Point(e.getKey(), e.getValue())).toList();
+            Instant localFrom = window.from().isBefore(search.from()) ? search.from() : window.from();
+            TimeWindow localWindow = new TimeWindow(localFrom, split);
+            localPoints = points.stream().filter(p -> localWindow.contains(p.time())).toList();
+            local = MetricBaseline.reference(localWindow, localPoints);
+            archive = earlierReference(reference, localWindow.from());
+            seasonal = new Seasonal(series.trends(), split, search.from());
+            maxGap = 3 * cadence();
+        }
+
+        private void insert(Map<Instant, Double> ordered, Point p) {
+            boolean missing = kind == MetricKind.LATENCY && requests.getOrDefault(p.time().getEpochSecond(), 1.0) == 0;
+            double value = missing || p.value() != kind.boundExpected(p.value()) ? Double.NaN : p.value();
+            ordered.merge(p.time(), value, (a, b) -> a.equals(b) ? a : Double.NaN);
+        }
+
+        private Reference earlierReference(TimeWindow reference, Instant before) {
+            var fixed = MetricBaseline.reference(reference, points);
+            if (fixed.fit() != null || fixed.unstable()) return fixed;
+            // Short retention or an incomplete first page may still leave a clean earlier hour.
+            var prior = points.stream().filter(p -> !p.time().isBefore(reference.to()) && p.time().isBefore(before)).toList();
+            for (int i = 0; i < prior.size();) {
+                Instant from = prior.get(i).time(), end = from.plus(MetricSeries.REFERENCE_LENGTH);
+                var window = new TimeWindow(from, end.isBefore(before) ? end : before);
+                int next = i + 1;
+                while (next < prior.size() && prior.get(next).time().isBefore(window.to())) next++;
+                var candidate = MetricBaseline.reference(window, prior.subList(i, next));
+                if (candidate.fit() != null || candidate.unstable()) return candidate;
+                i = next;
             }
+            return fixed;
         }
-        double slope = slopes.isEmpty() ? 0 : median(slopes);
-        List<Double> adjusted = points.stream().map(p -> p.value() - slope * seconds(anchor, p.time())).toList();
-        if (adjusted.stream().anyMatch(v -> !Double.isFinite(v))) {
-            return new Baseline(anchor, stats(points.stream().map(MetricSeries.Point::value).toList()), 0);
+
+        private double cadence() {
+            if (local.fit() != null) return local.fit().cadence();
+            if (archive.fit() != null) return archive.fit().cadence();
+            var gaps = new ArrayList<Double>();
+            for (int i = 1; i < points.size(); i++) {
+                double gap = seconds(points.get(i - 1).time(), points.get(i).time());
+                if (gap > 0) gaps.add(gap);
+            }
+            return gaps.isEmpty() ? 0 : median(gaps);
         }
-        return new Baseline(anchor, stats(adjusted), slope);
-    }
 
-    private static double seconds(Instant from, Instant to) {
-        return Duration.between(from, to).toNanos() / 1e9;
-    }
-
-    private record Baseline(Instant anchor, Stats residual, double slope) {
-        double expected(Instant time) { return residual.center() + slope * seconds(anchor, time); }
-        double spread() { return residual.spread(); }
-    }
-
-    private static double cadence(List<MetricSeries.Point> points) {
-        List<Double> gaps = new ArrayList<>();
-        for (int i = 1; i < points.size(); i++) {
-            gaps.add(Duration.between(points.get(i - 1).time(), points.get(i).time()).toNanos() / 1e9);
+        Level independent(Instant time) {
+            Level slot = seasonal.at(time);
+            return bounded(slot != null || archive.fit() == null ? slot : archive.fit().at(time));
         }
-        return median(gaps);
-    }
 
-    private static Stats stats(List<Double> values) {
-        double center = median(values);
-        return new Stats(center, 1.4826 * median(values.stream().map(v -> Math.abs(v - center)).toList()));
-    }
+        Level expected(Instant time) {
+            Level slot = seasonal.at(time);
+            if (slot != null) return bounded(slot);
+            return local.fit() != null ? bounded(local.fit().at(time)) : independent(time);
+        }
 
-    private static double median(List<Double> values) {
-        List<Double> sorted = values.stream().sorted().toList();
-        int n = sorted.size();
-        return n % 2 == 1 ? sorted.get(n / 2) : sorted.get(n / 2 - 1) / 2 + sorted.get(n / 2) / 2;
-    }
+        private Level bounded(Level level) {
+            return level == null ? null : new Level(kind.boundExpected(level.center()), level.spread(), level.basis());
+        }
 
-    private record Stats(double center, double spread) { }
+        Outcome evaluate() {
+            boolean seasonalLocal = localPoints.stream().filter(p -> seasonal.at(p.time()) != null).count() >= MIN_POINTS;
+            if (disagrees(archive.coverage().window(), seasonal::at)) {
+                return conflict("Сырые опорные значения расходятся с историей для этого часа");
+            }
+            boolean mismatch = disagrees(local.coverage().window(), this::independent);
+            if (mismatch || local.unstable() && !seasonalLocal) {
+                Run late = lateRun();
+                if (late != null) return retrospective(late);
+                return conflict("Изменились уровень или разброс до триггера. Привязка смены режима к эпизоду не подтверждена");
+            }
+            if (archive.unstable() && !seasonalLocal) return conflict("Уровень или разброс раннего опорного интервала неустойчив");
+            if (local.fit() == null && !seasonalLocal && independent(trigger) == null) {
+                return insufficient("Недостаточно разнесённых по времени наблюдений здорового состояния");
+            }
+            Run normal = scan(points, this::expected, split, window.to(), maxGap, false, Resolution.RAW);
+            if (normal != null) {
+                // A left-censored plateau cannot be dated at the first returned raw point.
+                boolean missingLocal = local.fit() == null && !seasonalLocal;
+                if ((missingLocal || seconds(split, normal.first().time()) <= maxGap) && independent(split) != null) {
+                    Run late = lateRun();
+                    if (late != null) return retrospective(late);
+                    var lastLocal = localPoints.isEmpty() ? null : localPoints.getLast();
+                    var priorLevel = lastLocal == null ? null : independent(lastLocal.time());
+                    if (priorLevel != null && direction(priorLevel.score(lastLocal.value()))
+                            == direction(normal.expected().score(normal.first().value()))) {
+                        return conflict("Раннее отклонение не прослеживается до первого события эпизода");
+                    }
+                }
+                if (missingLocal) {
+                    var before = points.stream().filter(p -> p.time().isBefore(normal.first().time())).toList();
+                    if (before.isEmpty()) return insufficient("Перед первым отклонением нет наблюдаемого перехода");
+                    var previous = before.getLast();
+                    Level lastLevel = expected(previous.time());
+                    if (lastLevel == null || !Double.isFinite(previous.value())
+                            || Math.abs(lastLevel.score(previous.value())) > THRESHOLD
+                            || seconds(previous.time(), normal.first().time()) > maxGap
+                            || blocked(previous.time(), normal.first().time())) {
+                        return insufficient("Пропуск истории скрывает начало отклонения");
+                    }
+                }
+                return Outcome.confirmed(normal);
+            }
+            boolean beforeSearch = archive.fit() != null && !archive.coverage().window().to().isAfter(search.from())
+                    && archive.coverage().occupiedQuarters() >= 3;
+            if (!beforeSearch && !seasonalLocal) {
+                return insufficient("Нет независимой здоровой предыстории для проверки короткой нормы");
+            }
+            var ordinarySearch = new TimeWindow(split, window.to());
+            if (coverage(ordinarySearch, points).maxGapSeconds() > maxGap || series.missingHistory().stream()
+                    .anyMatch(w -> w.from().isBefore(ordinarySearch.to()) && ordinarySearch.from().isBefore(w.to()))) {
+                return insufficient("В интервале поиска отклонения есть пропуски наблюдений");
+            }
+            if (phase(this::expected) == Phase.UNKNOWN) {
+                return insufficient("Недостаточное покрытие текущей фазы или слишком большой перерыв в наблюдениях");
+            }
+            return new Outcome(Status.NO_DEVIATION, "Устойчивого отклонения в наблюдаемых значениях не найдено", null);
+        }
 
-    /** Weekly slot needs three weeks; daily slot needs seven days. All slots use UTC. */
-    private static final class Seasonal {
-        private final Map<Integer, Stats> weekly = new HashMap<>();
-        private final Map<Integer, Stats> daily = new HashMap<>();
+        private static Outcome insufficient(String reason) { return new Outcome(Status.INSUFFICIENT_DATA, reason, null); }
+        private static Outcome conflict(String reason) { return new Outcome(Status.BASELINE_CONFLICT, reason, null); }
 
-        Seasonal(List<MetricSeries.HourlyTrend> trends, Instant split) {
-            Map<Instant, MetricSeries.HourlyTrend> unique = new TreeMap<>();
-            trends.stream().filter(t -> t.samples() > 0 && Double.isFinite(t.min())
-                            && Double.isFinite(t.avg()) && Double.isFinite(t.max())
-                            && t.min() <= t.avg() && t.avg() <= t.max()
-                            && !t.start().plusSeconds(3600).isAfter(split)
-                            && !t.start().isBefore(split.minus(Duration.ofDays(28))))
-                    .forEach(t -> unique.putIfAbsent(t.start(), t));
-            Map<Integer, List<MetricSeries.HourlyTrend>> weeks = new HashMap<>(), days = new HashMap<>();
-            unique.values().forEach(t -> {
-                var hour = t.start().atZone(ZoneOffset.UTC);
-                weeks.computeIfAbsent(hour.getDayOfWeek().getValue() * 24 + hour.getHour(), k -> new ArrayList<>()).add(t);
-                days.computeIfAbsent(hour.getHour(), k -> new ArrayList<>()).add(t);
+        private boolean disagrees(TimeWindow window, Function<Instant, Level> model) {
+            List<Double> scores = new ArrayList<>();
+            for (var p : points) {
+                if (!window.contains(p.time()) || !Double.isFinite(p.value())) continue;
+                Level expected = model.apply(p.time());
+                if (expected != null) scores.add(expected.score(p.value()));
+            }
+            if (scores.size() < MIN_POINTS) return false;
+            double center = median(scores);
+            return Math.abs(center) > THRESHOLD
+                    || 1.4826 * median(scores.stream().map(v -> Math.abs(v - center)).toList()) > 4;
+        }
+
+        private Run lateRun() {
+            Run raw = scan(points, this::independent, search.from(), window.to(), maxGap, true, Resolution.RAW);
+            if (raw != null) return raw;
+            // The aggregate for the unfinished hour is never used. Require raw confirmation across the seam.
+            Instant lastHourEnd = split.truncatedTo(ChronoUnit.HOURS);
+            List<Point> hours = seasonal.hours.stream().map(t -> new Point(t.start(), t.avg())).toList();
+            Run hourly = scan(hours, seasonal::at, search.from(), lastHourEnd, 3600, true, Resolution.HOUR);
+            if (hourly == null) return null;
+            int sign = direction(hourly.expected().score(hourly.first().value()));
+            var confirmation = points.stream().filter(p -> !p.time().isBefore(lastHourEnd)).toList();
+            if (confirmation.isEmpty() || seconds(lastHourEnd, confirmation.getFirst().time()) > 3600
+                    || blocked(lastHourEnd, confirmation.getFirst().time())) return null;
+            int count = 0;
+            Instant previous = null;
+            for (var p : confirmation) {
+                Level level = seasonal.at(p.time());
+                if (level == null || direction(level.score(p.value())) != sign
+                        || previous != null && (seconds(previous, p.time()) > maxGap || blocked(previous, p.time()))) return null;
+                previous = p.time();
+                if (++count >= RUN && !p.time().isBefore(trigger)) return hourly;
+            }
+            return null;
+        }
+
+        private Outcome retrospective(Run late) {
+            return attributable() ? Outcome.confirmed(late)
+                    : conflict("Смена режима началась до окна симптомов. Первый триггер не указывает на этот ряд");
+        }
+
+        private boolean attributable() {
+            var item = series.item();
+            return context != null && context.incident().problems().stream().anyMatch(p -> {
+                if (!trigger.equals(p.startedAt()) || !p.hostNames().contains(item.host())) return false;
+                var id = p.tag("itemid");
+                if (id.isPresent()) return id.get().value().equals(item.itemId());
+                var key = p.tag("metric");
+                if (key.isPresent()) return key.get().value().equals(item.key()) || key.get().value().equals(item.itemId());
+                String name = item.name();
+                if (name == null || name.length() < 4 || context.metricsOf(item.host()).stream()
+                        .filter(s -> name.equalsIgnoreCase(s.item().name())).count() != 1) return false;
+                var word = Pattern.compile("(?U)(?<!\\w)" + Pattern.quote(name.toLowerCase(Locale.ROOT)) + "(?!\\w)");
+                return word.matcher(p.triggerName().toLowerCase(Locale.ROOT)).find();
             });
-            weeks.forEach((key, rows) -> { if (rows.size() >= 3) weekly.put(key, aggregate(rows)); });
-            days.forEach((key, rows) -> { if (rows.size() >= 7) daily.put(key, aggregate(rows)); });
         }
 
-        private static Stats aggregate(List<MetricSeries.HourlyTrend> rows) {
-            Stats means = stats(rows.stream().map(MetricSeries.HourlyTrend::avg).toList());
-            // Hourly averages hide within-hour variability: do not treat the mean as an exact raw value.
-            double range = median(rows.stream().map(t -> Math.max(t.avg() - t.min(), t.max() - t.avg())).toList());
-            return new Stats(means.center(), Math.max(means.spread(), range));
+        /** For a retrospective run, require an observed normal predecessor and continuity to the episode. */
+        private Run scan(List<Point> observations, Function<Instant, Level> model, Instant from, Instant until,
+                         double gap, boolean retrospective, Resolution resolution) {
+            Run run = null;
+            Point previous = null;
+            int previousSign = 0, count = 0;
+            boolean bracketed = false;
+            for (var p : observations) {
+                if (!p.time().isBefore(until)) break;
+                Level level = model.apply(p.time());
+                double score = level == null ? Double.NaN : level.score(p.value());
+                int sign = direction(score);
+                boolean adjacent = previous != null && seconds(previous.time(), p.time()) <= gap
+                        && (resolution == Resolution.HOUR || !blocked(previous.time(), p.time()));
+                if (p.time().isBefore(from) || sign == 0) {
+                    count = 0;
+                    run = null;
+                } else {
+                    if (count == 0 || !adjacent || previousSign != sign) {
+                        run = new Run(p, level, Math.abs(score), resolution);
+                        count = 0;
+                        bracketed = adjacent && previousSign == 0 && Double.isFinite(previous.value())
+                                && model.apply(previous.time()) != null;
+                    } else if (count < RUN) {
+                        run = new Run(run.first(), run.expected(), Math.min(run.strength(), Math.abs(score)), resolution);
+                    }
+                    count++;
+                    if (count >= RUN && seconds(run.first().time(), p.time()) >= gap / 3 && (!retrospective || bracketed && run.first().time().isBefore(split)
+                            && resolution == Resolution.RAW && !p.time().isBefore(trigger))) return run;
+                }
+                previous = p;
+                previousSign = sign;
+            }
+            if (resolution == Resolution.HOUR && count >= RUN && bracketed && previous.time().plusSeconds(3600).equals(until)) {
+                return run;
+            }
+            return null;
         }
 
-        Stats at(Instant time) {
-            var hour = time.atZone(ZoneOffset.UTC);
-            return weekly.getOrDefault(hour.getDayOfWeek().getValue() * 24 + hour.getHour(), daily.get(hour.getHour()));
+        private boolean blocked(Instant a, Instant b) {
+            return barriers.stream().anyMatch(w -> a.isBefore(w.to()) && w.from().isBefore(b));
+        }
+
+        private static int direction(double score) {
+            return !Double.isFinite(score) || Math.abs(score) <= THRESHOLD ? 0 : score > 0 ? 1 : -1;
+        }
+
+        private Phase phase(Function<Instant, Level> model) {
+            var tail = points.stream().filter(p -> current.contains(p.time())).toList();
+            if (tail.size() < RUN || seconds(tail.getLast().time(), current.to()) > maxGap) return Phase.UNKNOWN;
+            List<Point> last = tail.subList(tail.size() - RUN, tail.size());
+            if (seconds(last.getFirst().time(), last.getLast().time()) < maxGap / 3) return Phase.UNKNOWN;
+            Integer sign = null;
+            Instant previous = null;
+            for (var p : last) {
+                Level level = model.apply(p.time());
+                if (level == null || !Double.isFinite(level.score(p.value())) || previous != null
+                        && (seconds(previous, p.time()) > maxGap || blocked(previous, p.time()))) return Phase.UNKNOWN;
+                int next = direction(level.score(p.value()));
+                if (sign != null && sign != next) return Phase.UNKNOWN;
+                previous = p.time();
+                sign = next;
+            }
+            return sign == 0 ? Phase.WITHIN_BASELINE : Phase.DEVIATING;
+        }
+
+        MetricDeviation deviation(Run r) {
+            var item = series.item();
+            return new MetricDeviation(item.host(), item.itemId(), item.name(), item.units(), r.expected().center(),
+                    r.first().value(), r.first().time(), r.strength(), r.expected().basis());
+        }
+
+        MetricAssessment report(Outcome outcome) {
+            Run run = outcome.run();
+            boolean late = run != null && run.first().time().isBefore(split);
+            Function<Instant, Level> model = late ? this::independent : this::expected;
+            Level level = model.apply(trigger);
+            var reference = late || local.fit() == null ? archive : local;
+            boolean uncertain = outcome.status() == Status.INSUFFICIENT_DATA || outcome.status() == Status.BASELINE_CONFLICT;
+            return new MetricAssessment(series.item().host(), series.item().itemId(), series.item().name(), VERSION,
+                    outcome.status(), outcome.reason(), run != null ? run.expected().basis() : level == null ? null : level.basis(),
+                    uncertain || level == null ? null : level.center(), reference.coverage(), archive.coverage(), local.coverage(),
+                    coverage(late ? search : new TimeWindow(split, search.to()), points), coverage(current, points), uncertain ? Phase.UNKNOWN : phase(model),
+                    run == null ? null : run.resolution(), seasonal.reference, seasonal.referenceHours, seasonal.hours.size(),
+                    series.trendsUnavailable(), series.missingHistory());
         }
     }
 }

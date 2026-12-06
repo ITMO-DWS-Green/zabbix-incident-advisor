@@ -177,6 +177,15 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
+    public List<Incident> analyzedByEventIds(List<Long> eventIds) {
+        if (eventIds.isEmpty()) return List.of();
+        return withProblems(jdbc.sql("SELECT " + COLUMNS + " FROM incident WHERE analysis_status = 'DONE' "
+                        + "AND analysis IS NOT NULL AND id IN (SELECT incident_id FROM incident_problem "
+                        + "WHERE event_id IN (:ids)) ORDER BY started_at DESC, id")
+                .param("ids", eventIds).query(this::map).list());
+    }
+
+    @Override
     public List<Incident> findRecent(int limit) {
         return withProblems(jdbc.sql("SELECT " + COLUMNS + " FROM incident ORDER BY started_at DESC LIMIT :limit")
                 .param("limit", limit).query(this::map).list());

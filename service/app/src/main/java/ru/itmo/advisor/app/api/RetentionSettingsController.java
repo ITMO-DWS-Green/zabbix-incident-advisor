@@ -30,7 +30,7 @@ public class RetentionSettingsController {
 
     @GetMapping
     public ResponseEntity<?> get(HttpServletRequest request) {
-        if (!security.canManageRetention(request)) {
+        if (!security.canManageSettings(request)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         return ResponseEntity.ok(Settings.of(settings.get()));
@@ -38,7 +38,7 @@ public class RetentionSettingsController {
 
     @PostMapping
     public ResponseEntity<?> save(HttpServletRequest request, @RequestBody Settings body) {
-        if (!security.canManageRetention(request)) {
+        if (!security.canManageSettings(request)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
         }
         Retention retention;

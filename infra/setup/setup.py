@@ -50,8 +50,9 @@ TEAMS = {
     "database": "data",
 }
 
-TRAPPER, ZABBIX_ACTIVE, DEPENDENT, HTTP_AGENT = 2, 7, 18, 19
-FLOAT, CHAR, LOG, TEXT = 0, 1, 2, 4
+HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE, TRAPPER = 19, 18, 7, 2
+FLOAT, CHAR, LOG, UNSIGNED, TEXT = 0, 1, 2, 3, 4
+SIGNATURE_KEY = "advisor.log.new_signatures_5m"
 MULTIPLIER, PER_SECOND, JSONPATH, JAVASCRIPT, PROMETHEUS = 1, 10, 12, 21, 22
 ANOMALY_KEY = "advisor.anomaly.score"
 MODEL_TAGS = [{"tag": "advisor", "value": "stream"}, {"tag": "advisor.model", "value": "service"}]
@@ -152,13 +153,35 @@ def ratio(field):
 def ensure_log_item(hostid, service):
     """Активная проверка агента: имя хоста в Zabbix = Hostname агента (compose.yaml). 100 строк/с — запас на поток ошибок."""
     key = f"log[{STAND_LOG_DIR}/{service}.log,,,100]"
-    if call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}}):
+    tags = [{"tag": "component", "value": "logs"}, {"tag": "advisor", "value": "stream"}]
+    existing = call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}, "output": ["itemid"],
+                                 "selectTags": ["tag", "value"]})
+    if existing:
+        current = existing[0]["tags"]
+        missing = [tag for tag in tags if tag not in current]
+        if missing:
+            call("item.update", {"itemid": existing[0]["itemid"], "tags": current + missing})
         return
     call("item.create", {
         "hostid": hostid, "name": "Лог сервиса", "key_": key, "type": ZABBIX_ACTIVE, "value_type": LOG,
-        "delay": "1s", "history": "1d", "tags": [{"tag": "component", "value": "logs"}],
+        "delay": "1s", "history": "1d", "tags": tags,
     })
     print(f"Хост {service}: лог-элемент {key}")
+
+
+def ensure_signature_monitor(hostid, service):
+    if not call("item.get", {"hostids": [hostid], "filter": {"key_": [SIGNATURE_KEY]}, "output": ["itemid"]}):
+        call("item.create", {
+            "hostid": hostid, "name": "Новых сигнатур ERROR за 5 минут", "key_": SIGNATURE_KEY,
+            "type": TRAPPER, "value_type": UNSIGNED, "history": "7d", "trapper_hosts": "zabbix-web,advisor",
+        })
+    description = f"{service}: новые типы ошибок в логах"
+    if not call("trigger.get", {"hostids": [hostid], "filter": {"description": [description]},
+                                "output": ["triggerid"]}):
+        call("trigger.create", {
+            "description": description, "expression": f"last(/{service}/{SIGNATURE_KEY})>0", "priority": 2,
+            "tags": [{"tag": "service", "value": service}, {"tag": "metric", "value": SIGNATURE_KEY}],
+        })
 
 
 def preprocessing(kind, params):
@@ -204,7 +227,10 @@ def create_stand_host(service, deps, groupid):
          "return Number(JSON.parse(value).uptimeSeconds < 30);"),
     ]:
         ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=status, units=units,
-                    tags=MODEL_TAGS, preprocessing=[preprocessing(kind, expr)])
+                    tags=MODEL_TAGS + ([{"tag": "advisor.metric", "value": metric_kind}] if (metric_kind := {
+                        "testserver.rps": "demand", "testserver.error_rate": "error_fraction",
+                        "testserver.client_error_rate": "error_fraction", "testserver.latency": "latency"}.get(key)) else []),
+                    preprocessing=[preprocessing(kind, expr)])
 
     prometheus = ensure_item(hostid, items, "testserver.prometheus", "Метрики процесса", HTTP_AGENT, TEXT,
                              url=f"{base}/actuator/prometheus", delay="5s", timeout="3s", history="0")
@@ -225,19 +251,20 @@ def create_stand_host(service, deps, groupid):
         call("graph.create", {"name": graph, "width": 900, "height": 200,
                               "gitems": [{"itemid": score, "color": "2962A3"}]})
     triggers = [
-        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4),
-        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4),
-        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3),
-        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2),
-        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2),
-        (f"{service}: аномальное сочетание метрик", f"min(/{service}/{ANOMALY_KEY},#2)>4", 2),
+        (f"{service}: сервис недоступен", f'last(/{service}/testserver.health)<>"UP"', 4, "down"),
+        (f"{service}: нет ответа больше минуты", f"nodata(/{service}/testserver.health,1m)=1", 4, "no_data"),
+        (f"{service}: доля 5xx выше 10%", f"avg(/{service}/testserver.error_rate,1m)>0.1", 3, "server_errors"),
+        (f"{service}: доля 4xx выше 20%", f"avg(/{service}/testserver.client_error_rate,1m)>0.2", 2, "client_errors"),
+        (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2, "latency"),
+        (f"{service}: аномальное сочетание метрик", f"min(/{service}/{ANOMALY_KEY},#2)>4", 2, "anomaly"),
     ]
     present = {t["description"] for t in call("trigger.get", {"hostids": [hostid], "output": ["description"]})}
-    missing = [{"description": d, "expression": e, "priority": p, "tags": [{"tag": "service", "value": service}]}
-               for d, e, p in triggers if d not in present]
+    missing = [{"description": d, "expression": e, "priority": p, "tags": [{"tag": "service", "value": service}, {"tag": "advisor.signal", "value": signal}]}
+               for d, e, p, signal in triggers if d not in present]
     if missing:
         call("trigger.create", missing)
     ensure_log_item(hostid, service)
+    ensure_signature_monitor(hostid, service)
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 
 
@@ -368,9 +395,11 @@ def ensure_telegram_notifications():
 
 def main():
     global token
-    if RETENTION_TOKEN_FILE:
+    for path in (RETENTION_TOKEN_FILE, os.environ.get("TRIGGER_TUNING_TOKEN_FILE")):
+        if not path:
+            continue
         try:
-            with open(RETENTION_TOKEN_FILE, "x", encoding="ascii") as f:
+            with open(path, "x", encoding="ascii") as f:
                 f.write(secrets.token_urlsafe(32))
         except FileExistsError:
             pass

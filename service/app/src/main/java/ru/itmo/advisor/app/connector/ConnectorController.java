@@ -1,6 +1,11 @@
 package ru.itmo.advisor.app.connector;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,11 +27,14 @@ public class ConnectorController {
     private final NdjsonParser parser;
     private final IncidentService incidents;
     private final List<ValueStreamProcessor> processors;
+    private final Executor valueExecutor;
 
-    public ConnectorController(NdjsonParser parser, IncidentService incidents, List<ValueStreamProcessor> processors) {
+    public ConnectorController(NdjsonParser parser, IncidentService incidents, List<ValueStreamProcessor> processors,
+                               @Qualifier("valueStreamExecutor") Executor valueExecutor) {
         this.parser = parser;
         this.incidents = incidents;
         this.processors = processors;
+        this.valueExecutor = valueExecutor;
     }
 
     @PostMapping("/events")
@@ -37,9 +45,15 @@ public class ConnectorController {
     }
 
     @PostMapping("/values")
-    public ResponseEntity<Void> values(@RequestBody(required = false) String body) {
-        var values = parser.parse(body, ItemValue.class);
-        processors.forEach(processor -> processor.onValues(values));
-        return ResponseEntity.ok().build();
+    public CompletableFuture<ResponseEntity<Void>> values(@RequestBody(required = false) String body) {
+        try {
+            return CompletableFuture.supplyAsync(() -> {
+                var values = parser.parse(body, ItemValue.class);
+                processors.forEach(processor -> processor.onValues(values));
+                return ResponseEntity.ok().build();
+            }, valueExecutor);
+        } catch (RejectedExecutionException full) {
+            return CompletableFuture.completedFuture(ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build());
+        }
     }
 }
