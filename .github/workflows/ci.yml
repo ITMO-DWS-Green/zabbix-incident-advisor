@@ -132,6 +132,7 @@ jobs:
           test "$code" = "0"
       - name: Модуль интерфейса открывается
         run: |
+          php zabbix-module/incident-advisor/actions/ServiceClientTest.php
           for i in $(seq 1 30); do curl -sf localhost:8070/ping && break; sleep 5; done
           docker compose exec -T zabbix-web test -f /usr/share/zabbix/modules/incident-advisor/manifest.json
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка

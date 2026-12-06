@@ -58,7 +58,7 @@ class CoverageControllerTest {
     void distinguishesMissingGraphFromAValidGraphWithoutEdges() {
         var ids = List.of("1");
         when(zabbix.monitoredHosts(ids)).thenReturn(List.of(host("1", "gateway")));
-        when(graphs.available()).thenReturn(Optional.empty(), Optional.of(ServiceGraph.empty()));
+        when(graphs.available()).thenReturn(Optional.empty()).thenReturn(Optional.of(ServiceGraph.empty()));
         assertThat(controller.coverage(ids).hostsWithoutLinks()).isNull();
         assertThat(controller.coverage(ids).hostsWithoutLinks()).containsExactly("gateway");
     }
