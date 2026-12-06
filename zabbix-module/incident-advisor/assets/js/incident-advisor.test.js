@@ -202,3 +202,27 @@ test('ошибки не раскрывают ответ сервера, выбо
 	panel.renderControls();
 	assert.equal(panel.selects.A.value, 'chosen');
 });
+
+test('похожие инциденты загружаются при раскрытии и ведут к карточке с исходом', async () => {
+	const app = Object.create(App.prototype);
+	const calls = [];
+	app.api = {get: async url => {
+		calls.push(url);
+		return [{id: 'older', triggerName: '5xx', startedAt: '2026-05-01', resolvedAt: '2026-05-02',
+			summary: 'Отказы database', sameSource: true, commonMetrics: 2, commonLogPatterns: 1,
+			comments: [{message: '<pool restored>'}], feedback: [{verdict: 'WRONG', actualSource: 'orders'}]}];
+	}};
+	const incident = {id: 'new', revision: 1, analysis: {analyzedAt: '2026-06-01'}};
+	const panel = app.similarSection(incident);
+	assert.deepEqual(calls, []);
+	panel.open = true;
+	panel.listeners.toggle();
+	await flush();
+	const body = panel.children[1];
+	assert.equal(body.children[0].children[0].attributes.href, '#incident=older');
+	assert.match(body.textContent, /Восстановлен/);
+	assert.match(body.textContent, /источник: orders/);
+	assert.match(body.textContent, /Комментарий Zabbix: <pool restored>/);
+	assert.equal(app.similarSection(incident), panel);
+	assert.deepEqual(calls, ['/api/incidents/new/similar']);
+});

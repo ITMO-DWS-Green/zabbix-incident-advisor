@@ -752,6 +752,7 @@
 							a.scope && a.scope.length ? ` · в разборе: ${a.scope.join(', ')}` : '')),
 					d.analysisStatus === 'FAILED' && d.analysisError
 						? el('div', {class: 'ia-alert ia-alert-bad'}, 'Повторный разбор не удался: ' + d.analysisError) : null,
+					d.analysisStatus === 'DONE' ? this.similarSection(d) : null,
 					this.suspects(d, a));
 				if (d.impact) parts.push(this.impactSection(d.impact));
 				parts.push(this.timeline(d, a));
@@ -783,6 +784,55 @@
 						f.comment ? el('div', {class: 'ia-muted'}, f.comment) : null)))));
 			}
 			return parts;
+		}
+
+		similarSection(d) {
+			const key = JSON.stringify([d.id, d.revision, d.analysis.analyzedAt]);
+			if (this.similarKey === key) return this.similarPanel;
+			const content = el('div', {'aria-live': 'polite'});
+			let loaded = false;
+			const load = async () => {
+				if (refresh.disabled) return;
+				refresh.disabled = true;
+				content.textContent = 'Ищу предыдущие разборы…';
+				try {
+					const matches = await this.api.get('/api/incidents/' + d.id + '/similar');
+					content.replaceChildren(...(matches.length ? matches.map(m => this.previousIncident(m))
+						: [el('p', {class: 'ia-muted'}, 'Похожих завершённых инцидентов в истории нет.')]));
+					loaded = true;
+				} catch (error) {
+					content.textContent = 'Не удалось загрузить похожие инциденты.';
+				} finally {
+					refresh.disabled = false;
+				}
+			};
+			const refresh = el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm', onclick: load}, 'Обновить');
+			const panel = el('details', {class: 'ia-details', 'data-key': 'similar',
+				ontoggle: () => { if (panel.open && !loaded) load(); }},
+				el('summary', {}, 'Похожие инциденты'), content, refresh);
+			this.similarKey = key;
+			this.similarPanel = panel;
+			return panel;
+		}
+
+		previousIncident(m) {
+			const date = iso => new Date(iso).toLocaleString();
+			const reasons = [];
+			if (m.sameSource) reasons.push('тот же предполагаемый источник');
+			if (m.commonMetrics) reasons.push('общих отклонившихся метрик: ' + m.commonMetrics);
+			if (m.commonLogPatterns) reasons.push('общих шаблонов логов: ' + m.commonLogPatterns);
+			return el('article', {class: 'ia-section'},
+				el('a', {href: '#incident=' + encodeURIComponent(m.id)}, date(m.startedAt) + ' · ' + m.triggerName),
+				el('div', {class: 'ia-muted'}, reasons.join(' · ')),
+				m.summary ? el('p', {}, m.summary) : null,
+				el('div', {}, 'Восстановлен ' + date(m.resolvedAt)),
+				(m.feedback || []).map(f => el('p', {}, el('b', {}, 'Оценка инженера: '),
+					f.verdict === 'CORRECT' ? 'верно' : 'неверно',
+					f.actualSource ? ' · источник: ' + f.actualSource : '', f.comment ? ' · ' + f.comment : '')),
+				(m.comments || []).map(c => el('p', {}, el('b', {}, 'Комментарий Zabbix: '), c.message)),
+				m.commentsAvailable === false ? el('p', {class: 'ia-muted'}, 'Часть комментариев Zabbix недоступна.') : null,
+				!(m.comments || []).length && !(m.feedback || []).some(f => f.comment)
+					? el('p', {class: 'ia-muted'}, 'В доступных записях нет описания решения.') : null);
 		}
 
 		analysisState(d) {

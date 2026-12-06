@@ -306,6 +306,7 @@ def check_cascade(token):
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
     wait("по истечении пяти минут триггер новых сигнатур восстановился", lambda: signature_events(0), 360)
+    check_repeated_incident(incident, token)
 
 
 def check_trigger_recommendation(token, item_id):
@@ -355,6 +356,36 @@ def check_trigger_recommendation(token, item_id):
          {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": 60, "scenarioId": "ci-trigger-replay"})
     wait("предложенный триггер сработал на повторном сбое", lambda: rules()[0]["value"] == "1", 90)
     wait("предложенный триггер вернулся в OK после восстановления", lambda: rules()[0]["value"] == "0", 120)
+
+
+def check_repeated_incident(first, token):
+    """Тот же сценарий после восстановления должен сослаться на первый разбор и его решение."""
+    import urllib.parse
+    first_id = first["id"]
+    wait("первый эпизод закрыт и разобран", lambda: (d := advisor(f"/api/incidents/{first_id}"))
+         and d["status"] == "RESOLVED" and d["analysisStatus"] == "DONE", 300)
+    note = "CI: восстановили соединения database"
+    zabbix("event.acknowledge", {"eventids": [str(first["problemEventId"])], "action": 4, "message": note}, token)
+    http("POST", ADVISOR + f"/api/incidents/{first_id}/feedback", {"verdict": "CORRECT", "comment": "CI: проверено"},
+         {"X-Advisor-Token": UI_TOKEN, "X-Advisor-User": "ci"})
+    known = {i["id"] for i in advisor("/api/incidents")}
+    http("POST", STAND + "/chaos/scenario?target=database",
+         {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": FAULT_SECONDS, "scenarioId": "ci-e2e-repeat"})
+    opener = module_session()
+
+    def previous():
+        for i in advisor("/api/incidents"):
+            if i["id"] in known or i["analysisStatus"] != "DONE" or "5xx" not in i["triggerName"]:
+                continue
+            query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": f"/api/incidents/{i['id']}/similar"})
+            with opener.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as response:
+                for match in json.load(response):
+                    if match["id"] == first_id and any(c["message"] == note for c in match["comments"]):
+                        assert match["resolvedAt"] and any(f["comment"] == "CI: проверено" for f in match["feedback"])
+                        return True
+        return False
+
+    wait("повторный сбой нашёл первый разбор, оценку и комментарий инженера", previous, 420)
 
 
 if __name__ == "__main__":

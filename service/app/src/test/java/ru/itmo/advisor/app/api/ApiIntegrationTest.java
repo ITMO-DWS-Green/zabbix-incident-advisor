@@ -421,6 +421,47 @@ class ApiIntegrationTest {
         assertThat(incidentWithEvent(2001).get("resolvedAt").asText()).startsWith("2025-10-29T01:10:00");
     }
 
+    @Test
+    @Transactional
+    void repeatedPlaybookFindsOnlyEarlierCompletedMatchesAcrossHistory() throws Exception {
+        String report = """
+                {"suspects":[{"host":"database","score":0.8}],
+                 "deviations":[{"host":"database","metric":"error rate","itemId":"1"},
+                               {"host":"database","metric":"error rate","itemId":"2"}],
+                 "logEvidence":[{"host":"orders","pattern":"database timeout ?","count":4}],
+                 "explanation":{"summary":"database returned errors"}}
+                """;
+        UUID previous = similarityFixture(1801, 0, 1, report);
+        UUID current = similarityFixture(1802, 60, 61, report.replace("0.8", "0.5"));
+        similarityFixture(1803, 62, 63, report); // future
+        similarityFixture(1804, 59, 62, report); // overlapping
+        similarityFixture(1805, 58, 59, report.replace("error rate", "latency").replace("database timeout ?", "retry ?"));
+        jdbc.sql("INSERT INTO feedback (incident_id, verdict, actual_source, comment) VALUES (:id, 'WRONG', 'orders', 'pool resized')")
+                .param("id", previous).update();
+        mvc.perform(get("/api/incidents/{id}/similar", current).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(previous.toString()))
+                .andExpect(jsonPath("$[0].sameSource").value(true)).andExpect(jsonPath("$[0].commonMetrics").value(1))
+                .andExpect(jsonPath("$[0].commonLogPatterns").value(1))
+                .andExpect(jsonPath("$[0].eventIds[0]").value("1801"))
+                .andExpect(jsonPath("$[0].feedback[0].comment").value("pool resized"));
+        mvc.perform(get("/api/incidents/{id}/similar", previous).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/incidents/{id}/similar", UUID.randomUUID()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isNotFound());
+    }
+
+    private UUID similarityFixture(long event, int startDay, int endDay, String report) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, started_at, resolved_at,
+                                      status, analysis_status, analysis)
+                VALUES (:id, :event, '5xx', 3, timestamptz '2026-01-01 00:00Z' + :start * interval '1 day',
+                        timestamptz '2026-01-01 00:00Z' + :endDay * interval '1 day', 'RESOLVED', 'DONE', cast(:report as jsonb))""")
+                .param("id", id).param("event", event).param("start", startDay).param("endDay", endDay).param("report", report).update();
+        return id;
+    }
+
     private void events(String ndjson) throws Exception {
         mvc.perform(post("/zabbix/connector/events").header("Authorization", "Bearer conn")
                         .contentType("application/x-ndjson").content(ndjson))
