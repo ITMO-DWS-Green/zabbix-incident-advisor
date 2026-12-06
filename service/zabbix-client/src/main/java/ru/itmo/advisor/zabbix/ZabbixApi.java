@@ -17,6 +17,8 @@ import ru.itmo.advisor.zabbix.model.PushResult;
 import ru.itmo.advisor.zabbix.model.PushValue;
 import ru.itmo.advisor.zabbix.model.Trend;
 import ru.itmo.advisor.zabbix.model.Trigger;
+import ru.itmo.advisor.zabbix.model.TriggerEvent;
+import ru.itmo.advisor.zabbix.model.TriggerRule;
 import ru.itmo.advisor.zabbix.model.ValueType;
 
 /**
@@ -98,6 +100,39 @@ public class ZabbixApi {
         p.put("selectTags", "extend");
         p.put("selectHosts", HOST_REF);
         return rpc.call("trigger.get", p, new TypeReference<>() { });
+    }
+
+    public List<TriggerRule> triggerRules(Collection<String> ids) {
+        return rpc.call("trigger.get", Map.of(
+                "triggerids", ids, "output", List.of("triggerid", "description", "expression", "templateid",
+                        "flags", "status", "recovery_mode"),
+                "selectFunctions", "extend", "selectItems", List.of("itemid", "hostid", "key_", "value_type"),
+                "selectHosts", HOST_REF), new TypeReference<>() { });
+    }
+
+    /** Страница срабатываний. eventid_from включителен, несколько событий могут иметь один clock. */
+    public List<TriggerEvent> triggerProblems(Instant from, Instant till, String firstId, int limit, String triggerId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("source", 0);
+        params.put("object", 0);
+        params.put("value", 1);
+        params.put("time_from", from.getEpochSecond());
+        params.put("time_till", till.getEpochSecond());
+        params.put("eventid_from", firstId);
+        params.put("sortfield", "eventid");
+        params.put("sortorder", "ASC");
+        params.put("limit", limit);
+        params.put("output", List.of("eventid", "objectid", "clock", "ns", "r_eventid"));
+        if (triggerId != null) {
+            params.put("objectids", List.of(triggerId));
+        }
+        return rpc.call("event.get", params, new TypeReference<>() { });
+    }
+
+    public List<TriggerEvent> triggerRecoveries(Collection<String> eventIds) {
+        return rpc.call("event.get", Map.of("source", 0, "object", 0, "value", 0, "eventids", eventIds,
+                "output", List.of("eventid", "objectid", "clock", "ns", "userid", "correlationid", "c_eventid")),
+                new TypeReference<>() { });
     }
 
     // ---------- данные ----------

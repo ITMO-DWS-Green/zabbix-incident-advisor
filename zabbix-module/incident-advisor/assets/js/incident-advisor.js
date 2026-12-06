@@ -135,6 +135,92 @@
 		}
 	}
 
+	function table(headers, rows) {
+		return el('div', {class: 'ia-table-wrap'}, el('table', {class: 'ia-table'},
+			el('thead', {}, el('tr', {}, headers.map(header => el('th', {scope: 'col'}, header)))),
+			el('tbody', {}, rows.map(row => el('tr', {}, row.map(cell => el('td', {}, cell)))))));
+	}
+
+	const suggestionTitles = {
+		WINDOW: 'Увеличить окно наблюдения',
+		RECOVERY: 'Добавить условие восстановления',
+		THRESHOLD: 'Изменить порог срабатывания'
+	};
+
+	class NoisyTriggersPage {
+		constructor(root, api) {
+			this.api = api;
+			this.busy = false;
+			this.minutes = el('input', {type: 'number', min: 1, max: 1440, step: 1, required: true,
+				class: 'ia-field', value: '5'});
+			this.minutes.value = '5';
+			this.refresh = el('button', {type: 'submit', class: 'ia-btn ia-btn-ghost'}, 'Обновить рейтинг');
+			this.status = el('p', {class: 'ia-muted', role: 'status'});
+			this.results = el('div', {});
+			root.append(el('a', {href: 'zabbix.php?action=incidentadvisor.view'}, '← Инциденты'),
+				el('form', {class: 'ia-noise-controls', onsubmit: e => { e.preventDefault(); this.load(); }},
+					el('label', {}, 'Короткое восстановление, минут ', this.minutes), this.refresh),
+				this.status, this.results);
+		}
+
+		setBusy(busy) {
+			this.busy = this.minutes.disabled = this.refresh.disabled = busy;
+		}
+
+		async load(message = '') {
+			if (this.busy) return;
+			this.setBusy(true);
+			this.results.replaceChildren();
+			this.status.textContent = message + 'Загружаю события за неделю…';
+			try {
+				const report = await this.api.get('/api/noisy-triggers?shortMinutes=' + encodeURIComponent(this.minutes.value));
+				const headers = ['Триггер', 'Срабатываний', 'Средняя длительность закрытых',
+					'Самозакрылись за < ' + report.shortMinutes + ' мин', 'Предложения'];
+				this.status.textContent = message + 'За 7 дней, ' + fmtTime(report.from) + ' — ' + fmtTime(report.to)
+					+ '. В рейтинг входят триггеры с ' + report.minShortRecoveries + ' и более короткими самовосстановлениями.';
+				this.results.replaceChildren(report.rows.length ? table(headers, report.rows.map(row => [
+					el('span', {}, row.name, el('small', {class: 'ia-muted'}, ' #' + row.triggerId)),
+					row.firings, fmtSpan(row.meanSeconds * 1000) + ' (' + row.closed + ' закр.)',
+					row.shortRecoveries + ' из ' + row.firings + ' (' + fmtNumber(100 * row.shortShare) + '%)',
+					this.proposals(row, report.shortMinutes)
+				])) : el('p', {}, 'За этот период шумных триггеров не найдено.'));
+			} catch (error) {
+				this.status.textContent = message + 'Не удалось загрузить рейтинг. ' + error.message;
+			} finally {
+				this.setBusy(false);
+			}
+		}
+
+		proposals(row, minutes) {
+			if (!row.suggestions.length) return 'Проверьте окно, порог и условие восстановления вручную в Zabbix.';
+			return el('details', {class: 'ia-noise-rules'},
+				el('summary', {}, 'Показать варианты (' + row.suggestions.length + ')'),
+				el('p', {}, 'Условие проблемы сейчас', el('code', {}, row.suggestions[0].before)),
+				row.suggestions.map(s => el('div', {}, suggestionTitles[s.kind], el('code', {}, s.after),
+					row.canApply && el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm',
+						onclick: () => this.apply(row, minutes, s)}, 'Применить'))));
+		}
+
+		async apply(row, minutes, suggestion) {
+			if (this.busy || !row.canApply) return;
+			if (!window.confirm(row.name + ' #' + row.triggerId + '\n\nУсловие проблемы сейчас\n' + suggestion.before
+					+ '\n\n' + suggestionTitles[suggestion.kind] + '\n' + suggestion.after + '\n\nПрименить это изменение в Zabbix?')) return;
+			this.setBusy(true);
+			this.status.textContent = 'Применяю изменение…';
+			try {
+				await this.api.post('/api/noisy-triggers/' + row.triggerId + '/apply',
+					{confirmed: true, shortMinutes: minutes, suggestion});
+			} catch (error) {
+				this.results.replaceChildren();
+				this.status.textContent = 'Не удалось подтвердить изменение. ' + error.message + ' Обновите рейтинг.';
+				return;
+			} finally {
+				this.setBusy(false);
+			}
+			await this.load('Триггер #' + row.triggerId + ' обновлён. ');
+		}
+	}
+
 	// ---------- неизменяемые снимки оценки ----------
 
 	const EVALUATION_PAGE_SIZE = 50;
@@ -318,7 +404,7 @@
 					'Сравнение показателей не доказывает изменение качества: проверьте сопоставимость данных.'));
 				const am = evaluationMetrics(a.report), bm = evaluationMetrics(b.report);
 				parts.push(el('h3', {class: 'ia-h'}, 'Сравнение A / B'),
-					this.table(['Показатель', 'A', 'B'], am.map((row, index) => [row[0], row[1], bm[index][1]])));
+					table(['Показатель', 'A', 'B'], am.map((row, index) => [row[0], row[1], bm[index][1]])));
 			}
 			['A', 'B'].forEach(side => {
 				if (!this.selected[side]) return;
@@ -334,12 +420,6 @@
 			this.results.replaceChildren(...parts);
 		}
 
-		table(headers, rows) {
-			return el('div', {class: 'ia-table-wrap'}, el('table', {class: 'ia-table'},
-				el('thead', {}, el('tr', {}, headers.map(header => el('th', {scope: 'col'}, header)))),
-				el('tbody', {}, rows.map(row => el('tr', {}, row.map(cell => el('td', {}, cell)))))));
-		}
-
 		runDetails(side, run) {
 			const report = run.report;
 			const statuses = {MATCHED: 'Сопоставлен', AMBIGUOUS: 'Неоднозначно', NO_INCIDENT: 'Нет инцидента', NO_ANALYSIS: 'Нет разбора'};
@@ -350,7 +430,7 @@
 					' · окно [from, to): ', evaluationValue(run.from), ' — ', evaluationValue(run.to),
 					' · схема: ', evaluationValue(run.schemaVersion), ' · методика: ', evaluationValue(run.methodologyVersion),
 					' · область: ', evaluationValue(run.scope)),
-				this.table(['Показатель', 'Значение'], evaluationMetrics(report)),
+				table(['Показатель', 'Значение'], evaluationMetrics(report)),
 				Array.isArray(report.outsideWindowIncidentIds) && report.outsideWindowIncidentIds.length
 					? el('details', {class: 'ia-eval-outside'}, el('summary', {}, 'ID инцидентов вне окон сбоев'),
 						el('ul', {}, report.outsideWindowIncidentIds.map(id => el('li', {}, evaluationValue(id))))) : null,
@@ -360,11 +440,11 @@
 				el('p', {class: 'ia-muted'}, 'Инциденты вне окон размеченных сбоев не являются доказанными ложными тревогами; '
 					+ 'интерпретация зависит от полноты разметки.'),
 				el('h4', {class: 'ia-h'}, 'По типам сбоев'),
-				rows.length ? this.table(['Тип', 'Всего сбоев', 'Сопоставлено / все', 'Top-1 / все', 'Top-3 / все',
+				rows.length ? table(['Тип', 'Всего сбоев', 'Сопоставлено / все', 'Top-1 / все', 'Top-3 / все',
 					'Baseline / пары', 'Advisor / те же пары'], evaluationByType(rows))
 					: el('p', {class: 'ia-muted'}, Array.isArray(report.rows) ? 'Сбоев в снимке нет.' : 'Данные по типам недоступны.'),
 				el('h4', {class: 'ia-h'}, 'По сбоям'),
-				rows.length ? this.table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
+				rows.length ? table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
 					'Инцидент', 'Кандидаты', 'Время до ответа', 'Baseline', 'Baseline верен'], rows.map(row => [
 					evaluationValue(row.scenarioId), evaluationValue(row.faultId), evaluationValue(row.type),
 					statuses[row.matchStatus] || evaluationValue(row.matchStatus), evaluationValue(row.expectedSource),
@@ -416,7 +496,8 @@
 
 			root.append(
 				el('header', {class: 'ia-header'}, this.info,
-					el('div', {class: 'ia-header-actions'}, this.liveBtn, this.refreshBtn)),
+					el('div', {class: 'ia-header-actions'},
+						el('a', {href: 'zabbix.php?action=incidentadvisor.noise'}, 'Шумные триггеры'), this.liveBtn, this.refreshBtn)),
 				this.banner,
 				root.dataset.canManageRetention === '1' ? this.retentionPanel() : document.createDocumentFragment(),
 				root.dataset.canManageRetention === '1' ? new EvaluationPanel(this.api).panel : document.createDocumentFragment(),
@@ -965,7 +1046,9 @@
 
 	function boot() {
 		const root = document.getElementById('incident-advisor');
-		if (root) new App(root).start();
+		if (!root) return;
+		if (root.dataset.page === 'noise') new NoisyTriggersPage(root, new Api(root.dataset.csrf)).load();
+		else new App(root).start();
 	}
 
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

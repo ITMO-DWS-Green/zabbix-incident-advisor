@@ -11,6 +11,10 @@
 			"class": "IncidentsView",
 			"view": "incidentadvisor.view"
 		},
+		"incidentadvisor.noise": {
+			"class": "IncidentsView",
+			"view": "incidentadvisor.view"
+		},
 		"incidentadvisor.api.get": {
 			"class": "ApiGet",
 			"layout": "layout.json"

@@ -42,7 +42,14 @@ public class SecurityFilter extends OncePerRequestFilter {
     }
 
     public boolean canManageRetention(HttpServletRequest request) {
-        String supplied = request.getHeader(RETENTION_TOKEN_HEADER);
+        return hasAdminToken(request.getHeader(RETENTION_TOKEN_HEADER));
+    }
+
+    public boolean canManageTriggers(HttpServletRequest request) {
+        return hasAdminToken(request.getHeader("X-Advisor-Trigger-Token"));
+    }
+
+    private boolean hasAdminToken(String supplied) {
         if (supplied == null || supplied.isBlank()) {
             return false;
         }
