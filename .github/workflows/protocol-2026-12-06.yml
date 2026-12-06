@@ -1,0 +1,117 @@
+name: Протокол за 6 декабря 2026
+on:
+  push:
+    branches: [ops/protocol-2026-12-06]
+    paths: [.github/workflows/protocol-2026-12-06.yml]
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  broadcast:
+    if: github.run_attempt == '1' && github.event.before == '60080d53ceae49c4274200bdf075b8b0a44b86b9'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+      - name: Загрузить настроенные темы Telegram
+        uses: actions/cache/restore@v4
+        with:
+          path: chats.json
+          key: telegram-chats-${{ github.run_id }}
+          restore-keys: telegram-chats-
+      - name: Доставить протокол в выбранный Telegram-чат
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHATS: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_RICH_MESSAGES: ${{ vars.TELEGRAM_RICH_MESSAGES || 'true' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: .github/scripts
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+
+          import meeting_protocol
+          from telegram_cards import card, escape, link
+          import telegram_notify as telegram
+
+          # A read-only source for this week's assignments. The checksum pins the approved
+          # issue/owner/status list without copying the protocol into the repository.
+          token = os.environ["GITHUB_TOKEN"]
+          note = meeting_protocol.api("/issues/comments/7462400823", token)["body"]
+          members = [m["first"] + " " + m["last"] for m in meeting_protocol.team()]
+          groups = {"In progress": {}, "In review": {}}
+          owner = None
+          for line in note.splitlines():
+              heading = re.fullmatch(r"\*\*(.+)\*\*", line)
+              if heading:
+                  owner = heading[1] if heading[1] in members else None
+                  continue
+              if not owner or not re.match(r"^\d+\)\s", line):
+                  continue
+              _, separator, tail = line.rpartition(" — ")
+              issues = tail.partition(" (")[0].strip()
+              if not separator or not re.fullmatch(r"#\d+(?:,\s*#\d+)*", issues):
+                  raise ValueError("Не удалось прочитать строку с назначенными задачами.")
+              status = "In review" if re.search(r"на ревью|влить PR", line, re.I) else "In progress"
+              groups[status].setdefault(owner, []).extend(int(n) for n in re.findall(r"#(\d+)", issues))
+
+          rows = [(status, name, number) for status, owners in groups.items()
+                  for name in members for number in owners.get(name, [])]
+          snapshot = json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
+          if hashlib.sha256(snapshot).hexdigest() != "f92ac4840f910d3969140203deb00495f8c34f579055bc58633511192a85b74a":
+              raise ValueError("Состав задач отличается от согласованного протокола.")
+
+          title = "Протокол · 06.12.2026"
+          week = "Задачи спринта 3 на 7–13 декабря"
+          rich = [f"<h2>{title}</h2>", f"<p>{week}</p>"]
+          lines = [f"<b>{title}</b>", week]
+          for status, owners in groups.items():
+              count = sum(len(numbers) for numbers in owners.values())
+              section = f"{status} · {count}"
+              rich.append(f"<h3>{section}</h3>")
+              lines.extend(["", f"<b>{section}</b>"])
+              for name in members:
+                  if name not in owners:
+                      continue
+                  rich.append(f"<p><b>{escape(name)}</b></p><ul>")
+                  lines.append(f"<b>{escape(name)}</b>")
+                  for number in owners[name]:
+                      issue = meeting_protocol.api(f"/issues/{number}", token)
+                      reference = link(issue["html_url"], f'#{number} {issue["title"]}')
+                      rich.append(f"<li>{reference}</li>")
+                      lines.append(reference)
+                  rich.append("</ul>")
+          message = card(rich, lines)
+
+          # Pin the selected Telegram group by its ID; publishing the ID is unnecessary.
+          approved_id_hash = "15794963366da045a9a08b802d2e380a11fcd9ed366cf36a92f66c9806fc3851"
+          approved_title = "DWS ПИ-2026-1 Green (неформал)"
+          chats = telegram.load()
+          matches = [
+              chat_id for chat_id, chat in chats.items()
+              if hashlib.sha256(chat_id.encode()).hexdigest() == approved_id_hash
+              and chat.get("title") == approved_title
+          ]
+          if len(matches) != 1 or not telegram.TOKEN:
+              raise RuntimeError("Выбранный чат или токен бота недоступен.")
+          chat_id = matches[0]
+          destinations = {target for target in telegram.targets(chats, "protocols")
+                          if target.partition(":")[0] == chat_id}
+          if len(destinations) != 1:
+              raise RuntimeError("Для выбранного чата не найдена однозначная тема протоколов.")
+          live = telegram.tg("getChat", chat_id=chat_id)
+          group = live.get("result") or {}
+          if (not live.get("ok") or str(group.get("id")) != chat_id or group.get("title") != approved_title
+                  or group.get("type") not in {"group", "supergroup"}):
+              raise RuntimeError("Telegram не подтвердил название и идентификатор выбранной группы.")
+          if not telegram.send(destinations.pop(), message, chats):
+              raise RuntimeError("Telegram не подтвердил доставку.")
+          print("Telegram подтвердил доставку протокола в выбранный чат (1 из 1).")
+          PY
