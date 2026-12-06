@@ -18,6 +18,22 @@ class RobustDeviationDetectorTest {
     private final RobustDeviationDetector detector = new RobustDeviationDetector();
 
     @Test
+    void latencyAtZeroDemandIsMissingAndPhysicalRangesRemainValid() {
+        var window = new TimeWindow(START.minusSeconds(900), START.plusSeconds(120));
+        var source = ru.itmo.advisor.domain.fixtures.IncidentFixtures.metricSeries("api", "latency", window,
+                Duration.ofSeconds(10), t -> t.isBefore(START) ? 80 : 0);
+        var demand = ru.itmo.advisor.domain.fixtures.IncidentFixtures.metricSeries("api", "demand", window,
+                Duration.ofSeconds(10), t -> t.isBefore(START) ? 10 : 0);
+        var series = List.of(new MetricSeries(new MonitoredItem("lat", "api", "latency", "lt", 0, "ms", List.of()), source.points()),
+                new MetricSeries(new MonitoredItem("vol", "api", "requests", "rq", 0, "req/s", List.of()), demand.points()));
+        var context = new IncidentContext(
+                ru.itmo.advisor.domain.fixtures.IncidentFixtures.incident(1, "api", "test", START), window,
+                ServiceGraph.empty(), List.of("api"), series, List.of());
+        assertThat(new RobustDeviationDetector().detect(context)).extracting(MetricDeviation::itemId)
+                .containsExactly("vol");
+    }
+
+    @Test
     void detectsFirstPointOfSustainedRunDespiteBaselineOutlier() {
         var points = baseline(100);
         points.set(2, new MetricSeries.Point(points.get(2).time(), 1_000_000));

@@ -135,6 +135,156 @@
 		}
 	}
 
+	// ---------- передача смены ----------
+
+	function lastNight(now) {
+		const end = new Date(now);
+		end.setHours(8, 0, 0, 0);
+		if (end > now) end.setDate(end.getDate() - 1);
+		const start = new Date(end);
+		start.setDate(start.getDate() - 1);
+		start.setHours(20);
+		return [start, end];
+	}
+
+	function shiftPanel(api) {
+		const localValue = date => {
+			const pad = n => String(n).padStart(2, '0');
+			return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+		};
+		const field = () => el('input', {type: 'datetime-local', class: 'ia-field', required: true});
+		const from = field(), to = field();
+		const output = el('div', {class: 'ia-shift-result', role: 'status', 'aria-live': 'polite'});
+		const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+		let request = 0, custom = false;
+		async function load() {
+			const current = ++request;
+			const start = new Date(from.value).getTime() / 1000;
+			const end = new Date(to.value).getTime() / 1000;
+			if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > Date.now() / 1000) {
+				output.textContent = 'Проверьте начало и конец прошедшей смены.';
+				return;
+			}
+			output.textContent = 'Загружаю сводку…';
+			try {
+				const report = await api.get(`/api/shift-summary?from=${start}&to=${end}`);
+				if (current !== request) return;
+				const line = (label, section) => el('p', {}, el('strong', {}, label + ' — ' + section.total),
+					section.examples.length ? '. ' + section.examples.join(' · ') : '');
+				output.replaceChildren(
+					line('Остались открытыми к концу смены', report.open),
+					line('Начались за смену', report.started), line('Закрылись за смену', report.resolved),
+					el('p', {}, el('strong', {}, 'Разборы за смену — ' + report.analyses.total)),
+					...report.analyses.examples.map(a => el('p', {},
+						el('a', {href: '#incident=' + encodeURIComponent(a.incidentId)}, a.title),
+						a.summary ? ' — ' + a.summary : '')));
+			} catch (error) {
+				if (current === request) output.textContent = 'Не удалось загрузить сводку. ' + error.message;
+			}
+		}
+		const form = el('form', {class: 'ia-shift-form', onsubmit: e => { e.preventDefault(); load(); },
+			oninput: () => { custom = true; ++request; output.replaceChildren(); }},
+			el('label', {}, 'Начало смены', from), el('label', {}, 'Конец смены', to),
+			el('button', {type: 'submit', class: 'ia-btn ia-btn-primary ia-btn-sm'}, 'Показать сводку'));
+		const panel = el('details', {class: 'ia-details', ontoggle: () => {
+			if (!panel.open || custom) return;
+			const [start, end] = lastNight(new Date()).map(localValue);
+			if (!request || end !== to.value) {
+				from.value = start;
+				to.value = end;
+				load();
+			}
+		}}, el('summary', {}, 'Сводка за смену'),
+			el('div', {class: 'ia-shift-body'}, el('p', {class: 'ia-muted'}, 'Местное время · ' + zone), form, output));
+		return panel;
+	}
+
+	function table(headers, rows) {
+		return el('div', {class: 'ia-table-wrap'}, el('table', {class: 'ia-table'},
+			el('thead', {}, el('tr', {}, headers.map(header => el('th', {scope: 'col'}, header)))),
+			el('tbody', {}, rows.map(row => el('tr', {}, row.map(cell => el('td', {}, cell)))))));
+	}
+
+	const suggestionTitles = {
+		WINDOW: 'Увеличить окно наблюдения',
+		RECOVERY: 'Добавить условие восстановления',
+		THRESHOLD: 'Изменить порог срабатывания'
+	};
+
+	class NoisyTriggersPage {
+		constructor(root, api) {
+			this.api = api;
+			this.busy = false;
+			this.minutes = el('input', {type: 'number', min: 1, max: 1440, step: 1, required: true,
+				class: 'ia-field', value: '5'});
+			this.minutes.value = '5';
+			this.refresh = el('button', {type: 'submit', class: 'ia-btn ia-btn-ghost'}, 'Обновить рейтинг');
+			this.status = el('p', {class: 'ia-muted', role: 'status'});
+			this.results = el('div', {});
+			root.append(el('a', {href: 'zabbix.php?action=incidentadvisor.view'}, '← Инциденты'),
+				el('form', {class: 'ia-noise-controls', onsubmit: e => { e.preventDefault(); this.load(); }},
+					el('label', {}, 'Короткое восстановление, минут ', this.minutes), this.refresh),
+				this.status, this.results);
+		}
+
+		setBusy(busy) {
+			this.busy = this.minutes.disabled = this.refresh.disabled = busy;
+		}
+
+		async load(message = '') {
+			if (this.busy) return;
+			this.setBusy(true);
+			this.results.replaceChildren();
+			this.status.textContent = message + 'Загружаю события за неделю…';
+			try {
+				const report = await this.api.get('/api/noisy-triggers?shortMinutes=' + encodeURIComponent(this.minutes.value));
+				const headers = ['Триггер', 'Срабатываний', 'Средняя длительность закрытых',
+					'Самозакрылись за < ' + report.shortMinutes + ' мин', 'Предложения'];
+				this.status.textContent = message + 'За 7 дней, ' + fmtTime(report.from) + ' — ' + fmtTime(report.to)
+					+ '. В рейтинг входят триггеры с ' + report.minShortRecoveries + ' и более короткими самовосстановлениями.';
+				this.results.replaceChildren(report.rows.length ? table(headers, report.rows.map(row => [
+					el('span', {}, row.name, el('small', {class: 'ia-muted'}, ' #' + row.triggerId)),
+					row.firings, fmtSpan(row.meanSeconds * 1000) + ' (' + row.closed + ' закр.)',
+					row.shortRecoveries + ' из ' + row.firings + ' (' + fmtNumber(100 * row.shortShare) + '%)',
+					this.proposals(row, report.shortMinutes)
+				])) : el('p', {}, 'За этот период шумных триггеров не найдено.'));
+			} catch (error) {
+				this.status.textContent = message + 'Не удалось загрузить рейтинг. ' + error.message;
+			} finally {
+				this.setBusy(false);
+			}
+		}
+
+		proposals(row, minutes) {
+			if (!row.suggestions.length) return 'Проверьте окно, порог и условие восстановления вручную в Zabbix.';
+			return el('details', {class: 'ia-noise-rules'},
+				el('summary', {}, 'Показать варианты (' + row.suggestions.length + ')'),
+				el('p', {}, 'Условие проблемы сейчас', el('code', {}, row.suggestions[0].before)),
+				row.suggestions.map(s => el('div', {}, suggestionTitles[s.kind], el('code', {}, s.after),
+					row.canApply && el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm',
+						onclick: () => this.apply(row, minutes, s)}, 'Применить'))));
+		}
+
+		async apply(row, minutes, suggestion) {
+			if (this.busy || !row.canApply) return;
+			if (!window.confirm(row.name + ' #' + row.triggerId + '\n\nУсловие проблемы сейчас\n' + suggestion.before
+					+ '\n\n' + suggestionTitles[suggestion.kind] + '\n' + suggestion.after + '\n\nПрименить это изменение в Zabbix?')) return;
+			this.setBusy(true);
+			this.status.textContent = 'Применяю изменение…';
+			try {
+				await this.api.post('/api/noisy-triggers/' + row.triggerId + '/apply',
+					{confirmed: true, shortMinutes: minutes, suggestion});
+			} catch (error) {
+				this.results.replaceChildren();
+				this.status.textContent = 'Не удалось подтвердить изменение. ' + error.message + ' Обновите рейтинг.';
+				return;
+			} finally {
+				this.setBusy(false);
+			}
+			await this.load('Триггер #' + row.triggerId + ' обновлён. ');
+		}
+	}
+
 	// ---------- неизменяемые снимки оценки ----------
 
 	const EVALUATION_PAGE_SIZE = 50;
@@ -157,7 +307,7 @@
 	}
 
 	function evaluationMetrics(report) {
-		return [
+		const metrics = [
 			['Однозначно сопоставлено / все сбои', evaluationRatio(report.matched, report.faults)],
 			['Источник на 1-м месте / все сбои', evaluationRatio(report.sourceCorrect, report.faults)],
 			['Источник в топ-3 / все сбои', evaluationRatio(report.sourceInTop3, report.faults)],
@@ -170,6 +320,17 @@
 			['Инциденты вне окон сбоев', Array.isArray(report.outsideWindowIncidentIds)
 				? String(report.outsideWindowIncidentIds.length) : '—']
 		];
+		if (report.baseline && report.advisor) {
+			metrics.push(
+				['Zabbix, источник верен / все сбои', evaluationRatio(report.baseline.top1, report.baseline.faults)],
+				['Zabbix, без триггера', evaluationValue(report.baseline.missed)],
+				['Zabbix, неоднозначное сопоставление', evaluationValue(report.baseline.ambiguous)],
+				['Zabbix, среднее время до первого триггера', evaluationDuration(report.baseline.meanTime) +
+					' · наблюдений: ' + evaluationValue(report.baseline.timed)],
+				['Advisor, неопределённые ответы', evaluationValue(report.advisor.uncertain)]
+			);
+		}
+		return metrics;
 	}
 
 	function evaluationByType(rows) {
@@ -318,7 +479,7 @@
 					'Сравнение показателей не доказывает изменение качества: проверьте сопоставимость данных.'));
 				const am = evaluationMetrics(a.report), bm = evaluationMetrics(b.report);
 				parts.push(el('h3', {class: 'ia-h'}, 'Сравнение A / B'),
-					this.table(['Показатель', 'A', 'B'], am.map((row, index) => [row[0], row[1], bm[index][1]])));
+					table(['Показатель', 'A', 'B'], am.map((row, index) => [row[0], row[1], bm[index][1]])));
 			}
 			['A', 'B'].forEach(side => {
 				if (!this.selected[side]) return;
@@ -334,12 +495,6 @@
 			this.results.replaceChildren(...parts);
 		}
 
-		table(headers, rows) {
-			return el('div', {class: 'ia-table-wrap'}, el('table', {class: 'ia-table'},
-				el('thead', {}, el('tr', {}, headers.map(header => el('th', {scope: 'col'}, header)))),
-				el('tbody', {}, rows.map(row => el('tr', {}, row.map(cell => el('td', {}, cell)))))));
-		}
-
 		runDetails(side, run) {
 			const report = run.report;
 			const statuses = {MATCHED: 'Сопоставлен', AMBIGUOUS: 'Неоднозначно', NO_INCIDENT: 'Нет инцидента', NO_ANALYSIS: 'Нет разбора'};
@@ -349,8 +504,11 @@
 				el('p', {class: 'ia-eval-meta'}, 'ID: ', evaluationValue(run.id), ' · создан: ', evaluationValue(run.createdAt),
 					' · окно [from, to): ', evaluationValue(run.from), ' — ', evaluationValue(run.to),
 					' · схема: ', evaluationValue(run.schemaVersion), ' · методика: ', evaluationValue(run.methodologyVersion),
-					' · область: ', evaluationValue(run.scope)),
-				this.table(['Показатель', 'Значение'], evaluationMetrics(report)),
+					' · область: ', evaluationValue(run.scope),
+					Array.isArray(run.algorithmVersions) && run.algorithmVersions.length
+						? ' · алгоритм: ' + run.algorithmVersions.join(', ')
+						: (run.algorithmVersion ? ' · алгоритм: ' + evaluationValue(run.algorithmVersion) : '')),
+				table(['Показатель', 'Значение'], evaluationMetrics(report)),
 				Array.isArray(report.outsideWindowIncidentIds) && report.outsideWindowIncidentIds.length
 					? el('details', {class: 'ia-eval-outside'}, el('summary', {}, 'ID инцидентов вне окон сбоев'),
 						el('ul', {}, report.outsideWindowIncidentIds.map(id => el('li', {}, evaluationValue(id))))) : null,
@@ -360,14 +518,15 @@
 				el('p', {class: 'ia-muted'}, 'Инциденты вне окон размеченных сбоев не являются доказанными ложными тревогами; '
 					+ 'интерпретация зависит от полноты разметки.'),
 				el('h4', {class: 'ia-h'}, 'По типам сбоев'),
-				rows.length ? this.table(['Тип', 'Всего сбоев', 'Сопоставлено / все', 'Top-1 / все', 'Top-3 / все',
+				rows.length ? table(['Тип', 'Всего сбоев', 'Сопоставлено / все', 'Top-1 / все', 'Top-3 / все',
 					'Baseline / пары', 'Advisor / те же пары'], evaluationByType(rows))
 					: el('p', {class: 'ia-muted'}, Array.isArray(report.rows) ? 'Сбоев в снимке нет.' : 'Данные по типам недоступны.'),
 				el('h4', {class: 'ia-h'}, 'По сбоям'),
-				rows.length ? this.table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
+				rows.length ? table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
 					'Инцидент', 'Кандидаты', 'Время до ответа', 'Baseline', 'Baseline верен'], rows.map(row => [
 					evaluationValue(row.scenarioId), evaluationValue(row.faultId), evaluationValue(row.type),
-					statuses[row.matchStatus] || evaluationValue(row.matchStatus), evaluationValue(row.expectedSource),
+					row.outcome === 'UNCERTAIN' ? 'Неопределённый ответ'
+						: (statuses[row.matchStatus] || evaluationValue(row.matchStatus)), evaluationValue(row.expectedSource),
 					evaluationValue(row.predictedSource), evaluationValue(row.rankOfExpected), evaluationValue(row.incidentId),
 					Array.isArray(row.candidates) ? String(row.candidates.length) : '—', evaluationDuration(row.timeToAnswer),
 					evaluationValue(row.baselineSource), row.baselineCorrect === true ? 'Да' : row.baselineCorrect === false ? 'Нет' : '—'
@@ -416,8 +575,10 @@
 
 			root.append(
 				el('header', {class: 'ia-header'}, this.info,
-					el('div', {class: 'ia-header-actions'}, this.liveBtn, this.refreshBtn)),
+					el('div', {class: 'ia-header-actions'},
+						el('a', {href: 'zabbix.php?action=incidentadvisor.noise'}, 'Шумные триггеры'), this.liveBtn, this.refreshBtn)),
 				this.banner,
+				shiftPanel(this.api),
 				root.dataset.canManageRetention === '1' ? this.retentionPanel() : document.createDocumentFragment(),
 				root.dataset.canManageRetention === '1' ? new EvaluationPanel(this.api).panel : document.createDocumentFragment(),
 				this.stats,
@@ -712,7 +873,9 @@
 				el('div', {class: 'ia-card-badges'}, sevPill(d.severity), pill(statusText, statusTone), pill(analysisText, analysisTone),
 					problems.length > 1 ? pill(`${problems.length} проблем в инциденте`, 'accent') : null,
 					this.canWrite ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm ia-card-tools',
-						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null),
+						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null,
+					d.status === 'RESOLVED' ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm',
+						onclick: e => this.downloadPostmortem(d.id, e.currentTarget)}, 'Скачать пост-мортем') : null),
 				el('h2', {class: 'ia-card-title'}, d.triggerName),
 				el('div', {class: 'ia-card-meta'},
 					el('span', {class: 'ia-meta-item'}, el('span', {class: 'ia-meta-label'}, 'Хосты'),
@@ -737,8 +900,10 @@
 							a.scope && a.scope.length ? ` · в разборе: ${a.scope.join(', ')}` : '')),
 					d.analysisStatus === 'FAILED' && d.analysisError
 						? el('div', {class: 'ia-alert ia-alert-bad'}, 'Повторный разбор не удался: ' + d.analysisError) : null,
-					this.suspects(d, a),
-					this.timeline(d, a));
+					d.analysisStatus === 'DONE' ? this.similarSection(d) : null,
+					this.suspects(d, a));
+				if (d.impact) parts.push(this.impactSection(d.impact));
+				parts.push(this.timeline(d, a));
 			}
 			parts.push(this.problemsSection(d));
 			if (d.analysisStatus === 'DONE' && problems.length) parts.push(this.thresholdPanel(d));
@@ -770,6 +935,76 @@
 			return parts;
 		}
 
+		similarSection(d) {
+			const key = JSON.stringify([d.id, d.revision, d.analysis.analyzedAt]);
+			if (this.similarKey === key) return this.similarPanel;
+			const content = el('div', {'aria-live': 'polite'});
+			let loaded = false;
+			const load = async () => {
+				if (refresh.disabled) return;
+				refresh.disabled = true;
+				content.textContent = 'Ищу предыдущие разборы…';
+				try {
+					const matches = await this.api.get('/api/incidents/' + d.id + '/similar');
+					content.replaceChildren(...(matches.length ? matches.map(m => this.previousIncident(m))
+						: [el('p', {class: 'ia-muted'}, 'Похожих завершённых инцидентов в истории нет.')]));
+					loaded = true;
+				} catch (error) {
+					content.textContent = 'Не удалось загрузить похожие инциденты.';
+				} finally {
+					refresh.disabled = false;
+				}
+			};
+			const refresh = el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm', onclick: load}, 'Обновить');
+			const panel = el('details', {class: 'ia-details', 'data-key': 'similar',
+				ontoggle: () => { if (panel.open && !loaded) load(); }},
+				el('summary', {}, 'Похожие инциденты'), content, refresh);
+			this.similarKey = key;
+			this.similarPanel = panel;
+			return panel;
+		}
+
+		previousIncident(m) {
+			const date = iso => new Date(iso).toLocaleString();
+			const reasons = [];
+			if (m.sameSource) reasons.push('тот же предполагаемый источник');
+			if (m.commonMetrics) reasons.push('общих отклонившихся метрик: ' + m.commonMetrics);
+			if (m.commonLogPatterns) reasons.push('общих шаблонов логов: ' + m.commonLogPatterns);
+			return el('article', {class: 'ia-section'},
+				el('a', {href: '#incident=' + encodeURIComponent(m.id)}, date(m.startedAt) + ' · ' + m.triggerName),
+				el('div', {class: 'ia-muted'}, reasons.join(' · ')),
+				m.summary ? el('p', {}, m.summary) : null,
+				el('div', {}, 'Восстановлен ' + date(m.resolvedAt)),
+				(m.feedback || []).map(f => el('p', {}, el('b', {}, 'Оценка инженера: '),
+					f.verdict === 'CORRECT' ? 'верно' : 'неверно',
+					f.actualSource ? ' · источник: ' + f.actualSource : '', f.comment ? ' · ' + f.comment : '')),
+				(m.comments || []).map(c => el('p', {}, el('b', {}, 'Комментарий Zabbix: '), c.message)),
+				m.commentsAvailable === false ? el('p', {class: 'ia-muted'}, 'Часть комментариев Zabbix недоступна.') : null,
+				!(m.comments || []).length && !(m.feedback || []).some(f => f.comment)
+					? el('p', {class: 'ia-muted'}, 'В доступных записях нет описания решения.') : null);
+		}
+
+		async downloadPostmortem(id, button) {
+			button.disabled = true;
+			try {
+				const draft = await this.api.get(`/api/incidents/${id}/postmortem`);
+				if (typeof draft?.markdown !== 'string' || !draft.markdown.trim()) throw new Error('Пустой черновик');
+				const url = URL.createObjectURL(new Blob([draft.markdown], {type: 'text/markdown;charset=utf-8'}));
+				const link = el('a', {href: url, download: `postmortem-${id}.md`});
+				document.body.append(link);
+				try {
+					link.click();
+				} finally {
+					link.remove();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+				}
+			} catch (err) {
+				this.toast('Не удалось скачать пост-мортем. ' + err.message, 'bad');
+			} finally {
+				button.disabled = false;
+			}
+		}
+
 		analysisState(d) {
 			if (d.analysisStatus === 'FAILED') {
 				return el('div', {class: 'ia-alert ia-alert-bad'}, el('b', {}, 'Разбор не удался. '), d.analysisError || '',
@@ -783,9 +1018,11 @@
 		suspects(d, a) {
 			if (!a.suspects.length) return null;
 			const max = Math.max(...a.suspects.map(s => s.score), 1e-9);
+			const hasLeader = !a.diagnosis || a.diagnosis.kind === 'SERVICE' || a.diagnosis.kind === 'PATH';
 			return el('div', {class: 'ia-section'},
-				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию вероятности')),
-				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li', {class: 'ia-suspect' + (n === 0 ? ' ia-suspect-top' : '')},
+				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию оценки')),
+				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li',
+					{class: 'ia-suspect' + (n === 0 && hasLeader ? ' ia-suspect-top' : '')},
 					el('span', {class: 'ia-rank'}, n + 1),
 					el('div', {class: 'ia-suspect-main'},
 						el('div', {class: 'ia-suspect-row'},
@@ -857,6 +1094,37 @@
 					el('span', {}, el('i', {class: 'ia-lg-tri'}), 'проблема в Zabbix'),
 					el('span', {}, el('i', {class: 'ia-lg-start'}), 'начало инцидента')),
 				el('div', {class: 'ia-timeline-wrap'}, root));
+		}
+
+		impactSection(impact) {
+			const section = el('section', {class: 'ia-section'},
+				el('h3', {class: 'ia-h'}, 'Влияние инцидента', impact.source
+					? el('span', {class: 'ia-h-note'}, 'Предполагаемый источник — ', el('b', {}, impact.source)) : null));
+			const unavailable = {
+				NO_GRAPH: 'В разборе нет карты с подтверждёнными связями.',
+				NO_SERVICE_SOURCE: 'Данных для выбора сервиса-источника недостаточно.',
+				STALE_ANALYSIS: 'Состав или границы инцидента изменились. Для оценки нужен обновлённый разбор.'
+			}[impact.status];
+			if (unavailable) {
+				section.append(el('p', {class: 'ia-muted'}, unavailable));
+				return section;
+			}
+			if (impact.status === 'PARTIAL') {
+				section.append(el('p', {class: 'ia-muted'}, 'Карта неполная. Оценка охватывает известные связи.'));
+			}
+			const services = impact.services;
+			if (!services.length) {
+				section.append(el('p', {}, 'На карте разбора у источника нет зависимых сервисов.'));
+				return section;
+			}
+			const withProblems = services.filter(s => s.problems.length > 0).length;
+			section.append(el('p', {}, `Сервисов с проблемами этого инцидента — ${withProblems} из ${services.length} зависимых.`),
+				this.tableSection('impact', 'Зависимые сервисы', services.length,
+					['Сервис', 'Шагов до источника', 'Проблемы Zabbix'],
+					services.map(s => [el('b', {}, s.host), s.distance,
+						s.problems.length ? s.problems.map(p => el('div', {}, `#${p.eventId} · ${p.triggerName}`))
+							: el('span', {class: 'ia-muted'}, 'Возможное влияние по карте, проблем в инциденте нет')]), true));
+			return section;
 		}
 
 		thresholdPanel(d) {
@@ -1018,9 +1286,60 @@
 		}
 	}
 
+	function initTriggerPreviews(root, api = new Api(root.dataset.csrf)) {
+		root.querySelectorAll('button[data-preview-item]').forEach(button => {
+			const path = '/api/coverage/items/' + button.dataset.previewItem;
+			const result = el('div', {'aria-live': 'polite'});
+			button.after(result);
+			button.addEventListener('click', async () => {
+				button.disabled = true;
+				result.textContent = 'Проверяем историю…';
+				try {
+					const preview = await api.get(path + '/trigger-preview');
+					result.replaceChildren();
+					if (preview.reason) result.append(el('p', {}, preview.reason));
+					if (preview.rule) result.append(el('p', {}, preview.rule.description, ' · Предупреждение'),
+						el('code', {}, preview.rule.expression),
+						el('p', {}, 'Завершённых инцидентов с отклонением за 30 дней: ' + preview.incidents));
+					if (preview.week) {
+						const w = preview.week;
+						result.append(el('p', {}, 'За 7 дней (' + fmtTime(w.from) + ' — ' + fmtTime(w.to) +
+							'): срабатываний ' + w.firings + ', измерений ' + w.samples + '.'));
+						if (w.firstSample) result.append(el('p', {}, 'Доступные измерения: ' +
+							fmtTime(w.firstSample) + ' — ' + fmtTime(w.lastSample) + '.'));
+					}
+					if (preview.rule && preview.canCreate) {
+						const create = el('button', {type: 'button'}, 'Подтвердить и создать');
+						create.addEventListener('click', async () => {
+							create.disabled = true;
+							button.disabled = true;
+							try {
+								const saved = await api.post(path + '/create-trigger', {confirmed: true, rule: preview.rule});
+								result.textContent = 'Создан триггер #' + saved.triggerId + '.';
+								button.hidden = true;
+							} catch (e) {
+								result.textContent = e.message;
+								button.disabled = false;
+							}
+						});
+						result.append(create);
+					}
+				} catch (e) {
+					result.textContent = e.message;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
 	function boot() {
+		const coverage = document.getElementById('incident-advisor-coverage');
+		if (coverage) initTriggerPreviews(coverage);
 		const root = document.getElementById('incident-advisor');
-		if (root) new App(root).start();
+		if (!root) return;
+		if (root.dataset.page === 'noise') new NoisyTriggersPage(root, new Api(root.dataset.csrf)).load();
+		else new App(root).start();
 	}
 
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

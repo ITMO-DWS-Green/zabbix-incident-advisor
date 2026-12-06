@@ -48,8 +48,12 @@ public class SecurityFilter extends OncePerRequestFilter {
         this.tuningTokenFile = Path.of(tuningTokenFile);
     }
 
-    public boolean canManageRetention(HttpServletRequest request) {
+    public boolean canManageSettings(HttpServletRequest request) {
         return matchesSecret(request.getHeader(RETENTION_TOKEN_HEADER), retentionToken, retentionTokenFile);
+    }
+
+    public boolean canManageTriggers(HttpServletRequest request) {
+        return matchesSecret(request.getHeader("X-Advisor-Trigger-Token"), retentionToken, retentionTokenFile);
     }
 
     public boolean canTuneTrigger(HttpServletRequest request) {
