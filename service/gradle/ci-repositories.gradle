@@ -1,0 +1,15 @@
+// Use the Maven Central mirror on CI runners, including for Gradle plugin dependencies.
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { url = centralMirror }
+        gradlePluginPortal()
+    }
+}
+
+allprojects {
+    repositories {
+        maven { url = centralMirror }
+    }
+}
