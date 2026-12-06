@@ -117,6 +117,10 @@ jobs:
       - name: Собрать advisor с кэшем Gradle
         working-directory: service
         run: ./gradlew :app:bootJar
+      - name: Проверить интерфейс и прокси модуля
+        run: |
+          node --test zabbix-module/incident-advisor/assets/js/incident-advisor.test.js
+          php zabbix-module/incident-advisor/actions/ServiceClientTest.php
       - name: Поднять всё
         run: |
           image_context=$(mktemp -d)
@@ -134,8 +138,6 @@ jobs:
         run: |
           for i in $(seq 1 30); do curl -sf localhost:8070/ping && break; sleep 5; done
           docker compose exec -T zabbix-web test -f /usr/share/zabbix/modules/incident-advisor/manifest.json
-          node --test zabbix-module/incident-advisor/assets/js/incident-advisor.test.js
-          docker compose exec -T zabbix-web php /usr/share/zabbix/modules/incident-advisor/actions/ServiceClientTest.php
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка
         run: python3 infra/setup/e2e_test.py
       - name: Обнаружение вызовов по реальной истории Zabbix без тегов
