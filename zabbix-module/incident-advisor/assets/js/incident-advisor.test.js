@@ -77,6 +77,32 @@ const run = (id, overrides = {}) => ({id, createdAt: '2026-01-01T00:00:00Z', fro
 	to: '2026-01-02T00:00:00Z', schemaVersion: 1, methodologyVersion: 'v1', scope: 'window_approximation',
 	labels: [], incidents: [], report: report(), ...overrides});
 
+test('карточка показывает влияние по карте и проблемы каждого сервиса', () => {
+	const services = [
+		{host: 'orders', distance: 1, problems: [{eventId: 7, triggerName: '<5xx>'}, {eventId: 8, triggerName: 'timeout'}]},
+		{host: 'payments', distance: 1, problems: []},
+		{host: 'gateway', distance: 2, problems: [{eventId: 9, triggerName: 'latency'}]}
+	];
+	const incident = {status: 'OPEN', analysisStatus: 'DONE', severity: 3, hosts: [], problems: [],
+		analysis: {scope: [], suspects: [], deviations: [], logEvidence: []},
+		impact: {status: 'PARTIAL', source: 'database', services}};
+	const text = App.prototype.cardParts(incident).filter(Boolean).map(n => n.textContent).join(' ');
+	assert.match(text, /Влияние инцидента.*database/);
+	assert.match(text, /Карта неполная/);
+	assert.match(text, /2 из 3/);
+	assert.match(text, /orders1#7 · <5xx>#8 · timeout/);
+	assert.match(text, /payments1Возможное влияние по карте/);
+	assert.match(text, /gateway2#9 · latency/);
+});
+
+test('карточка отличает отсутствие зависимых сервисов от недоступной оценки', () => {
+	const render = status => App.prototype.impactSection({status, source: null, services: []}).textContent;
+	assert.match(render('AVAILABLE'), /нет зависимых сервисов/);
+	assert.match(render('NO_GRAPH'), /нет карты/);
+	assert.match(render('NO_SERVICE_SOURCE'), /выбора сервиса-источника недостаточно/);
+	assert.match(render('STALE_ANALYSIS'), /обновлённый разбор/);
+});
+
 test('метрики показывают честные дроби, нулевые знаменатели и парный baseline', () => {
 	assert.equal(evaluationRatio(0, 0), '0 / 0 (недоступно)');
 	assert.equal(evaluationRatio(null, 4), '— / 4 (недоступно)');

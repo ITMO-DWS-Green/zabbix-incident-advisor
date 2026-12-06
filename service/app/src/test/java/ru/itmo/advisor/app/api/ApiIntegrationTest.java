@@ -45,6 +45,8 @@ import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.EpisodeAnalysis;
+import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.FaultLabel;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
@@ -213,17 +215,31 @@ class ApiIntegrationTest {
         var episode = new EpisodeAnalysis(1, incident.problemEventIds(), window, new TimeWindow(first, first),
                 window, List.of(), List.of());
         assertThat(incidents.claimAnalysis(incident.id())).isPresent();
-        incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(), List.of(),
-                List.of(), null, first, snapshot, episode));
+        var source = new Suspect("b", 0.8, first, List.of());
+        var deviation = new MetricDeviation("b", "item", "Latency", "ms", 5, 50, first, 3);
+        incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(source),
+                List.of(deviation), List.of(), null, first, snapshot, episode));
         mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysis.graph.availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].caller").value("a"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].target").value("b"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].source").value("HOST_TAG"))
-                .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists());
+                .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists())
+                .andExpect(jsonPath("$.impact.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.impact.source").value("b"))
+                .andExpect(jsonPath("$.impact.services.length()").value(1))
+                .andExpect(jsonPath("$.impact.services[0].host").value("a"))
+                .andExpect(jsonPath("$.impact.services[0].distance").value(1))
+                .andExpect(jsonPath("$.impact.services[0].problems[0].eventId").value(46001))
+                .andExpect(jsonPath("$.impact.services[0].problems[0].triggerName").value("5xx"));
         jdbc.sql("UPDATE incident SET analysis = analysis - 'episode' WHERE id = :id").param("id", incident.id()).update();
         assertThat(incidents.find(incident.id()).orElseThrow().analysis().episode()).isNull();
+        assertThat(incidents.invalidate(incident.id())).isTrue();
+        mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.impact.status").value("STALE_ANALYSIS"))
+                .andExpect(jsonPath("$.impact.services").isEmpty());
     }
 
     @Test
