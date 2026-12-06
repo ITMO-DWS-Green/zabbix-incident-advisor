@@ -27,6 +27,8 @@ public class RetentionCleanup {
     public void deleteExpired() {
         Retention retention = settings.get();
         Instant now = clock.instant();
+        jdbc.sql("DELETE FROM expected_window_event WHERE problem IS NULL AND resolved_at < :cutoff")
+                .param("cutoff", Timestamp.from(now.minus(retention.incidents()))).update();
         jdbc.sql("DELETE FROM incident_pending_recovery WHERE resolved_at < :cutoff")
                 .param("cutoff", Timestamp.from(now.minus(retention.incidents()))).update();
         jdbc.sql("DELETE FROM incident WHERE status = 'RESOLVED' AND resolved_at < :cutoff")

@@ -58,6 +58,8 @@ class EvaluationRunServiceTest {
                 new EvaluationRunRepository.ProblemRow(id, FROM.plusSeconds(10), "[\"db\"]")));
         EvaluationRun run = service.create(FROM, TO);
         assertThat(run.id()).isNotNull();
+        assertThat(run.algorithmVersion()).isEqualTo("advisor-diagnosis-v1");
+        assertThat(run.getAlgorithmVersions()).isEmpty();
         assertThat(run.scope()).isEqualTo("window_approximation");
         assertThat(run.labels()).hasSize(2);
         assertThat(run.report().rows()).allMatch(row -> row.matchStatus() == MatchStatus.AMBIGUOUS);

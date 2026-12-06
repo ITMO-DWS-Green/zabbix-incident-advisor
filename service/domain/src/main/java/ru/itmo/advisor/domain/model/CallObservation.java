@@ -8,6 +8,6 @@ public record CallObservation(String caller, String endpoint, List<Target> targe
                               Instant firstSeen, Instant lastSeen, Kind kind, Quality quality, String itemId,
                               GraphSnapshot.Source edgeSource, boolean independentEdge) {
     public enum Kind { SUCCESS, SERVER_ERROR, CLIENT_ERROR, TIMEOUT, UNREACHABLE }
-    public enum Quality { CORROBORATING, CONTEXT, UNRESOLVED }
+    public enum Quality { CORROBORATING, EXPLICIT_FAILURE, CONTEXT, UNRESOLVED }
     public record Target(String host, List<String> sources) { }
 }

@@ -32,4 +32,14 @@ public record Item(
     public ValueType type() {
         return ValueType.of(valueType);
     }
+
+    public boolean numeric() {
+        return valueType == ValueType.FLOAT.code() || valueType == ValueType.UNSIGNED.code();
+    }
+
+    public boolean logSource() {
+        return valueType == ValueType.LOG.code()
+                || ((valueType == ValueType.TEXT.code() || valueType == ValueType.CHAR.code())
+                && tags.contains(new Tag("component", "logs")));
+    }
 }

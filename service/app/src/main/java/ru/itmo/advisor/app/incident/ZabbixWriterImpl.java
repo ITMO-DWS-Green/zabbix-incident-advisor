@@ -28,7 +28,14 @@ public class ZabbixWriterImpl implements ZabbixWriter {
 
     @Override
     public void push(String host, String key, Object value) {
-        zabbix.push(List.of(PushValue.of(host, key, value)));
+        var result = zabbix.push(List.of(PushValue.of(host, key, value)));
+        if (!"success".equals(result.response()) || result.data() == null || result.data().size() != 1) {
+            throw new ZabbixApiException("Неполный ответ history.push для " + host + "/" + key, null, null);
+        }
+        var entry = result.data().getFirst();
+        if (entry.error() != null || entry.itemid() == null) {
+            throw new ZabbixApiException("history.push для " + host + "/" + key + ": " + entry.error(), null, null);
+        }
     }
 
     /** Подтверждение history.push индивидуально даже при response=success. При повторе отправляем остаток. */

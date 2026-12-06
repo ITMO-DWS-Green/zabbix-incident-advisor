@@ -48,7 +48,6 @@ import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.port.CauseSymptomPolicy;
 import ru.itmo.advisor.domain.port.LogEvidenceExtractor;
-import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 import ru.itmo.advisor.domain.port.SuspectRanker;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
 
@@ -210,7 +209,7 @@ class AnalysisSchedulerTest {
     private AnalysisScheduler scheduler(ContextSource source) {
         var props = new AdvisorProperties(null, null, null, null, null, null);
         var analysis = new AnalysisService(incidents, source, new TagServiceGraphProvider(),
-                mock(MetricDeviationDetector.class), mock(LogEvidenceExtractor.class),
+                context -> List.of(), mock(LogEvidenceExtractor.class),
                 mock(SuspectRanker.class), (context, suspects, deviations, logs) -> new Explanation("5xx", "", "test"),
                 mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC));
         return new AnalysisScheduler(analysis, incidents, locks, Duration.ofSeconds(60), executor);
