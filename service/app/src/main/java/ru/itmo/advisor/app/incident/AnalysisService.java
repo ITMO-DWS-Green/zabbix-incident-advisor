@@ -37,6 +37,8 @@ import ru.itmo.advisor.domain.port.ZabbixWriter;
 public class AnalysisService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
+    /** Increment when the diagnosis pipeline changes. */
+    public static final String ALGORITHM_VERSION = "advisor-diagnosis-v1";
     public static final String COMMENT_PREFIX = "[incident-advisor] ";
 
     private final IncidentRepository incidents;
@@ -94,9 +96,12 @@ public class AnalysisService {
                     ranker.rank(context, deviations, logs));
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
+            var graphSnapshot = graphs.withMetricCandidates(graph, deviations);
             Instant completedAt = clock.instant();
+            AnalysisResult previous = incident.analysis();
+            Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
             result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
-                    completedAt, graphs.withMetricCandidates(graph, deviations), context.episode(), calls);
+                    completedAt, graphSnapshot, context.episode(), calls, firstCompletedAt, ALGORITHM_VERSION);
             if (!incidents.saveAnalysis(incidentId, result)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
