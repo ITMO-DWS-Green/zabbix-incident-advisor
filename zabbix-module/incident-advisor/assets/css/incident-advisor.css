@@ -421,3 +421,7 @@ html[color-scheme="dark"] #incident-advisor {
 	#incident-advisor .ia-side { position: static; }
 	#incident-advisor .ia-list { max-height: 50vh; }
 }
+
+#incident-advisor-coverage details { margin: 12px 0; }
+#incident-advisor-coverage summary { padding: 8px 0; cursor: pointer; font-weight: 600; }
+#incident-advisor-coverage details p { margin: 4px 0 12px; }

@@ -31,10 +31,38 @@ const document = {
 	addEventListener() {}
 };
 const source = fs.readFileSync(path.join(__dirname, 'incident-advisor.js'), 'utf8')
-	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType};\n\tfunction boot() {');
+	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType, initTriggerPreviews};\n\tfunction boot() {');
 const context = {document, Node, URLSearchParams, console};
 vm.runInNewContext(source, context);
 const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType} = context.__test;
+
+test('предпросмотр в покрытии создаёт именно показанное правило по отдельному подтверждению', async () => {
+	const previewButton = new Node('button');
+	previewButton.dataset = {previewItem: '17'};
+	let panel;
+	previewButton.after = node => { panel = node; };
+	const root = {querySelectorAll: () => [previewButton]};
+	const rule = {description: 'Метрика', expression: 'count(/db/metric,#3,"gt","40")=3', priority: 2};
+	const request = [];
+	const api = {
+		get: async path => {
+			assert.equal(path, '/api/coverage/items/17/trigger-preview');
+			return {rule, canCreate: true, incidents: 1, week: {samples: 48, firings: 2}};
+		},
+		post: async (path, body) => { request.push({path, body}); return {triggerId: '51'}; }
+	};
+	context.__test.initTriggerPreviews(root, api);
+	await previewButton.listeners.click();
+	assert.match(panel.textContent, /срабатываний 2/);
+	assert.ok(panel.textContent.includes(rule.expression));
+	assert.equal(request.length, 0);
+	const confirmation = panel.children.find(node => node.tag === 'button');
+	await confirmation.listeners.click();
+	assert.equal(request[0].path, '/api/coverage/items/17/create-trigger');
+	assert.equal(request[0].body.confirmed, true);
+	assert.equal(request[0].body.rule, rule);
+	assert.match(panel.textContent, /Создан триггер #51/);
+});
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => {
 	let resolve, reject;
