@@ -279,14 +279,14 @@ def main():
                                     "key_": f"advisor.e2e.blind.{time.time_ns()}", "type": 18, "value_type": 0,
                                     "master_itemid": master["itemid"]}, token)["itemids"][0]
     try:
-        check_cascade(token, ui)
+        check_cascade(token, ui, item_id)
         check_trigger_recommendation(token, item_id)
     finally:
         zabbix("item.delete", [item_id], token)
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 
-def check_cascade(token, ui):
+def check_cascade(token, ui, item_id):
     baseline_started = time.time()
     items = zabbix("item.get", {"filter": {"key_": [SIGNATURE_KEY]}, "selectHosts": ["host"],
                                 "output": ["itemid"]}, token)
@@ -300,8 +300,19 @@ def check_cascade(token, ui):
         return {r["itemid"] for r in rows} == ids and all(int(r["value"]) == 0 for r in rows)
 
     check_semantic_group(token, ui)
-    wait("собрано шесть минут здоровой истории для детектора",
-         lambda: time.time() - baseline_started >= 360, 400)
+
+    def has_clean_reference():
+        # The detector keeps five minutes for symptoms preceding the first trigger.
+        # Start the fault only after the new dependent item has a measured clean reference before that window.
+        cutoff = int(time.time()) - 300
+        rows = zabbix("history.get", {"history": 0, "itemids": [item_id], "time_from": int(baseline_started),
+                                      "time_till": cutoff, "output": ["clock", "value"],
+                                      "sortfield": "clock", "sortorder": "DESC", "limit": 40}, token)
+        if len(rows) < 5 or any(float(row["value"]) != 0 for row in rows):
+            return False
+        return int(rows[0]["clock"]) - int(rows[-1]["clock"]) >= 90
+
+    wait("у новой метрики есть измеренный здоровый фон перед окном первых симптомов", has_clean_reference, 560, 5)
     wait("на обычном трафике все четыре счётчика новых сигнатур равны нулю", healthy_signatures, 90)
 
     token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
@@ -473,6 +484,10 @@ def check_cascade(token, ui):
     handover = check_shift(ui, token, int(time.time()), incident["problemEventId"], False)
     assert handover["analyses"]["total"] >= 1, handover
     assert any(a["incidentId"] == incident["id"] and a["summary"] for a in handover["analyses"]["examples"]), handover
+    measured = next((row for row in (resolved["analysis"].get("episode") or {}).get("metricAssessments", [])
+                     if row["itemId"] == item_id), None)
+    if measured:
+        print("Оценка новой метрики в завершённом разборе:", measured["status"], measured["reason"], flush=True)
     check_repeated_incident(incident, token)
     check_noisy_trigger(token)
 
@@ -485,8 +500,15 @@ def check_trigger_recommendation(token, item_id):
     csrf = re.search(r'data-csrf="([^"]+)"', page)[1]
     path = "/api/coverage/items/" + item_id
 
+    last_reason = None
+
     def preview():
+        nonlocal last_reason
         p = json.load(opener.open(module + "api.get&path=" + path + "/trigger-preview", timeout=25))
+        reason = p.get("reason")
+        if reason and reason != last_reason:
+            print("Предпросмотр правила:", reason, flush=True)
+            last_reason = reason
         return p if p.get("rule") else None
 
     # The repeat-incident scenario uses the same database. Enable the new rule after that fault clears.

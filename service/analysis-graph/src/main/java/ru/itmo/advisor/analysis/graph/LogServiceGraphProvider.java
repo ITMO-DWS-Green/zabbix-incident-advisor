@@ -16,14 +16,12 @@ import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 
 /**
  * Идея 6, дополнение к {@link TagServiceGraphProvider}: связи, которых нет в тегах {@code depends_on},
- * восстанавливаются из логов (#14). Если в строке лога хоста {@code A} встречается имя хоста {@code B}
- * рядом с признаком отказа связи (connection refused, timeout, unreachable…), значит {@code A} вызывает
- * {@code B} — появляется ребро «A → B».
+ * восстанавливаются из логов (#14). Ошибка исходящего соединения из {@code A} с явно указанным
+ * адресатом {@code B} даёт ребро «A → B».
  *
  * <p>Ложные рёбра отсекаются двумя правилами:
  * <ol>
- *   <li>упоминание имени считается только вместе с сигналом зависимости — строка
- *       «Order read ok» не породит ребро к хосту {@code orders};</li>
+ *   <li>имя берётся из адреса назначения — путь входящего запроса и имя клиента ребра не дают;</li>
  *   <li>неоднозначные имена хостов (общие слова) игнорируются: лучше не дать ребро,
  *       чем дать ложное (честная неопределённость).</li>
  * </ol>
@@ -38,11 +36,11 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
             "user", "request", "response", "error", "test", "main", "core", "data", "db",
             "proxy", "auth", "cache", "queue", "worker", "job", "log", "logs", "frontend", "backend");
 
-    /** Признак того, что строка — попытка достучаться до зависимости, а не просто её упоминание. */
-    static final Pattern DEPENDENCY_SIGNAL = Pattern.compile(
-            "(?i)(connection refused|connection reset|connection timed? ?out|connect timed? ?out|"
-                    + "timed? ?out|timeout|time[- ]?out|failed to connect|unable to connect|"
-                    + "could not connect|cannot connect|unreachable|no route to host|upstream|downstream)");
+    private static final Pattern FAILED_CONNECTION = Pattern.compile(
+            "\\b(?:(?:failed to|unable to|could not|cannot) connect to"
+                    + "|connection (?:refused|reset|timed out|timeout) to|no route to host)\\s+"
+                    + "(?:[a-z][a-z0-9+.-]*://)?([a-z0-9_][a-z0-9_-]*(?:\\.[a-z0-9_][a-z0-9_-]*)*)"
+                    + "(?=[:/\\s,;)\\]]|\\.(?:\\s|$)|$)", Pattern.CASE_INSENSITIVE);
 
     private final ServiceGraphProvider tags;
 
@@ -74,24 +72,28 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
         return tags.build(new Input(asOf, new Catalog(asOf, hosts), calls, List.of(), List.of()));
     }
 
-    /** Match only a single unambiguous peer named alongside a dependency error. */
+    /** Извлекает единственного адресата из сообщений об ошибках исходящего соединения. */
     public static final class Targets {
-        private final Map<String, Pattern> names = new LinkedHashMap<>();
+        private final Map<String, String> names = new LinkedHashMap<>();
 
         public Targets(List<HostInfo> hosts) {
             for (var host : hosts) {
-                if (!isAmbiguous(host.host())) names.put(host.host(), hostPattern(host.host()));
+                String name = host.host();
+                if (!isAmbiguous(name)) {
+                    names.merge(name.toLowerCase(Locale.ROOT), name, (a, b) -> a.equals(b) ? a : "");
+                }
             }
         }
 
         public String peer(String caller, String line) {
-            if (line == null || !DEPENDENCY_SIGNAL.matcher(line).find()) return null;
+            if (line == null) return null;
+            var matches = FAILED_CONNECTION.matcher(line);
             String peer = null;
-            for (var entry : names.entrySet()) {
-                if (!entry.getKey().equals(caller) && entry.getValue().matcher(line).find()) {
-                    if (peer != null) return null;
-                    peer = entry.getKey();
-                }
+            while (matches.find()) {
+                String target = names.get(matches.group(1).toLowerCase(Locale.ROOT));
+                if (target == null || target.isEmpty() || target.equalsIgnoreCase(caller)) continue;
+                if (peer != null && !peer.equals(target)) return null;
+                peer = target;
             }
             return peer;
         }
@@ -103,8 +105,4 @@ public class LogServiceGraphProvider implements ServiceGraphProvider {
                 || AMBIGUOUS_NAMES.contains(host.toLowerCase(Locale.ROOT));
     }
 
-    /** Имя хоста как отдельное слово, без учёта регистра. */
-    private static Pattern hostPattern(String host) {
-        return Pattern.compile("\\b" + Pattern.quote(host) + "\\b", Pattern.CASE_INSENSITIVE);
-    }
 }

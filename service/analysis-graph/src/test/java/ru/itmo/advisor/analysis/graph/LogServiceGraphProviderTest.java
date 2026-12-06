@@ -46,6 +46,19 @@ class LogServiceGraphProviderTest {
     }
 
     @Test
+    void ignoresInboundRequestsAndHostnamesOutsideTheFailedEndpoint() {
+        var targets = new LogServiceGraphProvider.Targets(List.of(host("orders"), host("payments"), host("database")));
+
+        assertThat(targets.peer("database", "request /orders/42 timed out")).isNull();
+        assertThat(targets.peer("database", "connection refused from orders")).isNull();
+        assertThat(targets.peer("database", "orders client: connection refused to database:5432")).isNull();
+        assertThat(targets.peer("database", "failed to connect to orders.example.net")).isNull();
+        assertThat(targets.peer("payments", "request /orders/42: failed to connect to http://DATABASE:5432/path"))
+                .isEqualTo("database");
+        assertThat(targets.peer("payments", "failed to connect to orders; connection refused to database")).isNull();
+    }
+
+    @Test
     void ambiguousHostNameYieldsNoEdge() {
         List<HostInfo> hosts = List.of(host("orders"), host("web"));
         // «web» — общее слово: по нему нельзя уверенно привязать ребро, поэтому честно — без ребра.
