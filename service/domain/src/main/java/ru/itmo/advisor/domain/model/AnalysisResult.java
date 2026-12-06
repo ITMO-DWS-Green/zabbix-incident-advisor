@@ -14,7 +14,9 @@ public record AnalysisResult(
         Instant completedAt,
         GraphSnapshot graph,
         EpisodeAnalysis episode,
-        List<CallObservation> callObservations) {
+        List<CallObservation> callObservations,
+        Instant firstCompletedAt,
+        String algorithmVersion) {
 
     public AnalysisResult {
         callObservations = callObservations == null ? List.of() : List.copyOf(callObservations);
@@ -40,6 +42,14 @@ public record AnalysisResult(
                           List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
                           Explanation explanation, Instant completedAt) {
         this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, null);
+    }
+
+    public AnalysisResult(Instant analyzedAt, List<String> scope, List<Suspect> suspects,
+                          List<MetricDeviation> deviations, List<LogEvidence> logEvidence,
+                          Explanation explanation, Instant completedAt, GraphSnapshot graph, EpisodeAnalysis episode,
+                          List<CallObservation> callObservations) {
+        this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, completedAt, graph, episode,
+                callObservations, null, null);
     }
 
     /** Старые результаты не содержат достоверного времени завершения. */

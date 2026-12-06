@@ -35,7 +35,7 @@ public class LiveEvaluationService {
     // allowances cover field names, UUID, booleans, numbers, duration and punctuation.
     static final long JSON_ESCAPE_FACTOR = 6;
     static final long CANDIDATE_OVERHEAD = 256;
-    static final long ROW_OVERHEAD = 512;
+    static final long ROW_OVERHEAD = 2_048;
     static final long REPORT_OVERHEAD = 1024;
 
     private final JdbcClient jdbc;
@@ -70,10 +70,11 @@ public class LiveEvaluationService {
             throw new LimitExceeded();
         }
         // SUM(bigint) is numeric in PostgreSQL; use BigInteger to avoid overflow before comparison.
-        BigInteger bytes = size(selection, "fault_label", "fault_id", selection.labelIds, """
+        BigInteger labelBytes = size(selection, "fault_label", "fault_id", selection.labelIds, """
                 octet_length(fault_id)::bigint + octet_length(scenario_id)::bigint
                 + octet_length(type)::bigint + octet_length(source)::bigint
-                """).add(size(selection, "incident", "id", selection.incidentIds, """
+                """);
+        BigInteger bytes = labelBytes.add(size(selection, "incident", "id", selection.incidentIds, """
                 octet_length(trigger_name)::bigint + octet_length(status)::bigint
                 + octet_length(analysis_status)::bigint + COALESCE(octet_length(analysis_error), 0)::bigint
                 + octet_length(hosts::text)::bigint + octet_length(tags::text)::bigint
@@ -117,16 +118,18 @@ public class LiveEvaluationService {
                         .compareTo(BigInteger.valueOf(MAX_SUSPECT_WORK)) > 0) {
             throw new LimitExceeded();
         }
-        // A candidate repeats the first suspect host for every label. JSONB text
-        // bounds its decoded string even for Jackson's scalar-to-string coercions.
-        // One input byte budget also covers all row-level labels, predictedSource
-        // and baselineSource; multiply by labels for the latter two repetitions.
+        // Only strings that can reach the report count toward its response budget.
+        // The input budget above still covers full analysis JSON during materialization.
+        // Candidate and row predictions can repeat the first suspect for every label.
         BigInteger topSuspectBytes = !selection.global && selection.incidentIds.isEmpty() ? BigInteger.ZERO : incidentQuery(selection, """
                 SELECT COALESCE(SUM(CASE WHEN jsonb_typeof(analysis -> 'suspects') = 'array'
                     THEN COALESCE(octet_length((analysis -> 'suspects' -> 0 -> 'host')::text), 0)
                     ELSE 0 END), 0) FROM incident
                 """, false).query(BigInteger.class).single();
-        if (responseBound(labelCount, incidentCount, bytes, topSuspectBytes)
+        BigInteger problemHostBytes = size(selection, "incident_problem", "incident_id", selection.incidentIds,
+                "octet_length(hosts::text)::bigint");
+        BigInteger reportStrings = labelBytes.add(problemHostBytes).add(topSuspectBytes);
+        if (responseBound(labelCount, incidentCount, reportStrings, topSuspectBytes)
                 .compareTo(BigInteger.valueOf(MAX_RESPONSE_BYTES)) > 0) {
             throw new LimitExceeded();
         }
