@@ -116,6 +116,18 @@ class GraphWindowMergePolicyTest {
     }
 
     @Test
+    void overlappingAvailabilityAndLatencySignalsOnOneHostAreGroupedWithoutTags() {
+        var latency = problem("ledger", "ledger: средняя задержка выше 800 мс", 0);
+        var down = problem("ledger", "ledger: сервис недоступен", 20);
+        assertThat(group(policy, ServiceGraph.empty(), latency, down)).singleElement()
+                .satisfies(i -> assertThat(i.problems()).containsExactly(latency, down));
+
+        var recovered = new Problem(latency.eventId(), latency.triggerName(), latency.severity(), latency.hosts(),
+                latency.tags(), latency.startedAt(), T0.plusSeconds(10));
+        assertThat(group(policy, ServiceGraph.empty(), recovered, down)).hasSize(2);
+    }
+
+    @Test
     void paraphrasesOnOneHostMergeInEventTimeWithoutAGraph() {
         var noReply = problem("orders", "orders: НЕТ ОТВЕТА больше минуты", 50);
         var unavailable = problem("orders", "orders: сервис недоступен", 0);

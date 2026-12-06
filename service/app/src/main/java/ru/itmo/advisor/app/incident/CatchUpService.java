@@ -19,6 +19,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Tag;
@@ -43,6 +44,7 @@ public class CatchUpService implements DisposableBean {
     private final ZabbixApi zabbix;
     private final IncidentService incidentService;
     private final IncidentRepository incidents;
+    private final ExpectedEventRepository expected;
     private final Duration interval;
     private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "catch-up");
@@ -51,10 +53,11 @@ public class CatchUpService implements DisposableBean {
     });
 
     public CatchUpService(ZabbixApi zabbix, IncidentService incidentService, IncidentRepository incidents,
-                          AdvisorProperties props) {
+                          AdvisorProperties props, ExpectedEventRepository expected) {
         this.zabbix = zabbix;
         this.incidentService = incidentService;
         this.incidents = incidents;
+        this.expected = expected;
         this.interval = props.incident().catchUpInterval();
     }
 
@@ -78,7 +81,9 @@ public class CatchUpService implements DisposableBean {
         Map<Long, Problem> inZabbix = new LinkedHashMap<>();
         zabbix.problems(true).forEach(p -> inZabbix.put(Long.parseLong(p.eventid()), p));
 
-        List<Long> missing = inZabbix.keySet().stream().filter(id -> incidents.findByEventId(id).isEmpty()).toList();
+        Set<Long> held = expected.knownAmong(inZabbix.keySet());
+        List<Long> missing = inZabbix.keySet().stream().filter(id -> !held.contains(id))
+                .filter(id -> incidents.findByEventId(id).isEmpty()).toList();
         List<ZabbixEvent> events = new ArrayList<>(newProblems(missing));
         int problems = events.size();
         events.addAll(recoveries(inZabbix, missing));
@@ -106,6 +111,7 @@ public class CatchUpService implements DisposableBean {
      */
     private List<ZabbixEvent> recoveries(Map<Long, Problem> inZabbix, List<Long> missing) {
         Set<Long> candidates = new LinkedHashSet<>(missing);
+        candidates.addAll(expected.openIds());
         incidents.findOpen().forEach(i -> i.problems().stream().filter(p -> p.isOpen())
                 .forEach(p -> candidates.add(p.eventId())));
 

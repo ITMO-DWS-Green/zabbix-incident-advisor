@@ -7,10 +7,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
+import ru.itmo.advisor.domain.model.LogPattern;
 import ru.itmo.advisor.domain.model.LogSeries;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.LogEvidence.Assessment;
@@ -23,29 +22,6 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
     public static final int DEFAULT_MAX_PER_HOST = 5;
 
     private static final int MAX_EXAMPLE = 300;
-    /** Уровень стоит в начале строки, после даты; дальше по тексту те же слова — уже часть сообщения. */
-    private static final int LEVEL_SEARCH_LIMIT = 80;
-
-    private static final int NOISE = 0;
-    private static final int UNKNOWN = 1;
-    private static final int WARN = 2;
-    private static final int ERROR = 3;
-    private static final int CRITICAL = 4;
-
-    private static final Pattern LEVEL =
-            Pattern.compile("\\b(TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|CRITICAL|SEVERE)\\b");
-    /** Между префиксом (логгер, поток) и сообщением: {@code logger - msg} или {@code logger : msg}. */
-    private static final Pattern MESSAGE_START = Pattern.compile(" [-:] ");
-
-    private static final List<Replacement> PLACEHOLDERS = List.of(
-            new Replacement("\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\b", "<UUID>"),
-            new Replacement("\\b\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?", "<TIME>"),
-            new Replacement("\\b\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?\\b", "<TIME>"),
-            new Replacement("\\b\\d{1,3}(?:\\.\\d{1,3}){3}(?::\\d+)?\\b", "<IP>"),
-            new Replacement("\\b0x[0-9a-fA-F]+\\b|\\b(?=[0-9a-f]*\\d)[0-9a-f]{12,}\\b", "<HEX>"),
-            // Не после буквы: «150ms» → «<N>ms», но «oauth2» остаётся как есть.
-            new Replacement("(?<![A-Za-z_])\\d+(?:\\.\\d+)?", "<N>"));
-
     private final int maxPerHost;
 
     public PatternLogEvidenceExtractor() {
@@ -77,7 +53,7 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
         }
         return byHost.values().stream().flatMap(candidates -> candidates.stream().sorted(
                 Comparator.comparing((LogEvidence e) -> e.assessment().strength())
-                        .thenComparingInt(e -> -parse(e.example()).rank())
+                        .thenComparing(e -> LogPattern.parse(e.example()).level(), Comparator.reverseOrder())
                         .thenComparingInt(e -> -e.count()).thenComparing(LogEvidence::firstSeen)
                         .thenComparing(LogEvidence::pattern)).limit(maxPerHost)).toList();
     }
@@ -108,7 +84,7 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
         double threshold = mean + Math.max(3, Math.max(mean / 2, 2 * spread));
         int run = observed.longestRun(threshold);
         boolean fresh = b.count() == 0 && b.seconds() >= 60;
-        var critical = current.stream().filter(l -> parse(l.text()).rank() == CRITICAL).findFirst();
+        var critical = current.stream().filter(l -> LogPattern.parse(l.text()).level() == LogPattern.Level.CRITICAL).findFirst();
         Strength strength;
         String reason;
         if (critical.isPresent() && (fresh || o.count() <= 2 && b.count() <= 2)) {
@@ -131,7 +107,8 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
                 strength = Strength.STRONG;
                 reason = "Устойчивый рост частоты сверх обычного разброса";
             }
-        } else if (b.count() == 1 && o.count() == 2 && o.perMinute() > mean && parse(current.getFirst().text()).rank() >= ERROR) {
+        } else if (b.count() == 1 && o.count() == 2 && o.perMinute() > mean
+                && LogPattern.parse(current.getFirst().text()).level().isError()) {
             strength = Strength.CONTEXT;
             reason = "Слишком мало повторов для вывода о росте";
         } else {
@@ -150,46 +127,7 @@ public class PatternLogEvidenceExtractor implements LogEvidenceExtractor {
 
     /** Пусто для уровней TRACE/DEBUG/INFO, которые не являются признаком сбоя. */
     public static String evidencePattern(String text) {
-        Parsed parsed = parse(text);
-        return parsed.rank() == NOISE ? null : parsed.pattern();
+        LogPattern parsed = LogPattern.parse(text);
+        return parsed.level() == LogPattern.Level.NOISE ? null : parsed.pattern();
     }
-
-    /** Уровень и шаблон строки без префикса (время, уровень, сервис, trace id). */
-    static Parsed parse(String text) {
-        String line = text == null ? "" : text.strip();
-        Matcher level = LEVEL.matcher(line.length() > LEVEL_SEARCH_LIMIT ? line.substring(0, LEVEL_SEARCH_LIMIT) : line);
-        if (!level.find()) {
-            return new Parsed(UNKNOWN, normalize(line));
-        }
-        Matcher start = MESSAGE_START.matcher(line);
-        String message = start.find(level.end()) ? line.substring(start.end()) : line.substring(level.end());
-        return new Parsed(rank(level.group(1)), normalize(message));
-    }
-
-    static String normalize(String message) {
-        String result = message.strip();
-        for (Replacement r : PLACEHOLDERS) {
-            result = r.pattern.matcher(result).replaceAll(r.placeholder);
-        }
-        return result;
-    }
-
-    private static int rank(String level) {
-        return switch (level) {
-            case "TRACE", "DEBUG", "INFO" -> NOISE;
-            case "WARN", "WARNING" -> WARN;
-            case "FATAL", "CRITICAL" -> CRITICAL;
-            default -> ERROR;
-        };
-    }
-
-    record Parsed(int rank, String pattern) {
-    }
-
-    private record Replacement(Pattern pattern, String placeholder) {
-        Replacement(String regex, String placeholder) {
-            this(Pattern.compile(regex), placeholder);
-        }
-    }
-
 }

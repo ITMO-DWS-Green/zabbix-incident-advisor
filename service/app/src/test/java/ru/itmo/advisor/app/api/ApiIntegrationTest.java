@@ -4,8 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -30,6 +32,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
+import ru.itmo.advisor.analysis.stream.LogSignatureStore;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.incident.AnalysisScheduler;
 import ru.itmo.advisor.app.incident.AnalysisService;
@@ -42,6 +45,8 @@ import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.EpisodeAnalysis;
+import ru.itmo.advisor.domain.model.MetricDeviation;
+import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.model.FaultLabel;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider.Input;
@@ -100,6 +105,27 @@ class ApiIntegrationTest {
 
     @MockitoBean
     ZabbixApi zabbix;
+
+    @Test
+    void replayAndLateDeliveryKeepTheOriginalFiveMinuteWindow(@Autowired LogSignatureStore signatures) throws Exception {
+        Instant start = Instant.parse("2025-01-01T00:00:00Z");
+        String logValue = """
+                {"host":{"host":"signature-db"},"type":2,"clock":%d,"value":"ERROR Order %d failed"}
+                """;
+        String batch = logValue.formatted(start.plusSeconds(60).getEpochSecond(), 7)
+                + logValue.formatted(start.plusSeconds(70).getEpochSecond(), 23)
+                + logValue.formatted(start.plusSeconds(80).getEpochSecond(), 12).replace("failed", "timed out");
+        for (String delivery : List.of(batch, batch, logValue.formatted(start.getEpochSecond(), 1))) {
+            var result = mvc.perform(post("/zabbix/connector/values").header("Authorization", "Bearer conn")
+                            .contentType("application/x-ndjson").content(delivery))
+                    .andExpect(request().asyncStarted()).andReturn();
+            mvc.perform(asyncDispatch(result)).andExpect(status().isOk());
+        }
+        assertThat(signatures.counts(start.minusSeconds(1), start.plusSeconds(60))).containsEntry("signature-db", 1L);
+        assertThat(signatures.counts(start.minusSeconds(1), start.plusSeconds(80))).containsEntry("signature-db", 2L);
+        assertThat(signatures.counts(start, start.plusSeconds(300))).containsEntry("signature-db", 1L);
+        assertThat(signatures.counts(start.plusSeconds(80), start.plusSeconds(380))).containsEntry("signature-db", 0L);
+    }
 
     @Test
     void anotherInstanceRejectsReanalysisDuringPublicationAndDoesNotRecoverAnActiveRun() throws Exception {
@@ -189,17 +215,31 @@ class ApiIntegrationTest {
         var episode = new EpisodeAnalysis(1, incident.problemEventIds(), window, new TimeWindow(first, first),
                 window, List.of(), List.of());
         assertThat(incidents.claimAnalysis(incident.id())).isPresent();
-        incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(), List.of(),
-                List.of(), null, first, snapshot, episode));
+        var source = new Suspect("b", 0.8, first, List.of());
+        var deviation = new MetricDeviation("b", "item", "Latency", "ms", 5, 50, first, 3);
+        incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(source),
+                List.of(deviation), List.of(), null, first, snapshot, episode));
         mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysis.graph.availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].caller").value("a"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].target").value("b"))
                 .andExpect(jsonPath("$.analysis.graph.edges[0].source").value("HOST_TAG"))
-                .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists());
+                .andExpect(jsonPath("$.analysis.graph.edges[0].observedAt").exists())
+                .andExpect(jsonPath("$.impact.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.impact.source").value("b"))
+                .andExpect(jsonPath("$.impact.services.length()").value(1))
+                .andExpect(jsonPath("$.impact.services[0].host").value("a"))
+                .andExpect(jsonPath("$.impact.services[0].distance").value(1))
+                .andExpect(jsonPath("$.impact.services[0].problems[0].eventId").value(46001))
+                .andExpect(jsonPath("$.impact.services[0].problems[0].triggerName").value("5xx"));
         jdbc.sql("UPDATE incident SET analysis = analysis - 'episode' WHERE id = :id").param("id", incident.id()).update();
         assertThat(incidents.find(incident.id()).orElseThrow().analysis().episode()).isNull();
+        assertThat(incidents.invalidate(incident.id())).isTrue();
+        mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.impact.status").value("STALE_ANALYSIS"))
+                .andExpect(jsonPath("$.impact.services").isEmpty());
     }
 
     @Test

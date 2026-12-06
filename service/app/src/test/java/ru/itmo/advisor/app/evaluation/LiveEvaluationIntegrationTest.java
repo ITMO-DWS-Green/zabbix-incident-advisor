@@ -67,6 +67,24 @@ class LiveEvaluationIntegrationTest {
     }
 
     @Test
+    void responseLimitIgnoresAnalysisEvidenceThatIsAbsentFromReport() throws Exception {
+        insertIncidents(6);
+        jdbc.sql("""
+                UPDATE incident SET analysis_status = 'DONE',
+                    analysis = jsonb_build_object('suspects', '[{"host":"db"}]'::jsonb,
+                                                   'evidence', repeat('x', 115000))
+                """).update();
+        jdbc.sql("""
+                INSERT INTO fault_label
+                SELECT 'f' || n, 'suite', 't', 'db', now() - interval '1 hour', now()
+                FROM generate_series(1, 7) n
+                """).update();
+
+        mvc.perform(get("/api/evaluation").header("X-Advisor-Token", "ui").param("scenarioId", "suite"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.faults").value(7));
+    }
+
+    @Test
     void countsFrequentProblemsAndPairProduct() throws Exception {
         insertIncidents(1);
         jdbc.sql("""

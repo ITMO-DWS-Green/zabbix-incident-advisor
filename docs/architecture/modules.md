@@ -52,7 +52,7 @@ flowchart LR
 | `IncidentMergePolicy` | В какой открытый инцидент добавить новую проблему | `analysis-ranking` | связь по карте + окно от начала инцидента | — | [#40](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/40) |
 | `ExplanationWriter` | Объяснение для комментария и карточки | `analysis-explain` | шаблон, при LLM — пересказ | FR-07, FR-14 | [#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11) |
 | `QualityEvaluator` | Сверка разборов с разметкой | `analysis-evaluation` | совпадение по времени — образец | FR-09, FR-10 | [#15](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/15) |
-| `ValueStreamProcessor` | Обработка потока значений из коннектора | `analysis-stream` | заглушка | FR-13 | [#19](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/19), [#26](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/26), [#30](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/30) |
+| `ValueStreamProcessor` | Обработка потока значений из коннектора | `analysis-stream` | новые шаблоны ERROR по хосту (`NewLogSignatureProcessor`) | FR-13 | [#19](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/19), [#26](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/26), [#30](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/30) |
 | `ZabbixWriter` | Запись в Zabbix: `history.push`, комментарий, симптом, триггер | `app` | готов | FR-07, FR-15 | — |
 | `LlmClient` | Вызов модели с маскированием и журналом | `llm` | готов | FR-14 | [#12](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/12) |
 

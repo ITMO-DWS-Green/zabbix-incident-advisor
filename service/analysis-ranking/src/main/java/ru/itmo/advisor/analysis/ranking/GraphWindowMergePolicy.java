@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.Problem;
+import ru.itmo.advisor.domain.model.ProblemSignal;
 import ru.itmo.advisor.domain.model.ServiceGraph;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
 
@@ -71,9 +72,26 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
             }
         }
         if (matches.isEmpty()) {
+            matches = possible.stream().filter(i -> i.problems().stream()
+                    .anyMatch(p -> sameLocalOutage(p, problem))).toList();
+        }
+        if (matches.isEmpty()) {
             matches = possible.stream().filter(i -> cascade(problem, i, graph) || lateCause(problem, i, graph)).toList();
         }
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
+    private boolean sameLocalOutage(Problem a, Problem b) {
+        var left = ProblemSignal.of(a);
+        var right = ProblemSignal.of(b);
+        boolean outage = (left == ProblemSignal.DOWN && outageSymptom(right))
+                || (right == ProblemSignal.DOWN && outageSymptom(left));
+        return outage && a.hostNames().stream().anyMatch(b.hostNames()::contains)
+                && overlap(a, b) && Duration.between(a.startedAt(), b.startedAt()).abs().compareTo(window) <= 0;
+    }
+
+    private static boolean outageSymptom(ProblemSignal signal) {
+        return signal == ProblemSignal.SERVER_ERRORS || signal == ProblemSignal.LATENCY;
     }
 
     private static boolean overlap(Problem a, Problem b) {
