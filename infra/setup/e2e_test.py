@@ -278,6 +278,25 @@ def check_cascade(token, ui):
          lambda: time.time() - baseline_started >= 360, 400)
     wait("на обычном трафике все четыре счётчика новых сигнатур равны нулю", healthy_signatures, 90)
 
+    token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
+    input_keys = {"testserver.rps", "testserver.error_rate", "testserver.client_error_rate", "testserver.latency",
+                  "testserver.cpu", "testserver.heap", "testserver.log_errors", "testserver.recent_start"}
+    inputs = zabbix("item.get", {"host": "database", "filter": {"key_": sorted(input_keys)},
+                                 "output": ["key_", "lastclock", "error"]}, token)
+    fresh = {i["key_"] for i in inputs if int(i["lastclock"]) >= time.time() - 60}
+    assert fresh == input_keys, f"пропущены входы модели: {input_keys - fresh}; {inputs}"
+    items = zabbix("item.get", {"host": "database", "filter": {"key_": ["advisor.anomaly.score"]},
+                                "output": ["itemid", "hostid"]}, token)
+    score_item = items[0]
+    assert zabbix("graph.get", {"itemids": [score_item["itemid"]], "filter": {"name": ["Аномальность сервиса"]},
+                                "output": ["graphid"]}, token), "нет графика аномальности"
+
+    def scores_since(since):
+        return [float(r["value"]) for r in zabbix("history.get", {"itemids": [score_item["itemid"]], "history": 0,
+                "time_from": int(since), "output": ["value"]}, token)]
+
+    baseline = scores_since(baseline_started)
+    assert baseline and min(baseline) < 4, f"нет здоровой оценки в истории Zabbix: {baseline}"
     started = time.time()
     http("POST", STAND + "/chaos/scenario?target=database",
          {"type": "ERRORS_5XX", "rate": 1.0, "durationSeconds": FAULT_SECONDS, "scenarioId": "ci-e2e"})
@@ -303,11 +322,9 @@ def check_cascade(token, ui):
         return [i for i in advisor("/api/incidents")
                 if fault_problems(advisor(f"/api/incidents/{i['id']}")["problems"])]
 
-    def analyzed():
-        done = [i for i in fault_incidents() if i["analysisStatus"] == "DONE"]
-        return done[0] if done else None
 
-    incident = wait("инцидент разобран", analyzed, 480)
+    incident = wait("инцидент разобран", lambda: next((i for i in fault_incidents()
+                    if i["analysisStatus"] == "DONE"), None), 480)
     print(f"  {incident['triggerName']}: источник {incident['topSuspect']}; {incident['summary']}")
 
     assert incident["topSuspect"] == "database", f"неверный источник каскада: {incident}"
@@ -333,6 +350,12 @@ def check_cascade(token, ui):
     others = [i["triggerName"] for i in fault_incidents() if i["id"] != incident["id"]]
     if others:
         sys.exit(f"каскад разбит на несколько инцидентов: лишние {others}")
+
+    anomaly_trigger = zabbix("trigger.get", {"hostids": [score_item["hostid"]],
+                     "filter": {"description": ["database: аномальное сочетание метрик"]}, "output": ["triggerid"]}, token)[0]
+    wait("оценка группы выше порога, штатный триггер Zabbix открыл проблему", lambda:
+         any(v > 4 for v in scores_since(started)) and zabbix("event.get", {"objectids": [anomaly_trigger["triggerid"]],
+             "time_from": int(started), "value": 1, "output": ["eventid"]}, token), 120)
 
     def commented():
         events = zabbix("event.get", {"eventids": [str(incident["problemEventId"])],

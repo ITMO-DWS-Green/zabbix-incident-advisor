@@ -26,14 +26,14 @@ public class ConnectorController {
 
     private final NdjsonParser parser;
     private final IncidentService incidents;
-    private final ValueStreamProcessor stream;
+    private final List<ValueStreamProcessor> processors;
     private final Executor valueExecutor;
 
-    public ConnectorController(NdjsonParser parser, IncidentService incidents, ValueStreamProcessor stream,
+    public ConnectorController(NdjsonParser parser, IncidentService incidents, List<ValueStreamProcessor> processors,
                                @Qualifier("valueStreamExecutor") Executor valueExecutor) {
         this.parser = parser;
         this.incidents = incidents;
-        this.stream = stream;
+        this.processors = processors;
         this.valueExecutor = valueExecutor;
     }
 
@@ -48,7 +48,8 @@ public class ConnectorController {
     public CompletableFuture<ResponseEntity<Void>> values(@RequestBody(required = false) String body) {
         try {
             return CompletableFuture.supplyAsync(() -> {
-                stream.onValues(parser.parse(body, ItemValue.class));
+                var values = parser.parse(body, ItemValue.class);
+                processors.forEach(processor -> processor.onValues(values));
                 return ResponseEntity.ok().build();
             }, valueExecutor);
         } catch (RejectedExecutionException full) {

@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.itmo.advisor.analysis.stream.ServiceAnomalyProcessor;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -194,7 +195,9 @@ public class ZabbixContextSource implements ContextSource {
     }
 
     private List<Item> limitPerHost(List<Item> items) {
+        // The derived alarm is already represented by its inputs and should not consume an evidence slot.
         Map<String, List<Item>> byHost = items.stream()
+                .filter(item -> !ServiceAnomalyProcessor.SCORE_KEY.equals(item.key()))
                 .collect(Collectors.groupingBy(Item::hostid, LinkedHashMap::new, Collectors.toList()));
         return byHost.values().stream().flatMap(l -> l.stream().limit(cfg.maxItemsPerHost())).toList();
     }

@@ -34,6 +34,7 @@ jobs:
           persist-credentials: false
       - run: node --test zabbix-module/incident-advisor/assets/js/incident-advisor.test.js
       - run: php zabbix-module/incident-advisor/actions/ServiceClientTest.php
+      - run: python3 -m unittest discover -s infra/setup -p test_anomaly_setup.py
 
   threshold-tuning:
     name: Подбор порога на стенде Zabbix

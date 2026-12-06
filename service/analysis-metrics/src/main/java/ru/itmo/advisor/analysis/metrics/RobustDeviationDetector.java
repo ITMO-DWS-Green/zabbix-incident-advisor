@@ -45,15 +45,25 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
     @Override
     public Result assess(IncidentContext context) {
+        return assess(context.metrics(), context.window(), context.incident().startedAt(), context.symptomStart(), context);
+    }
+
+    /** Evaluate an explicit reference/observation split in a replay with no trigger. */
+    public List<MetricDeviation> detect(List<MetricSeries> metrics, TimeWindow window, Instant split) {
+        return assess(metrics, window, split, split, null).deviations();
+    }
+
+    private Result assess(List<MetricSeries> metrics, TimeWindow window, Instant trigger, Instant split,
+                          IncidentContext context) {
         List<MetricDeviation> deviations = new ArrayList<>();
         List<MetricAssessment> reports = new ArrayList<>();
         var demand = new java.util.HashMap<String, Map<Long, Double>>();
-        context.metrics().stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
+        metrics.stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
             var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new java.util.HashMap<>());
             s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
         });
-        for (var series : context.metrics()) {
-            var evaluation = new Evaluation(context, series, demand.getOrDefault(series.item().host(), Map.of()));
+        for (var series : metrics) {
+            var evaluation = new Evaluation(context, series, window, trigger, split, demand.getOrDefault(series.item().host(), Map.of()));
             var outcome = evaluation.evaluate();
             if (outcome.run() != null) deviations.add(evaluation.deviation(outcome.run()));
             reports.add(evaluation.report(outcome));
@@ -76,7 +86,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         final IncidentContext context;
         final MetricSeries series;
         final Instant trigger, split;
-        final TimeWindow search, current;
+        final TimeWindow window, search, current;
         final List<Point> points, localPoints;
         final List<TimeWindow> barriers = new ArrayList<>();
         final Reference archive, local;
@@ -86,28 +96,30 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         private final MetricKind kind;
         private final Map<Long, Double> requests;
 
-        Evaluation(IncidentContext context, MetricSeries series, Map<Long, Double> requests) {
+        Evaluation(IncidentContext context, MetricSeries series, TimeWindow window, Instant trigger, Instant split,
+                   Map<Long, Double> requests) {
             this.kind = MetricKind.of(series.item());
             this.requests = requests;
             this.context = context;
             this.series = series;
-            trigger = context.incident().startedAt();
-            split = context.symptomStart();
+            this.window = window;
+            this.trigger = trigger;
+            this.split = split;
             var reference = MetricSeries.referenceBefore(trigger);
-            search = new TimeWindow(reference.to(), context.window().to());
-            Instant tail = context.window().to().minus(Duration.ofMinutes(15));
-            current = new TimeWindow(tail.isAfter(trigger) ? tail : trigger, context.window().to());
+            search = new TimeWindow(reference.to(), window.to());
+            Instant tail = window.to().minus(Duration.ofMinutes(15));
+            current = new TimeWindow(tail.isAfter(trigger) ? tail : trigger, window.to());
             barriers.addAll(series.missingHistory());
-            if (context.episode() != null) context.episode().contextOnly().stream()
+            if (context != null && context.episode() != null) context.episode().contextOnly().stream()
                     .filter(s -> s.host().equals(series.item().host()) && s.itemId().equals(series.item().itemId())
                             && s.kind().equals("METRIC")).map(s -> s.interval()).forEach(barriers::add);
             Map<Instant, Double> ordered = new TreeMap<>();
             series.earlier().stream().filter(p -> !p.time().isBefore(reference.from())
-                    && p.time().isBefore(context.window().from())).forEach(p -> insert(ordered, p));
-            series.points().stream().filter(p -> context.window().contains(p.time())).forEach(p -> insert(ordered, p));
+                    && p.time().isBefore(window.from())).forEach(p -> insert(ordered, p));
+            series.points().stream().filter(p -> window.contains(p.time())).forEach(p -> insert(ordered, p));
             points = ordered.entrySet().stream().filter(e -> barriers.stream().noneMatch(w -> w.contains(e.getKey())))
                     .map(e -> new Point(e.getKey(), e.getValue())).toList();
-            Instant localFrom = context.window().from().isBefore(search.from()) ? search.from() : context.window().from();
+            Instant localFrom = window.from().isBefore(search.from()) ? search.from() : window.from();
             TimeWindow localWindow = new TimeWindow(localFrom, split);
             localPoints = points.stream().filter(p -> localWindow.contains(p.time())).toList();
             local = MetricBaseline.reference(localWindow, localPoints);
@@ -180,7 +192,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             if (local.fit() == null && !seasonalLocal && independent(trigger) == null) {
                 return insufficient("Недостаточно разнесённых по времени наблюдений здорового состояния");
             }
-            Run normal = scan(points, this::expected, split, context.window().to(), maxGap, false, Resolution.RAW);
+            Run normal = scan(points, this::expected, split, window.to(), maxGap, false, Resolution.RAW);
             if (normal != null) {
                 // A left-censored plateau cannot be dated at the first returned raw point.
                 boolean missingLocal = local.fit() == null && !seasonalLocal;
@@ -213,7 +225,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             if (!beforeSearch && !seasonalLocal) {
                 return insufficient("Нет независимой здоровой предыстории для проверки короткой нормы");
             }
-            var ordinarySearch = new TimeWindow(split, context.window().to());
+            var ordinarySearch = new TimeWindow(split, window.to());
             if (coverage(ordinarySearch, points).maxGapSeconds() > maxGap || series.missingHistory().stream()
                     .anyMatch(w -> w.from().isBefore(ordinarySearch.to()) && ordinarySearch.from().isBefore(w.to()))) {
                 return insufficient("В интервале поиска отклонения есть пропуски наблюдений");
@@ -241,7 +253,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
         }
 
         private Run lateRun() {
-            Run raw = scan(points, this::independent, search.from(), context.window().to(), maxGap, true, Resolution.RAW);
+            Run raw = scan(points, this::independent, search.from(), window.to(), maxGap, true, Resolution.RAW);
             if (raw != null) return raw;
             // The aggregate for the unfinished hour is never used. Require raw confirmation across the seam.
             Instant lastHourEnd = split.truncatedTo(ChronoUnit.HOURS);
@@ -271,7 +283,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
         private boolean attributable() {
             var item = series.item();
-            return context.incident().problems().stream().anyMatch(p -> {
+            return context != null && context.incident().problems().stream().anyMatch(p -> {
                 if (!trigger.equals(p.startedAt()) || !p.hostNames().contains(item.host())) return false;
                 var id = p.tag("itemid");
                 if (id.isPresent()) return id.get().value().equals(item.itemId());

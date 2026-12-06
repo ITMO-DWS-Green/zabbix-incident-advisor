@@ -1,5 +1,6 @@
 package ru.itmo.advisor.app.config;
 
+import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import ru.itmo.advisor.analysis.evaluation.TimeOverlapEvaluator;
@@ -13,6 +14,7 @@ import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.analysis.ranking.ReviewCalibration;
 import ru.itmo.advisor.analysis.stream.LogSignatureStore;
 import ru.itmo.advisor.analysis.stream.NewLogSignatureProcessor;
+import ru.itmo.advisor.analysis.stream.ServiceAnomalyProcessor;
 import ru.itmo.advisor.domain.port.CauseSymptomPolicy;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
@@ -74,5 +76,10 @@ public class BusinessLogicConfig {
     @Bean
     ValueStreamProcessor valueStreamProcessor(LogSignatureStore store) {
         return new NewLogSignatureProcessor(store);
+    }
+
+    @Bean
+    ServiceAnomalyProcessor serviceAnomalyProcessor(Clock clock) {
+        return new ServiceAnomalyProcessor(clock);
     }
 }
