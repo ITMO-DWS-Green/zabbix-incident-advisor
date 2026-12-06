@@ -797,9 +797,11 @@
 		suspects(d, a) {
 			if (!a.suspects.length) return null;
 			const max = Math.max(...a.suspects.map(s => s.score), 1e-9);
+			const hasLeader = !a.diagnosis || a.diagnosis.kind === 'SERVICE' || a.diagnosis.kind === 'PATH';
 			return el('div', {class: 'ia-section'},
-				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию вероятности')),
-				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li', {class: 'ia-suspect' + (n === 0 ? ' ia-suspect-top' : '')},
+				el('h3', {class: 'ia-h'}, 'Подозреваемые', el('span', {class: 'ia-h-note'}, 'по убыванию оценки')),
+				el('ol', {class: 'ia-suspects'}, a.suspects.map((s, n) => el('li',
+					{class: 'ia-suspect' + (n === 0 && hasLeader ? ' ia-suspect-top' : '')},
 					el('span', {class: 'ia-rank'}, n + 1),
 					el('div', {class: 'ia-suspect-main'},
 						el('div', {class: 'ia-suspect-row'},
@@ -978,7 +980,56 @@
 		}
 	}
 
+	function initTriggerPreviews(root, api = new Api(root.dataset.csrf)) {
+		root.querySelectorAll('button[data-preview-item]').forEach(button => {
+			const path = '/api/coverage/items/' + button.dataset.previewItem;
+			const result = el('div', {'aria-live': 'polite'});
+			button.after(result);
+			button.addEventListener('click', async () => {
+				button.disabled = true;
+				result.textContent = 'Проверяем историю…';
+				try {
+					const preview = await api.get(path + '/trigger-preview');
+					result.replaceChildren();
+					if (preview.reason) result.append(el('p', {}, preview.reason));
+					if (preview.rule) result.append(el('p', {}, preview.rule.description, ' · Предупреждение'),
+						el('code', {}, preview.rule.expression),
+						el('p', {}, 'Завершённых инцидентов с отклонением за 30 дней: ' + preview.incidents));
+					if (preview.week) {
+						const w = preview.week;
+						result.append(el('p', {}, 'За 7 дней (' + fmtTime(w.from) + ' — ' + fmtTime(w.to) +
+							'): срабатываний ' + w.firings + ', измерений ' + w.samples + '.'));
+						if (w.firstSample) result.append(el('p', {}, 'Доступные измерения: ' +
+							fmtTime(w.firstSample) + ' — ' + fmtTime(w.lastSample) + '.'));
+					}
+					if (preview.rule && preview.canCreate) {
+						const create = el('button', {type: 'button'}, 'Подтвердить и создать');
+						create.addEventListener('click', async () => {
+							create.disabled = true;
+							button.disabled = true;
+							try {
+								const saved = await api.post(path + '/create-trigger', {confirmed: true, rule: preview.rule});
+								result.textContent = 'Создан триггер #' + saved.triggerId + '.';
+								button.hidden = true;
+							} catch (e) {
+								result.textContent = e.message;
+								button.disabled = false;
+							}
+						});
+						result.append(create);
+					}
+				} catch (e) {
+					result.textContent = e.message;
+				} finally {
+					button.disabled = false;
+				}
+			});
+		});
+	}
+
 	function boot() {
+		const coverage = document.getElementById('incident-advisor-coverage');
+		if (coverage) initTriggerPreviews(coverage);
 		const root = document.getElementById('incident-advisor');
 		if (root) new App(root).start();
 	}

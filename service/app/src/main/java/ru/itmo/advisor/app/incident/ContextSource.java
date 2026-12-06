@@ -14,6 +14,10 @@ public interface ContextSource {
 
     Input discover(Catalog catalog, Instant asOf, List<String> incidentHosts);
 
+    default Input discover(Catalog catalog, Instant asOf, Incident incident) {
+        return discover(catalog, asOf, incident.hostNames());
+    }
+
     IncidentContext load(Incident incident, ServiceGraph graph, Instant now);
 
     default IncidentContext load(Incident incident, ServiceGraph graph, Instant now, List<Instant> boundaries) {

@@ -195,10 +195,16 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
         if (incident.analysisStatus() != AnalysisStatus.DONE || incident.analysis() == null) {
             return new Candidate(incident.id().toString(), ambiguous, false, null, null);
         }
-        List<String> ranked = incident.analysis().suspects().stream().map(suspect -> suspect.hypothesis() != null
-                && suspect.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA ? null : suspect.host()).toList();
-        int rank = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
-        return new Candidate(incident.id().toString(), ambiguous, true, ranked.isEmpty() ? null : ranked.getFirst(),
-                rank < 0 ? null : rank + 1);
+        var analysis = incident.analysis();
+        var suspects = analysis.suspects().stream();
+        if (analysis.diagnosis() != null) {
+            suspects = suspects.filter(s -> s.hypothesis() == null || s.hypothesis().location() == Suspect.Location.SERVICE);
+        }
+        List<String> ranked = suspects.map(s -> s.hypothesis() != null && s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA ? null : s.host()).toList();
+        if (analysis.diagnosis() != null) ranked = ranked.stream().distinct().toList();
+        int position = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
+        String source = analysis.diagnosis() == null ? (ranked.isEmpty() ? null : ranked.getFirst()) : analysis.topSuspect();
+        Integer rank = position < 0 ? null : Math.max(source == null ? 2 : 1, position + 1);
+        return new Candidate(incident.id().toString(), ambiguous, true, source, rank);
     }
 }

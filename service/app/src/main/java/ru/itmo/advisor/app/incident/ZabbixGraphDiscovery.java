@@ -2,10 +2,13 @@ package ru.itmo.advisor.app.incident;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
+import ru.itmo.advisor.domain.model.TimeWindow;
+import ru.itmo.advisor.zabbix.model.HistoryRecord;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +34,8 @@ public class ZabbixGraphDiscovery {
     static final int MAX_HOSTS = 32;
     static final int MAX_ITEMS_PER_TYPE = 32;
     static final int MAX_LINES = 128;
+    static final int MAX_EPISODE_LINES = 1200;
+    private static final int MAX_EPISODE_SLICES = 6;
 
     private final ZabbixApi zabbix;
     private final GraphCatalogRepository catalogs;
@@ -67,7 +72,12 @@ public class ZabbixGraphDiscovery {
     }
 
     Input discover(Catalog catalog, Instant asOf, Collection<String> incidentHosts) {
+        return discover(catalog, asOf, incidentHosts, List.of());
+    }
+
+    Input discover(Catalog catalog, Instant asOf, Collection<String> incidentHosts, List<Instant> onsets) {
         var reader = new GraphLogReader(json);
+        var slices = slices(asOf, onsets);
         Set<String> limitations = new LinkedHashSet<>();
         if (catalog.observedAt() == null) {
             limitations.add("На момент разбора нет доступного снимка каталога Zabbix");
@@ -88,7 +98,7 @@ public class ZabbixGraphDiscovery {
                     items.stream().limit(MAX_ITEMS_PER_TYPE).forEach(item -> {
                         String host = byId.get(item.hostid());
                         if (host != null) {
-                            readItem(reader, item, host, asOf, limitations);
+                            readItem(reader, item, host, asOf, slices, limitations);
                         }
                     });
                 } catch (ZabbixApiException e) {
@@ -96,24 +106,49 @@ public class ZabbixGraphDiscovery {
                 }
             }
         }
-        return new Input(asOf, catalog, reader.calls, reader.spans, List.copyOf(limitations));
+        return new Input(asOf, catalog, reader.calls.stream().distinct().toList(),
+                reader.spans.stream().distinct().toList(), List.copyOf(limitations));
     }
 
-    private void readItem(GraphLogReader reader, Item item, String host, Instant asOf, Set<String> limitations) {
+    private static List<TimeWindow> slices(Instant asOf, List<Instant> onsets) {
+        Instant first = asOf.minus(ServiceGraphProvider.OBSERVATION_TTL);
+        // Keep separate slices around each trigger instead of spending the whole budget on recovery traffic.
+        return onsets.stream().filter(t -> !t.isAfter(asOf)).sorted().flatMap(t -> {
+            Instant anchor = t.truncatedTo(ChronoUnit.SECONDS);
+            return Stream.of(anchor.minusSeconds(30), anchor.minusSeconds(10), anchor.plusSeconds(10));
+        }).distinct().map(t -> new TimeWindow(t.isBefore(first) ? first : t,
+                t.plusSeconds(20).isAfter(asOf) ? asOf : t.plusSeconds(20)))
+                .filter(w -> w.from().isBefore(w.to())).limit(MAX_EPISODE_SLICES).toList();
+    }
+
+    private void readItem(GraphLogReader reader, Item item, String host, Instant asOf, List<TimeWindow> slices,
+                          Set<String> limitations) {
         Instant from = asOf.minus(ServiceGraphProvider.OBSERVATION_TTL);
-        try {
-            var rows = zabbix.latestHistory(item.type(), List.of(item.itemid()), from, asOf, MAX_LINES + 1);
-            if (rows.size() > MAX_LINES) {
-                limitations.add("По элементу " + item.itemid() + " взяты последние " + MAX_LINES + " строк");
-            }
-            for (var row : rows.subList(Math.max(0, rows.size() - MAX_LINES), rows.size())) {
-                Instant at = Instant.ofEpochSecond(row.clock(), row.ns());
-                if (item.itemid().equals(row.itemid()) && !at.isBefore(from) && !at.isAfter(asOf)) {
-                    reader.read(host, item.itemid(), at, row.value());
+        var rows = zabbix.latestHistory(item.type(), List.of(item.itemid()), from, asOf, MAX_LINES + 1);
+        Set<HistoryRecord> observed = new LinkedHashSet<>(rows.subList(Math.max(0, rows.size() - MAX_LINES), rows.size()));
+        if (rows.size() > MAX_LINES) {
+            limitations.add("По элементу " + item.itemid() + " взяты последние " + MAX_LINES
+                    + (slices.isEmpty() ? " строк" : " строк и срезы около срабатываний"));
+            Instant oldest = observed.stream().map(ZabbixGraphDiscovery::time).min(Comparator.naturalOrder()).orElseThrow();
+            for (var slice : slices) {
+                if (!slice.from().isBefore(oldest)) continue;
+                var older = zabbix.latestHistory(item.type(), List.of(item.itemid()), slice.from(),
+                        slice.to().minusNanos(1), MAX_EPISODE_LINES + 1);
+                if (older.size() > MAX_EPISODE_LINES) {
+                    limitations.add("По элементу " + item.itemid() + " усечён срез около срабатывания");
                 }
+                older.stream().filter(r -> slice.contains(time(r))).limit(MAX_EPISODE_LINES).forEach(observed::add);
             }
-        } catch (ZabbixApiException e) {
-            limitations.add("Недоступна история элемента " + item.itemid());
         }
+        for (var row : observed) {
+            Instant at = time(row);
+            if (item.itemid().equals(row.itemid()) && !at.isBefore(from) && !at.isAfter(asOf)) {
+                reader.read(host, item.itemid(), at, row.value());
+            }
+        }
+    }
+
+    private static Instant time(HistoryRecord r) {
+        return Instant.ofEpochSecond(r.clock(), r.ns());
     }
 }

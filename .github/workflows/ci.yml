@@ -132,10 +132,13 @@ jobs:
           test "$code" = "0"
       - name: Модуль интерфейса открывается
         run: |
+          php zabbix-module/incident-advisor/actions/ServiceClientTest.php
           for i in $(seq 1 30); do curl -sf localhost:8070/ping && break; sleep 5; done
           docker compose exec -T zabbix-web test -f /usr/share/zabbix/modules/incident-advisor/manifest.json
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка
         run: python3 infra/setup/e2e_test.py
+      - name: Ожидаемая нагрузка и независимая тревога в одном окне
+        run: docker compose run --rm --no-deps setup python /setup/expected_windows_test.py
       - name: Обнаружение вызовов по реальной истории Zabbix без тегов
         working-directory: service
         env:
