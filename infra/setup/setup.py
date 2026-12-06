@@ -50,8 +50,9 @@ TEAMS = {
     "database": "data",
 }
 
-HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE = 19, 18, 7
-FLOAT, CHAR, LOG, TEXT = 0, 1, 2, 4
+HTTP_AGENT, DEPENDENT, ZABBIX_ACTIVE, TRAPPER = 19, 18, 7, 2
+FLOAT, CHAR, LOG, UNSIGNED, TEXT = 0, 1, 2, 3, 4
+SIGNATURE_KEY = "advisor.log.new_signatures_5m"
 JSONPATH, JAVASCRIPT = 12, 21
 BEARER = 5
 EVENTS, ITEM_VALUES = 1, 0
@@ -150,13 +151,35 @@ def ratio(field):
 def ensure_log_item(hostid, service):
     """Активная проверка агента: имя хоста в Zabbix = Hostname агента (compose.yaml). 100 строк/с — запас на поток ошибок."""
     key = f"log[{STAND_LOG_DIR}/{service}.log,,,100]"
-    if call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}}):
+    tags = [{"tag": "component", "value": "logs"}, {"tag": "advisor", "value": "stream"}]
+    existing = call("item.get", {"hostids": [hostid], "filter": {"key_": [key]}, "output": ["itemid"],
+                                 "selectTags": ["tag", "value"]})
+    if existing:
+        current = existing[0]["tags"]
+        missing = [tag for tag in tags if tag not in current]
+        if missing:
+            call("item.update", {"itemid": existing[0]["itemid"], "tags": current + missing})
         return
     call("item.create", {
         "hostid": hostid, "name": "Лог сервиса", "key_": key, "type": ZABBIX_ACTIVE, "value_type": LOG,
-        "delay": "1s", "history": "1d", "tags": [{"tag": "component", "value": "logs"}],
+        "delay": "1s", "history": "1d", "tags": tags,
     })
     print(f"Хост {service}: лог-элемент {key}")
+
+
+def ensure_signature_monitor(hostid, service):
+    if not call("item.get", {"hostids": [hostid], "filter": {"key_": [SIGNATURE_KEY]}, "output": ["itemid"]}):
+        call("item.create", {
+            "hostid": hostid, "name": "Новых сигнатур ERROR за 5 минут", "key_": SIGNATURE_KEY,
+            "type": TRAPPER, "value_type": UNSIGNED, "history": "7d", "trapper_hosts": "zabbix-web,advisor",
+        })
+    description = f"{service}: новые типы ошибок в логах"
+    if not call("trigger.get", {"hostids": [hostid], "filter": {"description": [description]},
+                                "output": ["triggerid"]}):
+        call("trigger.create", {
+            "description": description, "expression": f"last(/{service}/{SIGNATURE_KEY})>0", "priority": 2,
+            "tags": [{"tag": "service", "value": service}, {"tag": "metric", "value": SIGNATURE_KEY}],
+        })
 
 
 def create_stand_host(service, deps, groupid):
@@ -164,6 +187,7 @@ def create_stand_host(service, deps, groupid):
     if existing:
         hostid = existing[0]["hostid"]
         ensure_log_item(hostid, service)
+        ensure_signature_monitor(hostid, service)
         ensure_stand_tags(hostid, service, deps)
         print(f"Хост {service} уже есть")
         return
@@ -204,6 +228,7 @@ def create_stand_host(service, deps, groupid):
     call("trigger.create", [{"description": d, "expression": e, "priority": p,
                              "tags": [{"tag": "service", "value": service}]} for d, e, p in triggers])
     ensure_log_item(hostid, service)
+    ensure_signature_monitor(hostid, service)
     print(f"Хост {service} → {base}, зависит от: {', '.join(deps) or '—'}")
 
 
