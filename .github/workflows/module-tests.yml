@@ -1,0 +1,36 @@
+name: Проверки модуля Advisor
+
+on:
+  pull_request:
+    paths:
+      - 'service/**'
+      - 'infra/**'
+      - 'zabbix-module/**'
+      - 'compose.yaml'
+      - '.github/workflows/module-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'service/**'
+      - 'infra/**'
+      - 'zabbix-module/**'
+      - 'compose.yaml'
+      - '.github/workflows/module-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: module-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  module:
+    name: Интерфейс и PHP-прокси
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: node --test zabbix-module/incident-advisor/assets/js/incident-advisor.test.js
+      - run: php zabbix-module/incident-advisor/actions/ServiceClientTest.php

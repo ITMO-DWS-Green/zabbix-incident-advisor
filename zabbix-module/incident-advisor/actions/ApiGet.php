@@ -23,7 +23,11 @@ class ApiGet extends CController {
 	}
 
 	protected function doAction(): void {
-		[$this->status, $body] = ServiceClient::forward('GET', $this->getInput('path'));
+		$path = $this->getInput('path');
+		[$this->status, $body] = ServiceClient::forward('GET', $path);
+		if ($this->status === 200 && preg_match('#^/api/incidents/[a-f0-9-]+/similar$#i', explode('?', $path, 2)[0])) {
+			$body = json_encode(SimilarIncidents::withComments(json_decode($body, true, 512, JSON_THROW_ON_ERROR)));
+		}
 		http_response_code($this->status);
 		$this->setResponse(new CControllerResponseData(['main_block' => $body]));
 	}

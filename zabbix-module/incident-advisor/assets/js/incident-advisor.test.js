@@ -17,7 +17,7 @@ class Node {
 		this.open = false;
 		this._text = text;
 	}
-	setAttribute(key, value) { this.attributes[key] = String(value); }
+	setAttribute(key, value) { this.attributes[key] = String(value); if (key === 'value') this.value = String(value); }
 	addEventListener(key, listener) { this.listeners[key] = listener; }
 	append(...nodes) { this.children.push(...nodes); }
 	replaceChildren(...nodes) { this.children = nodes; this._text = ''; }
@@ -31,10 +31,38 @@ const document = {
 	addEventListener() {}
 };
 const source = fs.readFileSync(path.join(__dirname, 'incident-advisor.js'), 'utf8')
-	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, NoisyTriggersPage, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType};\n\tfunction boot() {');
+	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, NoisyTriggersPage, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType, initTriggerPreviews, lastNight, shiftPanel};\n\tfunction boot() {');
 const context = {document, Node, URLSearchParams, console};
 vm.runInNewContext(source, context);
-const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType} = context.__test;
+const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType, lastNight, shiftPanel} = context.__test;
+
+test('предпросмотр в покрытии создаёт именно показанное правило по отдельному подтверждению', async () => {
+	const previewButton = new Node('button');
+	previewButton.dataset = {previewItem: '17'};
+	let panel;
+	previewButton.after = node => { panel = node; };
+	const root = {querySelectorAll: () => [previewButton]};
+	const rule = {description: 'Метрика', expression: 'count(/db/metric,#3,"gt","40")=3', priority: 2};
+	const request = [];
+	const api = {
+		get: async path => {
+			assert.equal(path, '/api/coverage/items/17/trigger-preview');
+			return {rule, canCreate: true, incidents: 1, week: {samples: 48, firings: 2}};
+		},
+		post: async (path, body) => { request.push({path, body}); return {triggerId: '51'}; }
+	};
+	context.__test.initTriggerPreviews(root, api);
+	await previewButton.listeners.click();
+	assert.match(panel.textContent, /срабатываний 2/);
+	assert.ok(panel.textContent.includes(rule.expression));
+	assert.equal(request.length, 0);
+	const confirmation = panel.children.find(node => node.tag === 'button');
+	await confirmation.listeners.click();
+	assert.equal(request[0].path, '/api/coverage/items/17/create-trigger');
+	assert.equal(request[0].body.confirmed, true);
+	assert.equal(request[0].body.rule, rule);
+	assert.match(panel.textContent, /Создан триггер #51/);
+});
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => {
 	let resolve, reject;
@@ -48,6 +76,32 @@ const report = overrides => ({faults: 4, matched: 2, sourceCorrect: 1, sourceInT
 const run = (id, overrides = {}) => ({id, createdAt: '2026-01-01T00:00:00Z', from: '2026-01-01T00:00:00Z',
 	to: '2026-01-02T00:00:00Z', schemaVersion: 1, methodologyVersion: 'v1', scope: 'window_approximation',
 	labels: [], incidents: [], report: report(), ...overrides});
+
+test('карточка показывает влияние по карте и проблемы каждого сервиса', () => {
+	const services = [
+		{host: 'orders', distance: 1, problems: [{eventId: 7, triggerName: '<5xx>'}, {eventId: 8, triggerName: 'timeout'}]},
+		{host: 'payments', distance: 1, problems: []},
+		{host: 'gateway', distance: 2, problems: [{eventId: 9, triggerName: 'latency'}]}
+	];
+	const incident = {status: 'OPEN', analysisStatus: 'DONE', severity: 3, hosts: [], problems: [],
+		analysis: {scope: [], suspects: [], deviations: [], logEvidence: []},
+		impact: {status: 'PARTIAL', source: 'database', services}};
+	const text = App.prototype.cardParts(incident).filter(Boolean).map(n => n.textContent).join(' ');
+	assert.match(text, /Влияние инцидента.*database/);
+	assert.match(text, /Карта неполная/);
+	assert.match(text, /2 из 3/);
+	assert.match(text, /orders1#7 · <5xx>#8 · timeout/);
+	assert.match(text, /payments1Возможное влияние по карте/);
+	assert.match(text, /gateway2#9 · latency/);
+});
+
+test('карточка отличает отсутствие зависимых сервисов от недоступной оценки', () => {
+	const render = status => App.prototype.impactSection({status, source: null, services: []}).textContent;
+	assert.match(render('AVAILABLE'), /нет зависимых сервисов/);
+	assert.match(render('NO_GRAPH'), /нет карты/);
+	assert.match(render('NO_SERVICE_SOURCE'), /выбора сервиса-источника недостаточно/);
+	assert.match(render('STALE_ANALYSIS'), /обновлённый разбор/);
+});
 
 test('метрики показывают честные дроби, нулевые знаменатели и парный baseline', () => {
 	assert.equal(evaluationRatio(0, 0), '0 / 0 (недоступно)');
@@ -178,4 +232,97 @@ test('ошибки не раскрывают ответ сервера, выбо
 	panel.summaries = [{id: 'other'}];
 	panel.renderControls();
 	assert.equal(panel.selects.A.value, 'chosen');
+});
+
+test('похожие инциденты загружаются при раскрытии и ведут к карточке с исходом', async () => {
+	const app = Object.create(App.prototype);
+	const calls = [];
+	app.api = {get: async url => {
+		calls.push(url);
+		return [{id: 'older', triggerName: '5xx', startedAt: '2026-05-01', resolvedAt: '2026-05-02',
+			summary: 'Отказы database', sameSource: true, commonMetrics: 2, commonLogPatterns: 1,
+			comments: [{message: '<pool restored>'}], feedback: [{verdict: 'WRONG', actualSource: 'orders'}]}];
+	}};
+	const incident = {id: 'new', revision: 1, analysis: {analyzedAt: '2026-06-01'}};
+	const panel = app.similarSection(incident);
+	assert.deepEqual(calls, []);
+	panel.open = true;
+	panel.listeners.toggle();
+	await flush();
+	const body = panel.children[1];
+	assert.equal(body.children[0].children[0].attributes.href, '#incident=older');
+	assert.match(body.textContent, /Восстановлен/);
+	assert.match(body.textContent, /источник: orders/);
+	assert.match(body.textContent, /Комментарий Zabbix: <pool restored>/);
+	assert.equal(app.similarSection(incident), panel);
+	assert.deepEqual(calls, ['/api/incidents/new/similar']);
+});
+
+test('закрытая карточка скачивает свой Markdown, при ошибке файл не создаётся', async () => {
+	const app = Object.create(App.prototype);
+	const calls = [], downloads = [], errors = [], blobs = [];
+	app.api = {get: async url => { calls.push(url); return {markdown: '# Черновик\n'}; }};
+	app.toast = msg => errors.push(msg);
+	const d = {id: 'abc', status: 'OPEN', analysisStatus: 'PENDING', severity: 3, hosts: [],
+		problemEventId: 7, startedAt: '2026-12-01T10:00:00Z'};
+	const button = node => node.tag === 'button' && node.textContent === 'Скачать пост-мортем'
+		? node : node.children.map(button).find(Boolean);
+	assert.equal(app.cardParts(d).filter(Boolean).map(button).find(Boolean), undefined);
+	d.status = 'RESOLVED';
+	d.resolvedAt = '2026-12-01T10:02:00Z';
+	const download = app.cardParts(d).filter(Boolean).map(button).find(Boolean);
+	assert.ok(download);
+	const revoked = [];
+	context.Blob = Blob;
+	context.URL = {createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL: url => revoked.push(url)};
+	context.setTimeout = cb => cb();
+	document.body = {append(link) {
+		link.click = () => downloads.push(link.attributes);
+		link.remove = () => {};
+	}};
+	await download.listeners.click({currentTarget: download});
+	assert.deepEqual(calls, ['/api/incidents/abc/postmortem']);
+	assert.equal(downloads[0].download, 'postmortem-abc.md');
+	assert.equal(downloads[0].href, 'blob:test');
+	assert.equal(await blobs[0].text(), '# Черновик\n');
+	assert.equal(blobs[0].type, 'text/markdown;charset=utf-8');
+	assert.deepEqual(revoked, ['blob:test']);
+	app.api.get = async () => { throw new Error('Нет доступа'); };
+	await download.listeners.click({currentTarget: download});
+	assert.equal(downloads.length, 1);
+	assert.match(errors[0], /Нет доступа/);
+	assert.equal(download.disabled, false);
+});
+
+test('последняя завершённая ночь меняется ровно в 08:00 по местному времени', () => {
+	const span = now => Array.from(lastNight(now), d => [d.getMonth(), d.getDate(), d.getHours()]);
+	assert.deepEqual(span(new Date(2026, 11, 1, 7, 59)), [[10, 29, 20], [10, 30, 8]]);
+	assert.deepEqual(span(new Date(2026, 11, 1, 8)), [[10, 30, 20], [11, 1, 8]]);
+});
+
+test('сводка загружается по открытию, смена периода отменяет старый результат', async () => {
+	const calls = [];
+	const panel = shiftPanel({get(url) { const call = deferred(); calls.push({url, ...call}); return call.promise; }});
+	const [, body] = panel.children;
+	const [, form, output] = body.children;
+	assert.equal(calls.length, 0);
+	panel.open = true;
+	panel.listeners.toggle();
+	assert.match(calls[0].url, /^\/api\/shift-summary\?from=\d+&to=\d+$/);
+	form.listeners.input();
+	form.listeners.submit({preventDefault() {}});
+	const empty = {total: 0, examples: []};
+	calls[1].resolve({started: empty, resolved: empty, open: {total: 3, examples: ['Канал А', 'Канал Б']},
+		analyses: {total: 1, examples: [{incidentId: 'abc', title: 'Каскад', summary: '<ошибка>'}]}});
+	await flush();
+	calls[0].reject(new Error('старый запрос'));
+	await flush();
+	assert.match(output.textContent, /Остались открытыми к концу смены — 3/);
+	assert.match(output.textContent, /Закрылись за смену — 0/);
+	assert.match(output.textContent, /<ошибка>/);
+	assert.equal(output.children.at(-1).children[0].attributes.href, '#incident=abc');
+	form.listeners.submit({preventDefault() {}});
+	calls[2].reject(new Error('Zabbix недоступен'));
+	await flush();
+	assert.match(output.textContent, /Не удалось загрузить сводку.*Zabbix недоступен/);
 });

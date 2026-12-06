@@ -19,7 +19,13 @@ public record ItemValue(
         long clock,
         long ns,
         Object value,
-        int type) {
+        int type,
+        int severity) {
+
+    public ItemValue(HostRef host, List<String> groups, List<Tag> itemTags, long itemid, String name,
+                     long clock, long ns, Object value, int type) {
+        this(host, groups, itemTags, itemid, name, clock, ns, value, type, 0);
+    }
 
     public ItemValue {
         groups = groups == null ? List.of() : groups;

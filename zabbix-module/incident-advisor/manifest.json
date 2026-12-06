@@ -11,6 +11,10 @@
 			"class": "IncidentsView",
 			"view": "incidentadvisor.view"
 		},
+		"incidentadvisor.coverage": {
+			"class": "CoverageView",
+			"view": "incidentadvisor.coverage"
+		},
 		"incidentadvisor.noise": {
 			"class": "IncidentsView",
 			"view": "incidentadvisor.view"

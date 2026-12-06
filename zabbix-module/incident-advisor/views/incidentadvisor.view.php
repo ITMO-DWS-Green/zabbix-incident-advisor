@@ -7,6 +7,7 @@
 
 (new CHtmlPage())
 	->setTitle($data['noise'] ? 'Шумные триггеры' : _('Incident advisor'))
+	->setControls(new CLink(_('Покрытие'), 'zabbix.php?action=incidentadvisor.coverage'))
 	->addItem(
 		(new CDiv())
 			->setId('incident-advisor')
