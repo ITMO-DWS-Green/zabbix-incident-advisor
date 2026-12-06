@@ -53,6 +53,41 @@ class ServiceClient {
 			}
 		}
 
+		if (preg_match('#^(/api/incidents/[a-fA-F0-9-]+)/postmortem/?\z#', $uri_path, $m)) {
+			if ($method !== 'GET') {
+				return [405, json_encode(['error' => 'Для скачивания используйте GET'])];
+			}
+			return self::postmortem($m[1]);
+		}
+		return self::request($method, $path, $body);
+	}
+
+	private static function postmortem(string $incident_path): array {
+		[$status, $body] = self::request('GET', $incident_path);
+		if ($status !== 200) {
+			return [$status, $body];
+		}
+		$incident = json_decode($body, true, 512, JSON_BIGINT_AS_STRING);
+		if (empty($incident['problems']) || !isset($incident['revision'])) {
+			return [502, json_encode(['error' => 'Не удалось прочитать карточку инцидента'])];
+		}
+		if ($incident['status'] !== 'RESOLVED') {
+			return [409, json_encode(['error' => 'Инцидент ещё открыт'])];
+		}
+		try {
+			$history = PostmortemHistory::load(array_column($incident['problems'], 'eventId'));
+		}
+		catch (\Exception $e) {
+			return [502, json_encode(['error' => 'Не удалось прочитать историю событий Zabbix'])];
+		}
+		if ($history === null) {
+			return [403, json_encode(['error' => 'Нет доступа ко всем событиям инцидента'])];
+		}
+		return self::request('POST', $incident_path.'/postmortem',
+			json_encode(['revision' => $incident['revision'], 'history' => $history], JSON_THROW_ON_ERROR));
+	}
+
+	private static function request(string $method, string $path, ?string $body = null): array {
 		$config = require __DIR__.'/../config.php';
 		$ch = curl_init(rtrim($config['service_url'], '/').$path);
 		$headers = [

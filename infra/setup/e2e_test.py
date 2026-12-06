@@ -261,6 +261,9 @@ def check_cascade(token):
 
     wait("разбор записан комментарием к проблеме в Zabbix", commented, 120)
 
+    note = "Проверили ответы database при сбое ci-e2e"
+    zabbix("event.acknowledge", {"eventids": [str(incident["problemEventId"])], "action": 4, "message": note}, token)
+
     def notified():
         """Действие Zabbix по тегу team шлёт комментарий-разбор в чат команды источника, а не во все чаты."""
         try:
@@ -306,6 +309,26 @@ def check_cascade(token):
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
     wait("по истечении пяти минут триггер новых сигнатур восстановился", lambda: signature_events(0), 360)
+    def resolved():
+        detail = advisor(f"/api/incidents/{incident['id']}")
+        return detail if detail["status"] == "RESOLVED" and detail["analysisStatus"] == "DONE" else None
+
+    closed = wait("все проблемы каскада закрыты, итоговый разбор готов", resolved, 240)
+    query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": f"/api/incidents/{closed['id']}/postmortem"})
+    with ui.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as response:
+        markdown = json.load(response)["markdown"]
+    for fact in ("## Хронология", "## Причина", "## Влияние", "## Что сделали", "Инцидент закрыт",
+                 "Отклонение метрики database", note, "Admin", "Оповещение #", "отправлено"):
+        assert fact in markdown, f"В пост-мортеме отсутствует: {fact}"
+    timeline, _ = markdown.split("## Причина", 1)
+    assert "автокомментарий №1" in timeline and "## Автокомментарии Advisor" in markdown
+    for problem in closed["problems"]:
+        assert f"#{problem['eventId']} · Сработал триггер" in markdown
+    assert "История Zabbix доступна частично" not in markdown
+    print(f"Пост-мортем получен через модуль Zabbix: {len(markdown)} символов, проблем: {len(closed['problems'])}")
+    if summary_path := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write(markdown + "\n")
     check_repeated_incident(incident, token)
 
 

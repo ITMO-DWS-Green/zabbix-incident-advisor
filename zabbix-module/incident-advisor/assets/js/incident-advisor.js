@@ -727,7 +727,9 @@
 				el('div', {class: 'ia-card-badges'}, sevPill(d.severity), pill(statusText, statusTone), pill(analysisText, analysisTone),
 					problems.length > 1 ? pill(`${problems.length} проблем в инциденте`, 'accent') : null,
 					this.canWrite ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm ia-card-tools',
-						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null),
+						onclick: e => this.reanalyze(d.id, e.currentTarget)}, '↻ Разобрать заново') : null,
+					d.status === 'RESOLVED' ? el('button', {type: 'button', class: 'ia-btn ia-btn-ghost ia-btn-sm',
+						onclick: e => this.downloadPostmortem(d.id, e.currentTarget)}, 'Скачать пост-мортем') : null),
 				el('h2', {class: 'ia-card-title'}, d.triggerName),
 				el('div', {class: 'ia-card-meta'},
 					el('span', {class: 'ia-meta-item'}, el('span', {class: 'ia-meta-label'}, 'Хосты'),
@@ -833,6 +835,27 @@
 				m.commentsAvailable === false ? el('p', {class: 'ia-muted'}, 'Часть комментариев Zabbix недоступна.') : null,
 				!(m.comments || []).length && !(m.feedback || []).some(f => f.comment)
 					? el('p', {class: 'ia-muted'}, 'В доступных записях нет описания решения.') : null);
+		}
+
+		async downloadPostmortem(id, button) {
+			button.disabled = true;
+			try {
+				const draft = await this.api.get(`/api/incidents/${id}/postmortem`);
+				if (typeof draft?.markdown !== 'string' || !draft.markdown.trim()) throw new Error('Пустой черновик');
+				const url = URL.createObjectURL(new Blob([draft.markdown], {type: 'text/markdown;charset=utf-8'}));
+				const link = el('a', {href: url, download: `postmortem-${id}.md`});
+				document.body.append(link);
+				try {
+					link.click();
+				} finally {
+					link.remove();
+					setTimeout(() => URL.revokeObjectURL(url), 1000);
+				}
+			} catch (err) {
+				this.toast('Не удалось скачать пост-мортем. ' + err.message, 'bad');
+			} finally {
+				button.disabled = false;
+			}
 		}
 
 		analysisState(d) {
