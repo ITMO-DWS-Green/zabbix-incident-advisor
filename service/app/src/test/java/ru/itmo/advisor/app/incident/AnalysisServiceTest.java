@@ -262,8 +262,8 @@ class AnalysisServiceTest {
             return explanation;
         };
 
-        service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)))
-                .analyze(incident.id());
+        var service = service(source, clock, explanationWriter, () -> time.updateAndGet(t -> t.plusSeconds(30)));
+        service.analyze(incident.id());
 
         var analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
@@ -280,6 +280,16 @@ class AnalysisServiceTest {
         assertThat(report.rows().getFirst().timeToAnswer()).isEqualTo(Duration.ofSeconds(150));
         assertThat(comments).hasSize(1);
         assertThat(time.get()).isEqualTo(contextTime.plusSeconds(67));
+        assertThat(analyzed.analysis().firstCompletedAt()).isEqualTo(contextTime.plusSeconds(30));
+        assertThat(analyzed.analysis().algorithmVersion()).isNotBlank();
+
+        assertThat(incidents.queueAnalysis(incident.id())).isTrue();
+        service.analyze(incident.id());
+        var reanalyzed = incidents.find(incident.id()).orElseThrow();
+        assertThat(reanalyzed.analysis().completedAt()).isAfter(analyzed.analysis().completedAt());
+        assertThat(reanalyzed.analysis().firstCompletedAt()).isEqualTo(analyzed.analysis().firstCompletedAt());
+        assertThat(new TimeOverlapEvaluator().evaluate(List.of(fault), List.of(reanalyzed)).meanTimeToAnswer())
+                .isEqualTo(Duration.ofSeconds(150));
     }
 
     private AnalysisService service(ContextSource source) {

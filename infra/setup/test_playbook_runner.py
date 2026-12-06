@@ -130,6 +130,36 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(tr.calls[-1][2]["from"], "2025-12-31T23:59:55.000000Z")
         self.assertEqual(tr.calls[-1][3], "secret-token")
 
+    def test_v2_uses_only_current_scenario_for_runner_report_and_outcome(self):
+        foreign = "previous"
+
+        def snapshot(method, url, body, token):
+            value = snap(window=body, rows=[row(), row(fault="f2", scenario=foreign, status="NO_INCIDENT")],
+                         labels=[label(), label(fault="f2", scenario=foreign)])
+            value.update(methodologyVersion="time-overlap-v2", algorithmVersions=["algorithm-v1"],
+                         scenarioMetrics={SCENARIO: {"advisor": {"faults": 1}}})
+            return reply(201, value)
+
+        result, _, _ = run_with(successful_prefix() + [snapshot])
+        self.assertEqual(result["status"], "observed")
+        self.assertEqual(result["snapshotReport"]["faults"], 2)
+        self.assertEqual(result["scenarioReport"]["rows"], [row()])
+        self.assertEqual(result["algorithmVersions"], ["algorithm-v1"])
+
+    def test_suite_continues_after_saved_incomplete_report_and_stops_after_failure(self):
+        responses = [{"status": "incomplete", "snapshotId": "saved"},
+                     {"status": "incomplete", "reason": "evaluation_error"}]
+        selected = []
+
+        def run(opts, transport, clock, token):
+            selected.append(opts.playbook)
+            return responses[len(selected) - 1]
+
+        with mock.patch.object(r, "run", side_effect=run):
+            result = r.run_suite(args(playbook="suite"), None, FakeClock(), "secret-token")
+        self.assertEqual(selected, list(r.PLAYBOOKS)[:2])
+        self.assertEqual(result, {"status": "incomplete", "playbooks": responses})
+
     def test_fractional_snapshot_report_is_json_serializable_without_losing_precision(self):
         def snapshot_with_fractional_report(method, url, body, token):
             value = snap(window=body)

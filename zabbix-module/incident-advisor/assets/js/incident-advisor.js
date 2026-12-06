@@ -157,7 +157,7 @@
 	}
 
 	function evaluationMetrics(report) {
-		return [
+		const metrics = [
 			['Однозначно сопоставлено / все сбои', evaluationRatio(report.matched, report.faults)],
 			['Источник на 1-м месте / все сбои', evaluationRatio(report.sourceCorrect, report.faults)],
 			['Источник в топ-3 / все сбои', evaluationRatio(report.sourceInTop3, report.faults)],
@@ -170,6 +170,17 @@
 			['Инциденты вне окон сбоев', Array.isArray(report.outsideWindowIncidentIds)
 				? String(report.outsideWindowIncidentIds.length) : '—']
 		];
+		if (report.baseline && report.advisor) {
+			metrics.push(
+				['Zabbix, источник верен / все сбои', evaluationRatio(report.baseline.top1, report.baseline.faults)],
+				['Zabbix, без триггера', evaluationValue(report.baseline.missed)],
+				['Zabbix, неоднозначное сопоставление', evaluationValue(report.baseline.ambiguous)],
+				['Zabbix, среднее время до первого триггера', evaluationDuration(report.baseline.meanTime) +
+					' · наблюдений: ' + evaluationValue(report.baseline.timed)],
+				['Advisor, неопределённые ответы', evaluationValue(report.advisor.uncertain)]
+			);
+		}
+		return metrics;
 	}
 
 	function evaluationByType(rows) {
@@ -349,7 +360,10 @@
 				el('p', {class: 'ia-eval-meta'}, 'ID: ', evaluationValue(run.id), ' · создан: ', evaluationValue(run.createdAt),
 					' · окно [from, to): ', evaluationValue(run.from), ' — ', evaluationValue(run.to),
 					' · схема: ', evaluationValue(run.schemaVersion), ' · методика: ', evaluationValue(run.methodologyVersion),
-					' · область: ', evaluationValue(run.scope)),
+					' · область: ', evaluationValue(run.scope),
+					Array.isArray(run.algorithmVersions) && run.algorithmVersions.length
+						? ' · алгоритм: ' + run.algorithmVersions.join(', ')
+						: (run.algorithmVersion ? ' · алгоритм: ' + evaluationValue(run.algorithmVersion) : '')),
 				this.table(['Показатель', 'Значение'], evaluationMetrics(report)),
 				Array.isArray(report.outsideWindowIncidentIds) && report.outsideWindowIncidentIds.length
 					? el('details', {class: 'ia-eval-outside'}, el('summary', {}, 'ID инцидентов вне окон сбоев'),
@@ -367,7 +381,8 @@
 				rows.length ? this.table(['Сценарий', 'Сбой', 'Тип', 'Статус', 'Эталон', 'Прогноз', 'Ранг эталона',
 					'Инцидент', 'Кандидаты', 'Время до ответа', 'Baseline', 'Baseline верен'], rows.map(row => [
 					evaluationValue(row.scenarioId), evaluationValue(row.faultId), evaluationValue(row.type),
-					statuses[row.matchStatus] || evaluationValue(row.matchStatus), evaluationValue(row.expectedSource),
+					row.outcome === 'UNCERTAIN' ? 'Неопределённый ответ'
+						: (statuses[row.matchStatus] || evaluationValue(row.matchStatus)), evaluationValue(row.expectedSource),
 					evaluationValue(row.predictedSource), evaluationValue(row.rankOfExpected), evaluationValue(row.incidentId),
 					Array.isArray(row.candidates) ? String(row.candidates.length) : '—', evaluationDuration(row.timeToAnswer),
 					evaluationValue(row.baselineSource), row.baselineCorrect === true ? 'Да' : row.baselineCorrect === false ? 'Нет' : '—'
