@@ -14,6 +14,13 @@ public record MetricAssessment(String host, String itemId, String metric, String
         incompleteHistory = List.copyOf(incompleteHistory);
     }
 
+    public MetricAssessment followingTraffic() {
+        return new MetricAssessment(host, itemId, metric, version, Status.NO_DEVIATION,
+                "Рост счётчика соответствует росту трафика", basis, expectedAtTrigger, reference, earlier, local,
+                search, current, currentState, null, trendReference, referenceHours, trendHours, trendsUnavailable,
+                incompleteHistory);
+    }
+
     public enum Status { DEVIATION, NO_DEVIATION, INSUFFICIENT_DATA, BASELINE_CONFLICT }
     public enum Phase { DEVIATING, WITHIN_BASELINE, UNKNOWN }
     public enum Resolution { RAW, HOUR }

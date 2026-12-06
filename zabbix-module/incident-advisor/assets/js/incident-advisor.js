@@ -410,7 +410,7 @@
 				try {
 					const weeks = await this.api.get('/api/evaluation/feedback/weekly');
 					content.replaceChildren(weeks.length
-						? this.table(['Неделя с (UTC)', 'Верные / оценённые разборы'], weeks.map(w =>
+						? table(['Неделя с (UTC)', 'Верные / оценённые разборы'], weeks.map(w =>
 							[w.week, evaluationRatio(w.correct, w.total)]))
 						: el('p', {class: 'ia-muted'}, 'Оценок инженеров пока нет.'));
 				} catch (e) {

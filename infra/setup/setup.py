@@ -220,18 +220,16 @@ def create_stand_host(service, deps, groupid):
                 preprocessing=[preprocessing(JSONPATH, "$.status")])
     status = ensure_item(hostid, items, "testserver.status", "Статус test-server (JSON)", HTTP_AGENT, TEXT,
                          url=f"{base}/chaos/status", delay="5s", timeout="3s", history="1d")
-    for name, key, units, kind, expr in [
-        ("Запросов в секунду", "testserver.rps", "rps", JSONPATH, "$.stats.requests"),
-        ("Доля 5xx", "testserver.error_rate", "", JAVASCRIPT, ratio("serverErrors")),
-        ("Доля 4xx", "testserver.client_error_rate", "", JAVASCRIPT, ratio("clientErrors")),
-        ("Средняя задержка", "testserver.latency", "ms", JSONPATH, "$.stats.avgLatencyMs"),
-        ("Процесс запущен за последние 30 с", "testserver.recent_start", "", JAVASCRIPT,
+    for name, key, units, metric_kind, kind, expr in [
+        ("Запросов в секунду", "testserver.rps", "rps", "demand", JSONPATH, "$.stats.requests"),
+        ("Доля 5xx", "testserver.error_rate", "", "error_fraction", JAVASCRIPT, ratio("serverErrors")),
+        ("Доля 4xx", "testserver.client_error_rate", "", "error_fraction", JAVASCRIPT, ratio("clientErrors")),
+        ("Средняя задержка", "testserver.latency", "ms", "latency", JSONPATH, "$.stats.avgLatencyMs"),
+        ("Процесс запущен за последние 30 с", "testserver.recent_start", "", None, JAVASCRIPT,
          "return Number(JSON.parse(value).uptimeSeconds < 30);"),
     ]:
         ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=status, units=units,
-                    tags=MODEL_TAGS + ([{"tag": "advisor.metric", "value": metric_kind}] if (metric_kind := {
-                        "testserver.rps": "demand", "testserver.error_rate": "error_fraction",
-                        "testserver.client_error_rate": "error_fraction", "testserver.latency": "latency"}.get(key)) else []),
+                    tags=MODEL_TAGS + ([{"tag": "advisor.metric", "value": metric_kind}] if metric_kind else []),
                     preprocessing=[preprocessing(kind, expr)])
 
     prometheus = ensure_item(hostid, items, "testserver.prometheus", "Метрики процесса", HTTP_AGENT, TEXT,

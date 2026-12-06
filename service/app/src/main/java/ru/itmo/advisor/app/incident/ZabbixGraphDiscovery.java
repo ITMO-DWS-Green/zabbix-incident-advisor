@@ -1,5 +1,6 @@
 package ru.itmo.advisor.app.incident;
 
+import ru.itmo.advisor.analysis.graph.LogServiceGraphProvider.Targets;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -76,7 +77,7 @@ public class ZabbixGraphDiscovery {
     }
 
     Input discover(Catalog catalog, Instant asOf, Collection<String> incidentHosts, List<Instant> onsets) {
-        var reader = new GraphLogReader(json);
+        var reader = new GraphLogReader(json, new Targets(catalog.hosts()));
         var slices = slices(asOf, onsets);
         Set<String> limitations = new LinkedHashSet<>();
         if (catalog.observedAt() == null) {

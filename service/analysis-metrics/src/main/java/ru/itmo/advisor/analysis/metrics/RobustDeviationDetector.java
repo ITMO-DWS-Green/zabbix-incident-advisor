@@ -10,7 +10,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +39,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
     public static final Duration LEAD = IncidentContext.MAX_TRIGGER_LEAD;
     private static final String VERSION = "median-mad/2";
     private static final int RUN = 3;
+    private static final double TRAFFIC_TOLERANCE = 1.1;
 
     @Override
     public List<MetricDeviation> detect(IncidentContext context) {
@@ -55,22 +58,72 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
     private Result assess(List<MetricSeries> metrics, TimeWindow window, Instant trigger, Instant split,
                           IncidentContext context) {
-        List<MetricDeviation> deviations = new ArrayList<>();
+        List<Candidate> candidates = new ArrayList<>();
         List<MetricAssessment> reports = new ArrayList<>();
-        var demand = new java.util.HashMap<String, Map<Long, Double>>();
+        var demand = new HashMap<String, Map<Long, Double>>();
         metrics.stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
-            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new java.util.HashMap<>());
+            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new HashMap<>());
             s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
         });
         for (var series : metrics) {
             var evaluation = new Evaluation(context, series, window, trigger, split, demand.getOrDefault(series.item().host(), Map.of()));
             var outcome = evaluation.evaluate();
-            if (outcome.run() != null) deviations.add(evaluation.deviation(outcome.run()));
+            if (outcome.run() != null) candidates.add(new Candidate(series.item().kind(), evaluation.deviation(outcome.run())));
             reports.add(evaluation.report(outcome));
         }
+        Map<String, Double> traffic = trafficFactors(candidates);
+        List<MetricDeviation> deviations = new ArrayList<>();
+        var following = new java.util.HashSet<MetricDeviation>();
+        for (Candidate candidate : candidates) {
+            if (followsTraffic(candidate, traffic)) following.add(candidate.deviation());
+            else deviations.add(candidate.deviation());
+        }
+        if (!following.isEmpty()) reports.replaceAll(report -> following.stream().anyMatch(d ->
+                d.host().equals(report.host()) && d.itemId().equals(report.itemId())) ? report.followingTraffic() : report);
         deviations.sort(Comparator.comparing(MetricDeviation::startedAt)
                 .thenComparing(MetricDeviation::host).thenComparing(MetricDeviation::itemId));
         return new Result(List.copyOf(deviations), List.copyOf(reports));
+    }
+
+    private record Candidate(MetricKind kind, MetricDeviation deviation) { }
+
+    /**
+     * #110: множитель роста опорного счётчика трафика на хосте. Опорный счётчик — самый крупный по
+     * объёму {@link MetricKind#COUNTER} (наибольшее {@code expected}; запросы/байты численно больше
+     * счётчика ошибок), а его рост и есть «трафик вырос в N раз». Возвращается {@code host → N}
+     * только для роста вверх ({@code N > 1}).
+     */
+    private static Map<String, Double> trafficFactors(List<Candidate> candidates) {
+        Map<String, Double> factors = new HashMap<>();
+        Map<String, Double> dominantExpected = new HashMap<>();
+        for (Candidate c : candidates) {
+            if (c.kind() != MetricKind.COUNTER) {
+                continue;
+            }
+            MetricDeviation d = c.deviation();
+            if (!(d.expected() > 0) || !(d.actual() > d.expected())) {
+                continue;
+            }
+            String host = d.host();
+            if (d.expected() > dominantExpected.getOrDefault(host, 0.0)) {
+                dominantExpected.put(host, d.expected());
+                factors.put(host, d.actual() / d.expected());
+            }
+        }
+        return factors;
+    }
+
+    /** Счётчик, выросший не быстрее трафика, — объём, а не собственный сбой сервиса (#110). */
+    private static boolean followsTraffic(Candidate candidate, Map<String, Double> traffic) {
+        if (candidate.kind() != MetricKind.COUNTER) {
+            return false;
+        }
+        MetricDeviation d = candidate.deviation();
+        if (!(d.expected() > 0) || !(d.actual() > d.expected())) {
+            return false;
+        }
+        Double factor = traffic.get(d.host());
+        return factor != null && d.actual() / d.expected() <= factor * TRAFFIC_TOLERANCE;
     }
 
     private record Run(Point first, Level expected, double strength, Resolution resolution) { }
@@ -383,5 +436,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                     run == null ? null : run.resolution(), seasonal.reference, seasonal.referenceHours, seasonal.hours.size(),
                     series.trendsUnavailable(), series.missingHistory());
         }
+
+
     }
 }

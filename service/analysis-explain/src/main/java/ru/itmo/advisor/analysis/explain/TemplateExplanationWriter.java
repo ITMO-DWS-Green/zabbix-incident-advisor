@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import ru.itmo.advisor.domain.model.Diagnosis;
+import ru.itmo.advisor.domain.model.AnswerKind;
 import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.EpisodeAnalysis;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -49,6 +50,9 @@ public class TemplateExplanationWriter implements ExplanationWriter {
             case PATH -> "Гипотеза — путь " + diagnosis.alternatives().getFirst() + "." + reasons;
             case SERVICE -> "Вероятный источник — " + diagnosis.source() + "." + reasons;
         };
+        if (!suspects.isEmpty() && suspects.stream().allMatch(s -> s.hypothesis() == null)) {
+            summary = summary(suspects);
+        }
         String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
         if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
@@ -89,6 +93,23 @@ public class TemplateExplanationWriter implements ExplanationWriter {
             }
         }
         return text.toString();
+    }
+
+    /** Первая фраза объяснения зависит от машинного вида ответа, а не только от наличия списка. */
+    private static String summary(List<Suspect> suspects) {
+        if (suspects.isEmpty()) {
+            return "Источник не определён: отклонений метрик не найдено.";
+        }
+        return switch (AnswerKind.classify(suspects)) {
+            case SINGLE_SOURCE -> "Вероятный источник — " + suspects.get(0).host() + ". "
+                    + String.join("; ", suspects.get(0).reasons());
+            case MULTIPLE_HYPOTHESES -> "Несколько версий источника: "
+                    + suspects.stream()
+                            .filter(s -> s.score() >= suspects.get(0).score() - AnswerKind.ALTERNATIVE_DELTA)
+                            .map(Suspect::host)
+                            .collect(Collectors.joining(", ")) + ".";
+            case INSUFFICIENT_DATA -> "Источник не определён: недостаточно данных для уверенного ответа.";
+        };
     }
 
     private static String facts(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,

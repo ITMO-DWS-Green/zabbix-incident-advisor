@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import ru.itmo.advisor.analysis.evaluation.TimeOverlapEvaluator;
 import ru.itmo.advisor.analysis.explain.TemplateExplanationWriter;
+import ru.itmo.advisor.analysis.graph.LogServiceGraphProvider;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
@@ -37,7 +38,7 @@ public class BusinessLogicConfig {
 
     @Bean
     ServiceGraphProvider serviceGraphProvider() {
-        return new TagServiceGraphProvider();
+        return new LogServiceGraphProvider(new TagServiceGraphProvider());
     }
 
     @Bean

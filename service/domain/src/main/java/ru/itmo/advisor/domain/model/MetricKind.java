@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** The unit and item metadata describe the observation independently of the monitored service. */
 public enum MetricKind {
-    DEMAND, LATENCY, ERROR_FRACTION, ERROR_PERCENT, OTHER;
+    DEMAND, LATENCY, ERROR_FRACTION, ERROR_PERCENT, OTHER, COUNTER, GAUGE;
 
     public static MetricKind of(MonitoredItem item) {
         for (var tag : item.tags()) {
@@ -40,12 +40,12 @@ public enum MetricKind {
             case DEMAND, LATENCY -> Math.max(0, value);
             case ERROR_FRACTION -> Math.max(0, Math.min(1, value));
             case ERROR_PERCENT -> Math.max(0, Math.min(100, value));
-            case OTHER -> value;
+            case OTHER, COUNTER, GAUGE -> value;
         };
     }
 
     public boolean supportsFailure(double before, double after) {
         if (this == DEMAND || before != boundExpected(before) || after != boundExpected(after)) return false;
-        return this == OTHER || after > before;
+        return this == OTHER || this == GAUGE || after > before;
     }
 }

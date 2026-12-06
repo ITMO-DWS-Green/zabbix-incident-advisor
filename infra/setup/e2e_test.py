@@ -4,7 +4,6 @@
 комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушка Telegram) →
 разметка сбоя от test-server → отчёт о точности.
 """
-from datetime import datetime
 import json
 import math
 import os
@@ -490,6 +489,13 @@ def check_trigger_recommendation(token, item_id):
         p = json.load(opener.open(module + "api.get&path=" + path + "/trigger-preview", timeout=25))
         return p if p.get("rule") else None
 
+    # The repeat-incident scenario uses the same database. Enable the new rule after that fault clears.
+    def back_to_normal():
+        rows = zabbix("history.get", {"history": 0, "itemids": [item_id], "output": ["value"],
+                                      "sortfield": "clock", "sortorder": "DESC", "limit": 4}, token)
+        return len(rows) == 4 and all(float(row["value"]) == 0 for row in rows)
+
+    wait("после предыдущего сценария снова идут нормальные измерения", back_to_normal, FAULT_SECONDS + 90)
     proposal = wait("есть предложение по завершённому сбою database", preview, 200)
     assert proposal["canCreate"] and proposal["incidents"] >= 1 and proposal["week"]["firings"] >= 1, proposal
 
@@ -544,7 +550,10 @@ def check_repeated_incident(first, token):
 
     def previous():
         for i in advisor("/api/incidents"):
-            if i["id"] in known or i["analysisStatus"] != "DONE" or "5xx" not in i["triggerName"]:
+            if i["id"] in known or i["analysisStatus"] != "DONE":
+                continue
+            card = advisor(f"/api/incidents/{i['id']}")
+            if not any("5xx" in problem["triggerName"] for problem in card["problems"]):
                 continue
             query = urllib.parse.urlencode({"action": "incidentadvisor.api.get", "path": f"/api/incidents/{i['id']}/similar"})
             with opener.open(ZABBIX + "/zabbix.php?" + query, timeout=20) as response:

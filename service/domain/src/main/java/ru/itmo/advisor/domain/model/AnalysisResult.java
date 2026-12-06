@@ -80,4 +80,9 @@ public record AnalysisResult(
         if (diagnosis != null) return diagnosis.source();
         return suspects.isEmpty() ? null : suspects.getFirst().host();
     }
+
+    /** Машинный вид ответа, выводится из списка подозреваемых и их оценок. */
+    public AnswerKind answerKind() {
+        return AnswerKind.classify(suspects);
+    }
 }
