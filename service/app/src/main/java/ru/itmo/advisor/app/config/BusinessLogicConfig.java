@@ -11,7 +11,8 @@ import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.analysis.ranking.ReviewCalibration;
-import ru.itmo.advisor.analysis.stream.NoopValueStreamProcessor;
+import ru.itmo.advisor.analysis.stream.LogSignatureStore;
+import ru.itmo.advisor.analysis.stream.NewLogSignatureProcessor;
 import ru.itmo.advisor.domain.port.CauseSymptomPolicy;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.IncidentMergePolicy;
@@ -22,7 +23,6 @@ import ru.itmo.advisor.domain.port.QualityEvaluator;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 import ru.itmo.advisor.domain.port.SuspectRanker;
 import ru.itmo.advisor.domain.port.ValueStreamProcessor;
-import ru.itmo.advisor.domain.port.ZabbixWriter;
 
 /**
  * ЕДИНСТВЕННОЕ место, где выбираются реализации бизнес-логики.
@@ -72,7 +72,7 @@ public class BusinessLogicConfig {
     }
 
     @Bean
-    ValueStreamProcessor valueStreamProcessor(ZabbixWriter zabbix) {
-        return new NoopValueStreamProcessor();
+    ValueStreamProcessor valueStreamProcessor(LogSignatureStore store) {
+        return new NewLogSignatureProcessor(store);
     }
 }

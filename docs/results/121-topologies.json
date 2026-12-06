@@ -1,0 +1,100 @@
+{
+  "a": {
+    "label": "Исходный каскад",
+    "map": {
+      "gateway": [
+        "orders"
+      ],
+      "orders": [
+        "payments",
+        "database"
+      ],
+      "payments": [
+        "database"
+      ],
+      "database": []
+    },
+    "rps": {
+      "gateway": 10
+    },
+    "configured": true
+  },
+  "b": {
+    "label": "Обратная цепочка",
+    "map": {
+      "database": [
+        "payments"
+      ],
+      "payments": [
+        "orders"
+      ],
+      "orders": [
+        "gateway"
+      ],
+      "gateway": []
+    },
+    "rps": {
+      "database": 10
+    },
+    "configured": true
+  },
+  "c": {
+    "label": "Два независимых клиента и отдельный сервис",
+    "map": {
+      "orders": [
+        "gateway"
+      ],
+      "payments": [
+        "gateway"
+      ],
+      "gateway": [],
+      "database": []
+    },
+    "rps": {
+      "orders": 7,
+      "payments": 7,
+      "database": 5
+    },
+    "configured": false
+  },
+  "old": {
+    "label": "Первая серия, 20 кейсов",
+    "map": {
+      "gateway": [
+        "orders"
+      ],
+      "orders": [
+        "payments",
+        "database"
+      ],
+      "payments": [
+        "database"
+      ],
+      "database": []
+    },
+    "rps": {
+      "gateway": 10
+    },
+    "configured": true
+  },
+  "d": {
+    "map": {
+      "gateway": [
+        "database"
+      ],
+      "database": [
+        "payments"
+      ],
+      "orders": [
+        "payments"
+      ],
+      "payments": []
+    },
+    "rps": {
+      "gateway": 8,
+      "orders": 7
+    },
+    "configured": false,
+    "label": "Отложенная схема без тегов"
+  }
+}

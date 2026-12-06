@@ -4,6 +4,7 @@
 Default is network-free dry run. See docs/playbook-evaluation.md for limitations.
 """
 import argparse
+from copy import copy
 import datetime as dt
 import decimal
 import email.utils
@@ -459,7 +460,7 @@ def run(args, transport, clock, token):
             snap = json_body(raw)
             if (not isinstance(snap, dict) or snap.get("scope") != "window_approximation"
                     or type(snap.get("schemaVersion")) is not int or snap["schemaVersion"] != 1
-                    or snap.get("methodologyVersion") != "time-overlap-v1"):
+                    or snap.get("methodologyVersion") not in ("time-overlap-v1", "time-overlap-v2")):
                 raise ValueError()
             snap_id = str(uuid.UUID(snap["id"]))
             if (instant(snap["from"], decimal_seconds=True) != (start, 0)
@@ -485,6 +486,7 @@ def run(args, transport, clock, token):
                                if scenario == identity["scenarioId"]}
             if snapshot_labels != set(preliminary_labels.values()):
                 raise Failure("label_identity_changed", "Snapshot labels differ from preliminary evaluation in scenarioId, faultId, type or source")
+            current_snapshot_issues = []
             snapshot_issues = []
             # Snapshot includes all scenarios. Validate its rows and inspect every candidate separately.
             rows = snap_report.get("rows")
@@ -519,6 +521,8 @@ def run(args, transport, clock, token):
                     if not isinstance(selected, str) or selected not in incident_ids:
                         raise ValueError()
                 snapshot_issues.extend(row_issues)
+                if r["scenarioId"] == identity["scenarioId"]:
+                    current_snapshot_issues.extend(row_issues)
             if row_ids != set(saved_labels):
                 raise ValueError()
         except Failure as exc:
@@ -529,9 +533,19 @@ def run(args, transport, clock, token):
         # The complete snapshot remains available by ID; this is its report over the
         # entire observation window, not a report attributed solely to this playbook.
         report["snapshotReport"] = snap_report
+        if snap["methodologyVersion"] == "time-overlap-v2":
+            report["methodologyVersion"] = snap["methodologyVersion"]
+            report["algorithmVersion"] = snap.get("algorithmVersion")
+            report["algorithmVersions"] = snap.get("algorithmVersions", [])
+            own_rows = [row for row in rows if row["scenarioId"] == identity["scenarioId"]]
+            report["scenarioReport"] = {
+                "rows": own_rows,
+                **snap.get("scenarioMetrics", {}).get(identity["scenarioId"], {}),
+            }
         report["snapshotAnalysisIssues"] = snapshot_issues
         report["snapshotIncidentIssues"] = incident_issues
-        report["status"] = "incomplete" if issues or snapshot_issues or incident_issues else "observed"
+        relevant_issues = current_snapshot_issues if snap["methodologyVersion"] == "time-overlap-v2" else snapshot_issues
+        report["status"] = "incomplete" if issues or relevant_issues or incident_issues else "observed"
         report["message"] = "Observation captured; manual review required, not a success verdict"
     except Failure as exc:
         report["reason"] = exc.code
@@ -549,6 +563,24 @@ def run(args, transport, clock, token):
             return value
         report = redact(report)
     return report
+
+
+def run_suite(args, transport, clock, token):
+    reports = []
+    for name in PLAYBOOKS:
+        playbook_args = copy(args)
+        playbook_args.playbook = name
+        result = run(playbook_args, transport, clock, token)
+        reports.append(result)
+        if args.execute and "snapshotId" not in result:
+            break
+    if not args.execute:
+        status = "dry_run"
+    elif len(reports) == len(PLAYBOOKS) and all(report["status"] == "observed" for report in reports):
+        status = "observed"
+    else:
+        status = "incomplete"
+    return {"status": status, "playbooks": reports}
 
 
 def positive(value):
@@ -578,7 +610,7 @@ class Parser(argparse.ArgumentParser):
 
 def main(argv=None):
     parser = Parser(description=__doc__, add_help=False)
-    parser.add_argument("playbook", choices=PLAYBOOKS, nargs="?")
+    parser.add_argument("playbook", choices=(*PLAYBOOKS, "suite"), nargs="?")
     parser.add_argument("-h", "--help", action="store_true")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--stand-url", default="http://localhost:8090")
@@ -614,7 +646,8 @@ def main(argv=None):
             consent = ask("Confirmation: ")
             if address != args.stand_url or name != args.playbook or consent != "EXCLUSIVE ACCESS CONFIRMED":
                 raise Failure("confirmation_failed", "Interactive confirmation did not match; no network requests made")
-        result = run(args, Transport(args.http_timeout) if args.execute else None, Clock(), os.environ.get("ADVISOR_UI_TOKEN"))
+        runner = run_suite if args.playbook == "suite" else run
+        result = runner(args, Transport(args.http_timeout) if args.execute else None, Clock(), os.environ.get("ADVISOR_UI_TOKEN"))
     except (EOFError, KeyboardInterrupt):
         result = {"status": "incomplete", "reason": "interrupted", "message": "Interrupted; inspect the stand manually; no automatic stop"}
     except Failure as exc:

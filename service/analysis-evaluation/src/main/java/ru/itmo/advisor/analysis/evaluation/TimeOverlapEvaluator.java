@@ -1,6 +1,7 @@
 package ru.itmo.advisor.analysis.evaluation;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -103,7 +104,8 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
                 if (baselineSource != null && label.source() != null && !label.source().isBlank()) {
                     baselineCorrect = baselineSource.equals(label.source());
                 }
-                var completedAt = selected.analysis().completedAt();
+                var completedAt = selected.analysis().algorithmVersion() == null
+                        ? selected.analysis().completedAt() : selected.analysis().firstCompletedAt();
                 if (completedAt != null && !completedAt.isBefore(selected.startedAt())) {
                     timeToAnswer = Duration.between(label.start(), completedAt);
                 }
@@ -112,13 +114,53 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
                     status == MatchStatus.MATCHED ? firstAnalyzed.predictedSource() : null,
                     status == MatchStatus.MATCHED ? firstAnalyzed.rankOfExpected() : null,
                     status == MatchStatus.MATCHED ? firstAnalyzed.incidentId() : null, status, candidates,
-                    label.scenarioId(), timeToAnswer, baselineSource, baselineCorrect));
+                    label.scenarioId(), timeToAnswer, baselineSource, baselineCorrect,
+                    triggerBaseline(label, incidentsForLabel, incidence), null));
         }
         List<String> outside = observationWindow == null ? null : orderedIncidents.stream()
                 .filter(i -> observationWindow.contains(i.startedAt()))
                 .filter(i -> !incidence.containsKey(i.id()))
                 .map(i -> i.id().toString()).toList();
-        return EvaluationReport.summarize(rows, outside);
+        List<String> baselineOutside = outside == null ? null : orderedIncidents.stream()
+                .filter(i -> !incidence.containsKey(i.id()) && firstTrigger(i) != null)
+                .map(i -> i.id().toString()).toList();
+        return EvaluationReport.summarize(rows, outside, baselineOutside);
+    }
+
+    private static EvaluationReport.TriggerBaseline triggerBaseline(FaultLabel label, List<Incident> incidents,
+                                                                      Map<UUID, Integer> incidence) {
+        Incident selected = null;
+        Instant earliest = null;
+        boolean ambiguous = false;
+        for (Incident incident : incidents) {
+            var trigger = firstTrigger(incident);
+            if (trigger == null || trigger.isBefore(label.start()) || !trigger.isBefore(label.end().plus(GRACE))) {
+                continue;
+            }
+            if (incidence.get(incident.id()) > 1) {
+                ambiguous = true;
+                continue;
+            }
+            if (earliest == null || trigger.isBefore(earliest)) {
+                selected = incident;
+                earliest = trigger;
+            }
+        }
+        if (selected == null) {
+            return new EvaluationReport.TriggerBaseline(ambiguous
+                    ? EvaluationReport.Outcome.AMBIGUOUS : EvaluationReport.Outcome.NO_INCIDENT,
+                    null, null, null, null);
+        }
+        String source = baselineSource(selected);
+        return new EvaluationReport.TriggerBaseline(source == null
+                ? EvaluationReport.Outcome.UNCERTAIN : EvaluationReport.Outcome.ANSWERED,
+                selected.id().toString(), source, source == null || label.source() == null || label.source().isBlank()
+                        ? null : source.equals(label.source()), Duration.between(label.start(), earliest));
+    }
+
+    private static Instant firstTrigger(Incident incident) {
+        return incident.problems().stream().map(Problem::startedAt).filter(Objects::nonNull)
+                .min(Comparator.naturalOrder()).orElse(null);
     }
 
     private static String baselineSource(Incident incident) {
@@ -153,9 +195,16 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
         if (incident.analysisStatus() != AnalysisStatus.DONE || incident.analysis() == null) {
             return new Candidate(incident.id().toString(), ambiguous, false, null, null);
         }
-        List<String> ranked = incident.analysis().suspects().stream().map(Suspect::host).toList();
-        int rank = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
-        return new Candidate(incident.id().toString(), ambiguous, true, incident.analysis().topSuspect(),
-                rank < 0 ? null : rank + 1);
+        var analysis = incident.analysis();
+        var suspects = analysis.suspects().stream();
+        if (analysis.diagnosis() != null) {
+            suspects = suspects.filter(s -> s.hypothesis() == null || s.hypothesis().location() == Suspect.Location.SERVICE);
+        }
+        List<String> ranked = suspects.map(s -> s.hypothesis() != null && s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA ? null : s.host()).toList();
+        if (analysis.diagnosis() != null) ranked = ranked.stream().distinct().toList();
+        int position = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
+        String source = analysis.diagnosis() == null ? (ranked.isEmpty() ? null : ranked.getFirst()) : analysis.topSuspect();
+        Integer rank = position < 0 ? null : Math.max(source == null ? 2 : 1, position + 1);
+        return new Candidate(incident.id().toString(), ambiguous, true, source, rank);
     }
 }
