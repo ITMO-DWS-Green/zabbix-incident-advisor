@@ -6,8 +6,11 @@
 """
 import json
 import os
+import re
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
@@ -46,7 +49,7 @@ def zabbix(method, params, token=None):
     return answer["result"]
 
 
-def wait(what, check, seconds):
+def wait(what, check, seconds, interval=10):
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -56,18 +59,22 @@ def wait(what, check, seconds):
                 return result
         except Exception as e:  # noqa: BLE001 — стенд ещё поднимается
             print(f"  ...{what}: {e}")
-        time.sleep(10)
+        time.sleep(interval)
     sys.exit(f"НЕ ДОЖДАЛИСЬ: {what}")
 
 
-def check_module_page():
-    """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
+def module_session():
     import http.cookiejar
-    import urllib.parse
     jar = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     form = urllib.parse.urlencode({"name": "Admin", "password": "zabbix", "enter": "Sign in"}).encode()
     opener.open(ZABBIX + "/index.php", form, timeout=20).read()
+    return opener
+
+
+def check_module_page():
+    """Входим в веб-интерфейс как человек и открываем страницу модуля и его прокси."""
+    opener = module_session()
     page = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.view", timeout=20).read().decode()
     assert 'id="incident-advisor"' in page, "страница модуля не отрисовалась"
     assert "incident-advisor.js" in page, "JS модуля не подключился"
@@ -75,6 +82,61 @@ def check_module_page():
         ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
     return True
+
+
+def check_noisy_trigger(token):
+    """Три реальных пары PROBLEM/OK на отдельном траппере, предпросмотр и запись через модуль."""
+    group = zabbix("hostgroup.get", {"filter": {"name": "test-server"}, "output": ["groupid"]}, token)[0]
+    host = f"advisor-noise-e2e-{time.time_ns()}"
+    hostid = zabbix("host.create", {"host": host, "groups": [group]}, token)["hostids"][0]
+    try:
+        itemid = zabbix("item.create", {"hostid": hostid, "name": "Noise test", "key_": "noise.test",
+                                        "type": 2, "value_type": 3}, token)["itemids"][0]
+        original = f"last(/{host}/noise.test)>10"
+        triggerid = zabbix("trigger.create", {"description": host, "expression": original}, token)["triggerids"][0]
+
+        def push(value):
+            entry = zabbix("history.push", [{"itemid": itemid, "value": str(value)}], token)["data"][0]
+            return "error" not in entry
+
+        def rule():
+            return zabbix("trigger.get", {"triggerids": [triggerid], "output": ["expression", "value"],
+                                          "expandExpression": True}, token)[0]
+
+        wait("траппер готов", lambda: push(0), 90, 2)
+        for value in [20, 0] * 3:
+            assert push(value), "Zabbix отклонил значение траппера"
+            wait(f"триггер перешёл в {'PROBLEM' if value else 'OK'}",
+                 lambda: int(rule()["value"]) == int(value > 10), 45, 1)
+
+        opener = module_session()
+        base = ZABBIX + "/zabbix.php?action=incidentadvisor."
+        page = opener.open(base + "noise", timeout=20).read().decode()
+        assert 'data-page="noise"' in page, "страница рейтинга не открылась"
+        csrf = re.search(r'data-csrf="([^"]+)"', page)[1]
+        report = json.load(opener.open(base + "api.get&path=/api/noisy-triggers", timeout=30))
+        row = next(r for r in report["rows"] if r["triggerId"] == triggerid)
+        assert row["firings"] == row["closed"] == row["shortRecoveries"] == 3 and row["shortShare"] == 1, row
+        assert row["canApply"] and rule()["expression"] == original
+        suggestion = next(s for s in row["suggestions"] if s["kind"] == "THRESHOLD")
+        payload = {"shortMinutes": 5, "suggestion": suggestion}
+
+        def apply(confirmed):
+            form = urllib.parse.urlencode({"path": f"/api/noisy-triggers/{triggerid}/apply", "_csrf_token": csrf,
+                                           "body": json.dumps({**payload, "confirmed": confirmed})}).encode()
+            return opener.open(base + "api.post", form, timeout=30)
+
+        try:
+            apply(False).close()
+            raise AssertionError("Сервис принял изменение без подтверждения")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400, error.code
+        assert rule()["expression"] == original
+        apply(True).close()
+        assert rule()["expression"] == suggestion["after"]
+        print("OK: 3 из 3 самовосстановлений, выражение изменилось только после подтверждения в модуле")
+    finally:
+        zabbix("host.delete", [hostid], token)
 
 
 def log_lines(token, host, since):
@@ -181,6 +243,7 @@ def main():
     report = wait("разметка сбоя пришла и учтена в отчёте",
                   lambda: (r := advisor("/api/evaluation?scenarioId=ci-e2e"))["faults"] >= 1 and r, 180)
     print(f"  отчёт: {report}")
+    check_noisy_trigger(token)
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 

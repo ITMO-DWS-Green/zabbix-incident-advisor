@@ -31,7 +31,7 @@ const document = {
 	addEventListener() {}
 };
 const source = fs.readFileSync(path.join(__dirname, 'incident-advisor.js'), 'utf8')
-	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType};\n\tfunction boot() {');
+	.replace('\tfunction boot() {', '\tglobalThis.__test = {App, NoisyTriggersPage, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType};\n\tfunction boot() {');
 const context = {document, Node, URLSearchParams, console};
 vm.runInNewContext(source, context);
 const {App, EvaluationPanel, evaluationRatio, evaluationMetrics, evaluationByType} = context.__test;
@@ -133,6 +133,37 @@ test('панель точности видна только пользовате
 	};
 	assert.match(makeApp('1'), /Точность/);
 	assert.doesNotMatch(makeApp('0'), /Точность/);
+});
+
+test('рейтинг только читает, применяет ровно показанный вариант после подтверждения', async () => {
+	const root = new Node('div');
+	const suggestion = {kind: 'RECOVERY', before: 'last(/h/k)>10', after: 'last(/h/k)<=9'};
+	const row = {triggerId: '42', name: 'Высокая нагрузка', firings: 6, closed: 5, meanSeconds: 30,
+		shortRecoveries: 3, shortShare: 0.5, canApply: true, suggestions: [suggestion]};
+	const calls = [], writes = [], pending = deferred();
+	const page = new context.__test.NoisyTriggersPage(root, {
+		get: async url => { calls.push(url); return {shortMinutes: 5, minShortRecoveries: 3, rows: [row]}; },
+		post: (path, body) => { writes.push({path, body}); return pending.promise; }
+	});
+	const buttons = node => [node, ...node.children.flatMap(buttons)].filter(n => n.tag === 'button');
+	await page.load();
+	assert.deepEqual(calls, ['/api/noisy-triggers?shortMinutes=5']);
+	assert.match(page.results.textContent, /3 из 6 \(50%\)/);
+	assert.equal(buttons(page.proposals({...row, canApply: false}, 5)).length, 0);
+	const apply = buttons(page.results)[0].listeners.click;
+	context.window = {confirm: () => false};
+	await apply();
+	assert.equal(writes.length, 0);
+	context.window.confirm = prompt => prompt.includes(suggestion.before) && prompt.includes(suggestion.after);
+	const applying = apply();
+	await apply();
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0].path, '/api/noisy-triggers/42/apply');
+	assert.equal(writes[0].body.confirmed, true);
+	assert.equal(writes[0].body.suggestion, suggestion);
+	pending.resolve();
+	await applying;
+	assert.match(page.status.textContent, /#42 обновлён/);
 });
 
 test('ошибки не раскрывают ответ сервера, выбор сохраняется при пагинации', async () => {
