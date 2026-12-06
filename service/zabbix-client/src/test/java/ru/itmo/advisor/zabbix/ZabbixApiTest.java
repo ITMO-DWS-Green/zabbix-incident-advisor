@@ -84,6 +84,32 @@ class ZabbixApiTest {
     }
 
     @Test
+    void coverageReadsMonitoredConfigurationAndItemIdsFromAllTriggerOperands() throws IOException {
+        ZabbixApi api = start(r -> switch (r.get("method").asText()) {
+            case "host.get" -> """
+                    {"result":[{"hostid":"1","host":"gateway"}]}""";
+            case "item.get" -> """
+                    {"result":[{"hostid":"1","itemid":"8","value_type":"3","state":"1","key_":"rps"}]}""";
+            case "trigger.get" -> """
+                    {"result":[{"triggerid":"20","items":[{"itemid":"7"},{"itemid":"9"}]},
+                               {"triggerid":"21","items":[{"itemid":"7"}]}]}""";
+            default -> throw new AssertionError(r);
+        });
+        var ids = List.of("1");
+        assertThat(api.monitoredHosts(ids)).singleElement().satisfies(h -> assertThat(h.host()).isEqualTo("gateway"));
+        assertThat(api.coverageItems(ids)).singleElement().satisfies(i -> {
+            assertThat(i.numeric()).isTrue();
+            assertThat(i.state()).isOne();
+        });
+        assertThat(api.monitoredTriggerItemIds(ids)).containsExactlyInAnyOrder("7", "9");
+        assertThat(requests).allSatisfy(r -> assertThat(r.at("/params/hostids/0").asText()).isEqualTo("1"));
+        assertThat(requests.get(0).at("/params/monitored_hosts").asBoolean()).isTrue();
+        assertThat(requests.get(1).at("/params/monitored").asBoolean()).isTrue();
+        assertThat(requests.get(2).at("/params/monitored").asBoolean()).isTrue();
+        assertThat(requests.get(2).at("/params/selectItems/0").asText()).isEqualTo("itemid");
+    }
+
+    @Test
     void apiErrorBecomesException() throws IOException {
         ZabbixApi api = start(r -> """
                 {"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Invalid params.","data":"No permissions."}}""");

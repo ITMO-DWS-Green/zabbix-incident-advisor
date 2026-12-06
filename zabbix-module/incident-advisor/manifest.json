@@ -11,6 +11,10 @@
 			"class": "IncidentsView",
 			"view": "incidentadvisor.view"
 		},
+		"incidentadvisor.coverage": {
+			"class": "CoverageView",
+			"view": "incidentadvisor.coverage"
+		},
 		"incidentadvisor.api.get": {
 			"class": "ApiGet",
 			"layout": "layout.json"

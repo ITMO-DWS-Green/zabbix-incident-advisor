@@ -74,6 +74,16 @@ def check_module_page():
     proxied = json.loads(opener.open(
         ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/info", timeout=20).read())
     assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
+    assert 'action=incidentadvisor.coverage' in page, "из модуля нет перехода на покрытие"
+    coverage = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.coverage", timeout=20).read().decode()
+    assert 'id="metricsWithoutTriggers"' in coverage and "testserver.rps" in coverage, \
+        "на странице покрытия не видно метрики без триггера"
+    report = json.loads(opener.open(
+        ZABBIX + "/zabbix.php?action=incidentadvisor.api.get&path=/api/coverage", timeout=20).read())
+    uncovered = {(row["host"], row["key"]) for row in report["metricsWithoutTriggers"]}
+    for host in ("gateway", "orders", "payments", "database"):
+        assert (host, "testserver.rps") in uncovered, f"пропущена метрика без триггера на {host}"
+        assert (host, "testserver.error_rate") not in uncovered, f"пропущен действующий триггер на {host}"
     return True
 
 
