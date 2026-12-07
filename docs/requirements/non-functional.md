@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|
 | NFR-01 | Совместимость | Работает с Zabbix 7.0 LTS без изменения его ядра: только коннекторы, API, модуль интерфейса, действия | Zabbix 7.0 | образы `zabbix/*:alpine-7.0-latest` | |
 | NFR-02 | Развёртывание | Стенд (Zabbix, test-server, наш сервис, модуль) поднимается одной командой на чистой машине по README | `docker compose --profile stand up -d --build` | `compose.yaml`, CI проверяет | |
-| NFR-03 | Скорость разбора | Время от события о проблеме до комментария в Zabbix | ≤ 60 с — см. [вопрос](open-questions.md) | `ADVISOR_ANALYSIS_DELAY`, 60 с | предложено |
+| NFR-03 | Скорость разбора | Время от начала сбоя до готового разбора; время до комментария показываем отдельно | ≤ 180 с — см. [критерии приёмки](acceptance.md) | `ADVISOR_ANALYSIS_DELAY`, 60 с | предложено, [#2](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/2) |
 | NFR-04 | Окно анализа | Сколько истории перед проблемой смотрим при разборе | 15 мин, настраивается | `ADVISOR_ANALYSIS_LOOKBACK` | предложено |
 | NFR-05 | Нагрузка | Стенд: 4 сервиса × ~10 метрик раз в 5–30 с + логи до 50 строк/с на сервис; сервис справляется без отставания | замер в спринте 3 | `historyLimit`, `maxItemsPerHost` | |
 | NFR-06 | Надёжность приёма | Отвечаем коннектору 200–204; если сервис был недоступен, пропуски дозапрашиваем через `problem.get` и `history.get`; незавершённые разборы продолжаются после перезапуска | — | `AnalysisScheduler.resumePending`, `CatchUpService` ([#41](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/41)); `IncidentServiceTest` | |
