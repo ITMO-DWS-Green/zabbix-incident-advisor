@@ -26,11 +26,11 @@
 LLM выключена по умолчанию (`stub`). Чтобы подключить бесплатную/условно бесплатную нейронку, используйте OpenAI-compatible API:
 
 ```bash
-# OpenRouter: бесплатные модели обычно имеют суффикс :free.
+# NVIDIA через OpenRouter
 ADVISOR_LLM_PROVIDER=openai
 ADVISOR_LLM_BASE_URL=https://openrouter.ai/api/v1
-ADVISOR_LLM_MODEL=meta-llama/llama-3.2-3b-instruct:free
-ADVISOR_LLM_API_KEY=<ключ OpenRouter>
+ADVISOR_LLM_MODEL=nvidia/nemotron-3.5-lightning:free
+ADVISOR_LLM_API_KEY=sk-or-...
 
 # Groq: бесплатные лимиты зависят от аккаунта.
 ADVISOR_LLM_PROVIDER=openai
@@ -39,7 +39,7 @@ ADVISOR_LLM_MODEL=llama-3.1-8b-instant
 ADVISOR_LLM_API_KEY=<ключ Groq>
 ```
 
-Проверить OpenRouter-ключ можно без запуска стенда: `ADVISOR_LLM_API_KEY=<ключ> python3 .github/scripts/check_openrouter.py`. В GitHub Actions положите ключ в repository secret `OPENROUTER_API_KEY` и запустите workflow **CI** с включённым параметром `openrouter_check` вручную.
+Сохраните настройки NVIDIA и ключ OpenRouter в локальном `.env`. Команда `python3 .github/scripts/check_openrouter.py` проверит выбранную модель на синтетическом инциденте без запуска стенда. В GitHub Actions положите ключ в repository secret `OPENROUTER_API_KEY` и запустите workflow **CI** с включённым параметром `openrouter_check` вручную.
 
 Локально можно использовать профиль Ollama: [инструкция запуска](getting-started.md). Значение в таблице — резервное значение Java-сервиса; [`.env.example`](../.env.example) содержит готовые примеры. Перед внешней LLM факты инцидента проходят маскирование и пишутся в журнал `llm_audit`, но это всё равно внешний сервис — включайте его осознанно.
 
