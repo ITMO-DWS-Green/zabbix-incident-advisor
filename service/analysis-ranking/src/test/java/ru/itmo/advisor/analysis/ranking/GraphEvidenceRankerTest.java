@@ -133,6 +133,71 @@ class GraphEvidenceRankerTest {
         assertThat(result.getFirst().score()).isEqualTo(0.1);
     }
 
+    @Test
+    void trafficDropsCannotTurnHealthyLeafIntoCauseAfterRoleAndNameChanges() {
+        for (var names : List.of(List.of("a", "m", "z"), List.of("z", "m", "a"))) {
+            String entry = names.get(0), relay = names.get(1), leaf = names.get(2);
+            var graph = new ServiceGraph(Map.of(entry, Set.of(relay), relay, Set.of(leaf)));
+            var base = context(graph, names);
+            var problem = new Problem(1, "Local API rejection", 3, List.of(new HostRef(entry, entry)),
+                    List.of(new Tag("advisor.signal", "client_errors")), START, null);
+            var current = new IncidentContext(base.incident().withProblems(List.of(problem)), base.window(), graph,
+                    names.reversed(), List.of(), List.of());
+            var result = ranker.rank(current, List.of(
+                    new MetricDeviation(leaf, "r", "requests", "rps", 20, 0, START, 40),
+                    new MetricDeviation(relay, "d", "latency", "ms", 100, 5, START, 30)), List.of());
+            assertThat(Diagnosis.from(result).source()).isEqualTo(entry);
+            assertThat(result).extracting(Suspect::host).containsExactly(entry);
+            assertThat(result.getFirst().reasons()).anyMatch(r -> r.contains("CLIENT_ERRORS"));
+        }
+    }
+
+    @Test
+    void commonNoDataDoesNotRankAnOldErrorAndReportsCollectionHypothesis() {
+        var base = context(ServiceGraph.empty(), List.of("a", "b"));
+        var problems = List.of(
+                new Problem(1, "health.a", 3, List.of(new HostRef("a", "a")),
+                        List.of(new Tag("advisor.signal", "no_data")), START, null),
+                new Problem(2, "health.b", 3, List.of(new HostRef("b", "b")),
+                        List.of(new Tag("advisor.signal", "no_data")), START, null));
+        var metrics = problems.stream().map(p -> new MetricSeries(
+                new MonitoredItem(p.hostNames().getFirst(), p.hostNames().getFirst(), "volume", "volume", 0, "req/s", List.of()),
+                List.of(new MetricSeries.Point(START, 12)))).toList();
+        var current = new IncidentContext(base.incident().withProblems(problems), base.window(),
+                base.graph(), base.scope(), metrics, List.of());
+        var result = ranker.rank(current, List.of(), List.of(log("a", 100, true)));
+        assertThat(Diagnosis.from(result).kind()).isEqualTo(Diagnosis.Kind.INSUFFICIENT_DATA);
+        assertThat(result.getFirst().reasons()).anyMatch(r -> r.contains("сбой сбора данных"));
+    }
+
+    @Test
+    void equalEvidenceProducesAlternativesRatherThanAnAlphabeticalDiagnosis() {
+        var result = ranker.rank(context(ServiceGraph.empty(), List.of("x", "y")),
+                List.of(metric("y", 0, 10), metric("x", 0, 10)), List.of());
+        assertThat(Diagnosis.from(result).kind()).isEqualTo(Diagnosis.Kind.ALTERNATIVES);
+        assertThat(Diagnosis.from(result).source()).isNull();
+        assertThat(Diagnosis.from(result).alternatives()).containsExactly("x", "y");
+    }
+
+    @Test
+    void repeatedRejectedSignalCanChangeTheRankingOnlyWithIndependentHistory() {
+        var ctx = context(ServiceGraph.empty(), List.of("a", "b"));
+        var evidence = List.of(metric("a", 0, 10),
+                new MetricDeviation("b", "b-1", "queue", "ms", 100, 500, START, 8));
+        assertThat(ranker.rank(ctx, evidence, List.of()).getFirst().host()).isEqualTo("a");
+        var calibrated = new GraphEvidenceRanker((id, before, signals) -> {
+            assertThat(id).isEqualTo(ctx.incident().id());
+            assertThat(before).isEqualTo(ctx.incident().startedAt());
+            assertThat(signals).containsExactlyInAnyOrder("metric:latency", "metric:queue");
+            return Map.of("metric:latency", new ReviewCalibration.Votes(0, 3));
+        });
+        var result = calibrated.rank(ctx, evidence, List.of());
+        assertThat(result).extracting(Suspect::host).containsExactly("b", "a");
+        assertThat(result.getLast().reasons()).anyMatch(reason -> reason.contains("оценкам инженеров"));
+        assertThat(new ReviewCalibration.Votes(0, 2).weight()).isEqualTo(1);
+        assertThat(new ReviewCalibration.Votes(2, 1).weight()).isEqualTo(1);
+    }
+
     private static MetricDeviation metric(String host, long seconds, double strength) {
         return new MetricDeviation(host, host + "-1", "latency", "ms", 100, 500, START.plusSeconds(seconds), strength);
     }

@@ -5,14 +5,17 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.Incident;
@@ -29,28 +32,48 @@ public class IncidentService {
     private final IncidentMergePolicy merge;
     private final ServiceGraphCache graph;
     private final AdvisorProperties.Analysis analysis;
+    private final ExpectedEventRepository expected;
 
     public IncidentService(IncidentRepository incidents, AnalysisScheduler scheduler, IncidentMergePolicy merge,
-                           ServiceGraphCache graph, AdvisorProperties properties) {
+                           ServiceGraphCache graph, AdvisorProperties properties, ExpectedEventRepository expected) {
         this.incidents = incidents;
         this.scheduler = scheduler;
         this.merge = merge;
         this.graph = graph;
         this.analysis = properties.analysis();
+        this.expected = expected;
     }
 
     @Transactional
     public void onEvents(List<ZabbixEvent> events) {
         if (events.isEmpty()) return;
+        apply(events);
+    }
+
+    @Scheduled(fixedDelay = 30_000)
+    @Transactional
+    public void releaseOverruns() {
+        apply(List.of());
+    }
+
+    private void apply(List<ZabbixEvent> events) {
         incidents.lockIngestion();
         Set<UUID> scheduled = new LinkedHashSet<>();
         Set<Long> changed = new LinkedHashSet<>();
+        Set<Long> held = new LinkedHashSet<>(expected.knownAmong(events.stream()
+                .map(e -> e.isProblem() ? Long.valueOf(e.eventid()) : e.problemEventId())
+                .filter(Objects::nonNull).distinct().toList()));
         // При одинаковом времени закрываем старую проблему до открытия следующей.
         for (ZabbixEvent e : events.stream().sorted(Comparator.comparing(ZabbixEvent::time)
                 .thenComparing(ZabbixEvent::isProblem).thenComparingLong(ZabbixEvent::eventid)).toList()) {
-            if (e.isProblem()) onProblem(Problem.of(e), scheduled, changed);
-            else if (e.problemEventId() != null) onRecovery(e.problemEventId(), e.time(), scheduled, changed);
+            if (e.isProblem()) {
+                if (!held.contains(e.eventid())) onProblem(Problem.of(e), held, scheduled, changed);
+            } else if (e.problemEventId() != null) {
+                if (held.contains(e.problemEventId())) expected.recover(e.problemEventId(), e.time());
+                else onRecovery(e.problemEventId(), e.time(), scheduled, changed);
+            }
         }
+        expected.releaseDue().forEach(p -> ingest(p, scheduled, changed));
         changed.forEach(id -> refreshRelated(id, scheduled));
         if (scheduled.isEmpty()) return;
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -62,12 +85,19 @@ public class IncidentService {
         }
     }
 
-    private void onProblem(Problem observation, Set<UUID> scheduled, Set<Long> changed) {
+    private void onProblem(Problem observation, Set<Long> held, Set<UUID> scheduled, Set<Long> changed) {
         long id = observation.eventId();
         if (incidents.findByEventId(id).isPresent()) return;
         Optional<Instant> recovery = incidents.pendingRecovery(id);
         Problem problem = recovery.filter(t -> !t.isBefore(observation.startedAt()))
                 .map(observation::recoveredAt).orElse(observation);
+        if (expected.hold(problem)) held.add(id);
+        else ingest(problem, scheduled, changed);
+        if (recovery.isPresent()) incidents.forgetRecovery(id);
+    }
+
+    private void ingest(Problem problem, Set<UUID> scheduled, Set<Long> changed) {
+        long id = problem.eventId();
         Instant start = problem.startedAt();
         // +1 мкс включает правую границу окна в запросе PostgreSQL.
         var window = new TimeWindow(start, start.plus(merge.window().abs()).plusNanos(1000));
@@ -84,7 +114,6 @@ public class IncidentService {
                 changed.add(id);
             });
         }
-        if (recovery.isPresent()) incidents.forgetRecovery(id);
     }
 
     private void onRecovery(long eventId, Instant at, Set<UUID> scheduled, Set<Long> changed) {

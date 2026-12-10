@@ -181,6 +181,8 @@ public class EvaluationRunRepository {
                            (analysis IS NOT NULL AND jsonb_typeof(analysis) NOT IN ('object', 'null')) AS invalid_analysis,
                            octet_length(analysis_status) AS status_bytes,
                            octet_length((analysis -> 'completedAt')::text) AS completed_bytes,
+                           octet_length((analysis -> 'firstCompletedAt')::text) AS first_completed_bytes,
+                           octet_length(analysis ->> 'algorithmVersion') AS version_bytes,
                            CASE WHEN analysis -> 'suspects' IS NULL OR analysis -> 'suspects' = 'null'::jsonb THEN 0
                                 WHEN jsonb_typeof(analysis -> 'suspects') = 'array' THEN jsonb_array_length(analysis -> 'suspects')
                                 ELSE -1 END AS suspect_count
@@ -212,9 +214,11 @@ public class EvaluationRunRepository {
                     FROM inspected
                 )
                 SELECT c.id, c.started_at, c.analysis_present, c.invalid_analysis, c.invalid_suspect,
-                       c.suspect_count, c.status_bytes, c.completed_bytes, c.max_host_bytes, c.total_json_bytes,
+                       c.suspect_count, c.status_bytes, c.completed_bytes, c.first_completed_bytes, c.version_bytes, c.max_host_bytes, c.total_json_bytes,
                        CASE WHEN c.status_bytes <= :max_string THEN c.analysis_status END AS analysis_status,
                        CASE WHEN c.completed_bytes <= :max_string THEN NULLIF((i.analysis -> 'completedAt')::text, 'null') END AS completed_at,
+                       CASE WHEN c.first_completed_bytes <= :max_string THEN NULLIF((i.analysis -> 'firstCompletedAt')::text, 'null') END AS first_completed_at,
+                       CASE WHEN c.version_bytes <= :max_string THEN i.analysis ->> 'algorithmVersion' END AS algorithm_version,
                        CASE WHEN c.incident_number <= :max_incidents AND c.suspect_count >= 0 AND c.suspect_count <= :max_suspects
                                  AND c.running_suspects <= :total_suspects AND NOT c.invalid_analysis
                                  AND NOT c.invalid_suspect AND c.max_host_bytes <= :max_string
@@ -258,11 +262,13 @@ public class EvaluationRunRepository {
                     if (rs.getBoolean("invalid_suspect")) {
                         throw new EvaluationRunService.Validation("Повреждённые данные: некорректный элемент analysis.suspects");
                     }
+                    checkStringAndJsonLimits(rs.getInt("first_completed_bytes"), rs.getInt("version_bytes"), 0, 0);
                     checkStringAndJsonLimits(rs.getInt("status_bytes"), rs.getInt("completed_bytes"),
                             rs.getInt("max_host_bytes"), rs.getLong("total_json_bytes"));
                     return new IncidentRow(rs.getObject("id", UUID.class),
                             rs.getTimestamp("started_at").toInstant(), rs.getString("analysis_status"),
-                            rs.getBoolean("analysis_present"), rs.getString("completed_at"), rs.getString("ranked_sources"));
+                            rs.getBoolean("analysis_present"), rs.getString("completed_at"), rs.getString("ranked_sources"),
+                            rs.getString("first_completed_at"), rs.getString("algorithm_version"));
                 }).list();
         return rows;
     }
@@ -462,6 +468,11 @@ public class EvaluationRunRepository {
     }
 
     public record IncidentRow(UUID id, Instant startedAt, String analysisStatus, boolean analysisPresent,
-                              String completedAt, String rankedSourcesJson) { }
+                              String completedAt, String rankedSourcesJson, String firstCompletedAt, String algorithmVersion) {
+        public IncidentRow(UUID id, Instant startedAt, String analysisStatus, boolean analysisPresent,
+                           String completedAt, String rankedSourcesJson) {
+            this(id, startedAt, analysisStatus, analysisPresent, completedAt, rankedSourcesJson, null, null);
+        }
+    }
     public record ProblemRow(UUID incidentId, Instant startedAt, String hostsJson) { }
 }

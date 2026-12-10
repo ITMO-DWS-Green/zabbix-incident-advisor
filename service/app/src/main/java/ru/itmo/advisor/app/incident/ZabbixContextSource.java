@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.itmo.advisor.analysis.stream.ServiceAnomalyProcessor;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -65,6 +66,12 @@ public class ZabbixContextSource implements ContextSource {
     }
 
     @Override
+    public Input discover(Catalog catalog, Instant asOf, Incident incident) {
+        return graphs.discover(catalog, asOf, incident.hostNames(),
+                incident.problems().stream().map(p -> p.startedAt()).toList());
+    }
+
+    @Override
     public IncidentContext load(Incident incident, ServiceGraph graph, Instant now) {
         return load(incident, graph, now, List.of());
     }
@@ -89,28 +96,32 @@ public class ZabbixContextSource implements ContextSource {
         Map<String, MonitoredItem> logs = new LinkedHashMap<>();
         for (Item item : items) {
             MonitoredItem m = toMonitored(item);
-            if (item.type().numeric()) {
+            if (item.numeric()) {
                 numeric.put(item.itemid(), m);
-            } else if (item.type() == ValueType.LOG || m.tags().contains(new Tag("component", "logs"))) {
+            } else if (item.logSource()) {
                 logs.put(item.itemid(), m);
             }
         }
 
-        Map<String, List<MetricSeries.HourlyTrend>> trends = trends(numeric.keySet(), incident.startedAt());
+        Set<String> unavailableTrends = new LinkedHashSet<>();
+        var trends = trends(numeric.keySet(), incident.startedAt(), unavailableTrends);
+        Instant referenceStart = MetricSeries.referenceBefore(incident.startedAt()).from();
+        TimeWindow prior = new TimeWindow(referenceStart.isBefore(window.from()) ? referenceStart : window.from(), window.from());
+        Instant symptomStart = IncidentContext.symptomStart(window, incident.startedAt());
         List<MetricSeries> metrics = new ArrayList<>();
         for (ValueType type : List.of(ValueType.FLOAT, ValueType.UNSIGNED)) {
             List<String> ids = idsOf(numeric, items, type);
             if (ids.isEmpty()) {
                 continue;
             }
-            groupByItem(history(window, boundaries, (from, till) -> zabbix.history(type, ids, from, till, cfg.historyLimit())))
-                    .forEach((itemId, records) -> metrics.add(new MetricSeries(numeric.get(itemId),
-                            records.stream().map(r -> new MetricSeries.Point(time(r), r.asDouble())).toList(),
-                            trends.getOrDefault(itemId, List.of()))));
+            var reader = new MetricHistoryReader(zabbix, type, cfg.historyLimit());
+            var samples = reader.read(ids, window, incident.startedAt(), symptomStart, boundaries);
+            samples.forEach((id, data) -> metrics.add(new MetricSeries(numeric.get(id), data.points(window),
+                    trends.getOrDefault(id, List.of()), data.points(prior), data.missing, unavailableTrends.contains(id))));
         }
 
         var logBoundaries = new ArrayList<>(boundaries);
-        logBoundaries.add(IncidentContext.symptomStart(window, incident.startedAt()));
+        logBoundaries.add(symptomStart);
         List<LogSeries> logSeries = new ArrayList<>();
         // По одному элементу и самые свежие: у шумного сбоя строк десятки тысяч, общий лимит на все сервисы
         // с начала окна отдал бы только старые строки и не оставил в разборе сам сбой.
@@ -142,11 +153,6 @@ public class ZabbixContextSource implements ContextSource {
 
     /** Шум прошлого эпизода не должен израсходовать лимит записей для нормы и следующего сбоя. */
     private List<HistoryRecord> history(TimeWindow window, List<Instant> boundaries,
-                                        BiFunction<Instant, Instant, List<HistoryRecord>> fetch) {
-        return history(window, boundaries, fetch, () -> {});
-    }
-
-    private List<HistoryRecord> history(TimeWindow window, List<Instant> boundaries,
                                         BiFunction<Instant, Instant, List<HistoryRecord>> fetch, Runnable beforeRefetch) {
         List<HistoryRecord> first = fetch.apply(window.from(), window.to());
         var cuts = boundaries.stream().filter(t -> t.isAfter(window.from()) && t.isBefore(window.to())).distinct().sorted().toList();
@@ -164,32 +170,34 @@ public class ZabbixContextSource implements ContextSource {
         return result;
     }
 
-    private Map<String, List<MetricSeries.HourlyTrend>> trends(Set<String> ids, Instant startedAt) {
+    private Map<String, List<MetricSeries.HourlyTrend>> trends(Set<String> ids, Instant startedAt,
+                                                               Set<String> unavailable) {
         Map<String, List<MetricSeries.HourlyTrend>> result = new LinkedHashMap<>();
         // Only fully completed hours before the same five-minute lead used by the detector.
         Instant end = startedAt.minus(IncidentContext.MAX_TRIGGER_LEAD).truncatedTo(ChronoUnit.HOURS);
         List<String> ordered = List.copyOf(ids);
-        try {
-            // Bound each response: at most 20 items × 28 days × 24 hourly records.
-            for (int offset = 0; offset < ordered.size(); offset += 20) {
-                List<String> batch = ordered.subList(offset, Math.min(offset + 20, ordered.size()));
+        // Bound each response: at most 20 items × 28 days × 24 hourly records.
+        for (int offset = 0; offset < ordered.size(); offset += 20) {
+            List<String> batch = ordered.subList(offset, Math.min(offset + 20, ordered.size()));
+            try {
                 for (var t : zabbix.trends(batch, end.minus(Duration.ofDays(28)), end.minusSeconds(1))) {
-                    if (ids.contains(t.itemid())) {
+                    if (batch.contains(t.itemid())) {
                         result.computeIfAbsent(t.itemid(), k -> new ArrayList<>()).add(new MetricSeries.HourlyTrend(
                                 Instant.ofEpochSecond(t.clock()), t.num(), t.min(), t.avg(), t.max()));
                     }
                 }
+            } catch (ZabbixApiException ex) {
+                log.warn("Часовые тренды недоступны для {} элементов: {}", batch.size(), ex.getMessage());
+                unavailable.addAll(batch);
             }
-        } catch (ZabbixApiException ex) {
-            // Trends are optional. Raw history is still required and its errors remain fatal.
-            log.warn("Часовые тренды недоступны; анализ использует сырую историю: {}", ex.getMessage());
-            result.clear();
         }
         return result;
     }
 
     private List<Item> limitPerHost(List<Item> items) {
+        // The derived alarm is already represented by its inputs and should not consume an evidence slot.
         Map<String, List<Item>> byHost = items.stream()
+                .filter(item -> !item.baselineOutput() && !ServiceAnomalyProcessor.SCORE_KEY.equals(item.key()))
                 .collect(Collectors.groupingBy(Item::hostid, LinkedHashMap::new, Collectors.toList()));
         return byHost.values().stream().flatMap(l -> l.stream().limit(cfg.maxItemsPerHost())).toList();
     }
@@ -203,11 +211,6 @@ public class ZabbixContextSource implements ContextSource {
     private static List<String> idsOf(Map<String, MonitoredItem> selected, List<Item> items, ValueType type) {
         return items.stream().filter(i -> selected.containsKey(i.itemid()) && i.type() == type)
                 .map(Item::itemid).toList();
-    }
-
-    private static Map<String, List<HistoryRecord>> groupByItem(List<HistoryRecord> records) {
-        return records.stream().collect(Collectors.groupingBy(HistoryRecord::itemid, LinkedHashMap::new,
-                Collectors.toList()));
     }
 
     private static Instant time(HistoryRecord r) {

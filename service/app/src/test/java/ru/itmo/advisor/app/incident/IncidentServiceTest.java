@@ -25,6 +25,7 @@ import ru.itmo.advisor.analysis.ranking.EarliestDeviationRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
@@ -48,6 +49,7 @@ class IncidentServiceTest {
     private static final Instant T0 = START;
 
     private final InMemoryIncidentRepository incidents = new InMemoryIncidentRepository();
+    private final ExpectedEventRepository expected = org.mockito.Mockito.mock(ExpectedEventRepository.class);
     private final Map<Long, List<String>> comments = new LinkedHashMap<>();
     private final List<UUID> scheduled = new ArrayList<>();
     private final List<AnalysisScheduler> schedulers = new ArrayList<>();
@@ -75,6 +77,26 @@ class IncidentServiceTest {
             assertThat(i.hostNames()).containsExactlyInAnyOrder("database", "orders", "payments", "gateway");
         });
         assertThat(scheduled).hasSize(1);
+    }
+
+    @Test
+    void lateRecoverySeparatesParaphrasesThatDidNotActuallyOverlap() {
+        var service = service(Duration.ofSeconds(60));
+        var first = problem(181, "gateway", "gateway: сервис недоступен", 0);
+        var second = problem(182, "gateway", "gateway: нет ответа больше минуты", 10);
+        service.onEvents(List.of(first, second));
+        service.onEvents(List.of(second));
+        var group = incidents.findByEventId(181).orElseThrow();
+        assertThat(group.problemEventIds()).containsExactly(181L, 182L);
+        assertThat(scheduled).containsExactly(group.id());
+
+        service.onEvents(List.of(recovery(181, 10)));
+        var closed = incidents.find(group.id()).orElseThrow();
+        assertThat(closed.problemEventIds()).containsExactly(181L);
+        assertThat(closed.status()).isEqualTo(IncidentStatus.RESOLVED);
+        var next = incidents.findByEventId(182).orElseThrow();
+        assertThat(next.id()).isNotEqualTo(group.id());
+        assertThat(next.status()).isEqualTo(IncidentStatus.OPEN);
     }
 
     @Test
@@ -243,6 +265,21 @@ class IncidentServiceTest {
     }
 
     @Test
+    void problemAfterRecoveryCreatesNewIncidentNotMergedIntoResolvedOne() {
+        IncidentService service = service(Duration.ofSeconds(60));
+        service.onEvents(List.of(problem(901, "database", "database: задержка", 0)));
+        service.onEvents(List.of(recovery(901, 50)));
+
+        // Новый сбой после восстановления — отдельный ID, даже в пределах окна объединения.
+        service.onEvents(List.of(problem(902, "database", "database: задержка снова", 55)));
+
+        assertThat(incidents.findAll()).hasSize(2);
+        assertThat(incidents.findAll()).extracting(Incident::status)
+                .containsExactlyInAnyOrder(IncidentStatus.RESOLVED, IncidentStatus.OPEN);
+        assertThat(incidents.findByEventId(902)).isPresent();
+    }
+
+    @Test
     void analysisRunsOnceAndCommentsEveryProblem() {
         IncidentService service = service(Duration.ofSeconds(60));
         service.onEvents(List.of(problem(601, "gateway", "gateway: доля 5xx", 0),
@@ -345,7 +382,7 @@ class IncidentServiceTest {
     }
 
     private void catchUp(FakeZabbix zabbix, IncidentService service) {
-        new CatchUpService(zabbix, service, incidents, props()).catchUp();
+        new CatchUpService(zabbix, service, incidents, props(), expected).catchUp();
     }
 
     /** Zabbix с заранее заданными проблемами; {@code r_eventid} события проблемы = id проблемы + 10 000. */
@@ -414,7 +451,7 @@ class IncidentServiceTest {
         schedulers.add(scheduler);
         return new IncidentService(incidents, scheduler, new GraphWindowMergePolicy(mergeWindow),
                 new ServiceGraphCache(new TagServiceGraphProvider(), source,
-                        Clock.fixed(T0, ZoneOffset.UTC)), props());
+                        Clock.fixed(T0, ZoneOffset.UTC)), props(), expected);
     }
 
     private AnalysisService analysis() {

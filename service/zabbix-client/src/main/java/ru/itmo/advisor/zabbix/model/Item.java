@@ -18,6 +18,12 @@ public record Item(
         int status,
         int state) {
 
+    public static final String BASELINE_TAG = "advisor.derived";
+
+    public boolean baselineOutput() {
+        return tags.stream().anyMatch(tag -> BASELINE_TAG.equals(tag.tag()));
+    }
+
     public Item {
         tags = tags == null ? List.of() : tags;
         hosts = hosts == null ? List.of() : hosts;
@@ -25,5 +31,15 @@ public record Item(
 
     public ValueType type() {
         return ValueType.of(valueType);
+    }
+
+    public boolean numeric() {
+        return valueType == ValueType.FLOAT.code() || valueType == ValueType.UNSIGNED.code();
+    }
+
+    public boolean logSource() {
+        return valueType == ValueType.LOG.code()
+                || ((valueType == ValueType.TEXT.code() || valueType == ValueType.CHAR.code())
+                && tags.contains(new Tag("component", "logs")));
     }
 }

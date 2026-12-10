@@ -14,6 +14,7 @@ import ru.itmo.advisor.domain.model.HostRef;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogSeries;
+import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
 import ru.itmo.advisor.domain.model.MonitoredItem;
 import ru.itmo.advisor.domain.model.Problem;
@@ -50,6 +51,11 @@ public final class IncidentFixtures {
 
     public static MetricSeries metricSeries(String host, String name, TimeWindow window, Duration step,
                                             ToDoubleFunction<Instant> valueAt) {
+        return metricSeries(host, name, window, step, valueAt, MetricKind.GAUGE);
+    }
+
+    public static MetricSeries metricSeries(String host, String name, TimeWindow window, Duration step,
+                                            ToDoubleFunction<Instant> valueAt, MetricKind kind) {
         if (step.isZero() || step.isNegative()) {
             throw new IllegalArgumentException("Шаг между точками должен быть положительным");
         }
@@ -57,7 +63,7 @@ public final class IncidentFixtures {
         for (Instant t = window.from(); t.isBefore(window.to()); t = t.plus(step)) {
             points.add(new MetricSeries.Point(t, valueAt.applyAsDouble(t)));
         }
-        return new MetricSeries(new MonitoredItem(host + "-1", host, name, "k", 0, "", List.of()), points);
+        return new MetricSeries(new MonitoredItem(host + "-1", host, name, "k", 0, "", List.of(), kind), points);
     }
 
     public static MetricSeries sustainedChange(String host, String name, TimeWindow window, Instant faultStart,

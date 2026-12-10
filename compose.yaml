@@ -105,6 +105,7 @@ services:
       ADVISOR_CONNECTOR_TOKEN: ${ADVISOR_CONNECTOR_TOKEN:-dev-connector-token}
       TOKEN_FILE: /secrets/zabbix-api-token
       RETENTION_TOKEN_FILE: /advisor-admin/token
+      TRIGGER_TUNING_TOKEN_FILE: /advisor-admin/trigger-tuning-token
       # Оповещение о разборе (FR-08). Токен в репозитории не хранится; без него тип оповещения создаётся выключенным.
       # На стенде вебхук смотрит на заглушку telegram-stub, поэтому доставку разбора проверяет e2e без интернета.
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-stand-stub-token}
@@ -143,6 +144,7 @@ services:
       ZABBIX_API_TOKEN_FILE: /secrets/zabbix-api-token
       ADVISOR_UI_TOKEN: ${ADVISOR_UI_TOKEN:-dev-ui-token}
       ADVISOR_CONNECTOR_TOKEN: ${ADVISOR_CONNECTOR_TOKEN:-dev-connector-token}
+      ADVISOR_BASELINE_REFRESH_INTERVAL: ${ADVISOR_BASELINE_REFRESH_INTERVAL:-PT5M}
       ADVISOR_ANALYSIS_DELAY: ${ADVISOR_ANALYSIS_DELAY:-60s}
       ADVISOR_INCIDENT_MERGE_WINDOW: ${ADVISOR_INCIDENT_MERGE_WINDOW:-60s}
       ADVISOR_INCIDENT_CATCH_UP_INTERVAL: ${ADVISOR_INCIDENT_CATCH_UP_INTERVAL:-5m}

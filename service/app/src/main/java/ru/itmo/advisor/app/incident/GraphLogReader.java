@@ -1,5 +1,6 @@
 package ru.itmo.advisor.app.incident;
 
+import ru.itmo.advisor.analysis.graph.LogServiceGraphProvider.Targets;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,14 +23,25 @@ final class GraphLogReader {
     final List<Call> calls = new ArrayList<>();
     final List<Span> spans = new ArrayList<>();
 
+    private final Targets targets;
+
     GraphLogReader(ObjectMapper json) {
+        this(json, new Targets(List.of()));
+    }
+
+    GraphLogReader(ObjectMapper json, Targets targets) {
         this.json = json;
+        this.targets = targets;
     }
 
     void read(String host, String itemId, Instant time, String line) {
         JsonNode node = structured(line);
         AddressedCall observed = addressed(host, line, node);
         if (observed != null) calls.add(new Call(host, observed.endpoint(), time, itemId));
+        if (observed == null && node == null) {
+            String peer = targets.peer(host, line);
+            if (peer != null) calls.add(new Call(host, peer, time, itemId));
+        }
         if (node == null || !ownedBy(node, host)) return;
         String traceId = field(node, "traceId");
         String spanId = field(node, "spanId");
