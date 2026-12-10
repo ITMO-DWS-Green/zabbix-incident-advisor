@@ -3,7 +3,7 @@
 1. Агент мониторит сам Zabbix server (интерфейс → контейнер zabbix-agent2).
 2. Токен API для сервиса → файл /secrets/zabbix-api-token (сервис читает его при каждом вызове).
 3. Коннекторы: события → сервис; значения элементов с тегом advisor → сервис.
-4. Модуль интерфейса incident-advisor зарегистрирован и включён.
+4. Модули incident-advisor и advisordeviations зарегистрированы и включены.
 5. Хосты стенда test-server с тегом depends_on (карта связей), метриками, триггерами и лог-элементом
    (агент читает файл, который пишет сервис).
 6. Оповещение о разборе в Telegram (FR-08): тег team у хостов, тип оповещения, пользователь на команду
@@ -135,12 +135,12 @@ def ensure_connector(name, data_type, path, tags=None):
     print(f"Коннектор «{name}» → {ADVISOR_URL + path}")
 
 
-def ensure_module():
-    if call("module.get", {"filter": {"id": ["incident-advisor"]}}):
-        print("Модуль incident-advisor уже зарегистрирован")
+def ensure_module(module_id):
+    if call("module.get", {"filter": {"id": [module_id]}}):
+        print(f"Модуль {module_id} уже зарегистрирован")
         return
-    call("module.create", {"id": "incident-advisor", "relative_path": "modules/incident-advisor", "status": 1})
-    print("Модуль incident-advisor включён: Monitoring → Incident advisor")
+    call("module.create", {"id": module_id, "relative_path": f"modules/{module_id}", "status": 1})
+    print(f"Модуль {module_id} включён")
 
 
 def ensure_group(name):
@@ -448,7 +448,8 @@ def main():
     ensure_connector("incident-advisor: события", EVENTS, "/zabbix/connector/events")
     ensure_connector("incident-advisor: значения", ITEM_VALUES, "/zabbix/connector/values",
                      tags=[{"tag": "advisor", "operator": TAG_EXISTS, "value": ""}])
-    ensure_module()
+    ensure_module("incident-advisor")
+    ensure_module("advisordeviations")
     ensure_telegram_notifications()
     if os.environ.get("STAND_HOSTS", "1") == "1":
         groupid = ensure_group("test-server")
