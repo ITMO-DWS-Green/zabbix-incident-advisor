@@ -21,7 +21,7 @@ on:
       openrouter_model:
         description: 'OpenRouter model'
         required: false
-        default: 'meta-llama/llama-3.2-3b-instruct:free'
+        default: 'nvidia/nemotron-3.5-lightning:free'
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}

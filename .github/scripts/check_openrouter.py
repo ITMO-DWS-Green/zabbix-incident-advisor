@@ -11,10 +11,6 @@ import sys
 import urllib.error
 import urllib.request
 
-BASE_URL = os.environ.get("ADVISOR_LLM_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
-MODEL = os.environ.get("ADVISOR_LLM_MODEL", "meta-llama/llama-3.2-3b-instruct:free")
-KEY = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ADVISOR_LLM_API_KEY")
-
 SYSTEM = """Ты помощник SRE. По фактам инцидента назови вероятный источник сбоя.
 Ответь только JSON без markdown: {"source":"service","confidence":0..1,"reason":"..."}."""
 INCIDENT = """
@@ -58,14 +54,16 @@ def extract_json(text):
 
 
 def main():
-    global KEY
+    base_url = os.environ.get("ADVISOR_LLM_BASE_URL", "https://openrouter.ai/api/v1").rstrip("/")
+    key = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ADVISOR_LLM_API_KEY")
     load_dotenv()
-    KEY = KEY or os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ADVISOR_LLM_API_KEY")
-    if not KEY:
+    model = os.environ.get("ADVISOR_LLM_MODEL", "nvidia/nemotron-3.5-lightning:free")
+    key = key or os.environ.get("OPENROUTER_API_KEY") or os.environ.get("ADVISOR_LLM_API_KEY")
+    if not key:
         sys.exit("Нет OPENROUTER_API_KEY/ADVISOR_LLM_API_KEY. Добавьте секрет репозитория или .env локально.")
 
     body = {
-        "model": MODEL,
+        "model": model,
         "temperature": 0.0,
         "messages": [
             {"role": "system", "content": SYSTEM},
@@ -73,9 +71,9 @@ def main():
         ],
     }
     request = urllib.request.Request(
-        BASE_URL + "/chat/completions",
+        base_url + "/chat/completions",
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + KEY},
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + key},
         method="POST",
     )
     try:
@@ -92,7 +90,7 @@ def main():
     source = str(parsed.get("source", "")).lower()
     if "database" not in source:
         sys.exit(f"Модель ответила, но источник неверный: {parsed}")
-    print(f"OK: OpenRouter отвечает, модель {answer.get('model', MODEL)} разобрала тестовый инцидент: {parsed}")
+    print(f"OK: OpenRouter отвечает, модель {answer.get('model', model)} разобрала тестовый инцидент: {parsed}")
 
 
 if __name__ == "__main__":

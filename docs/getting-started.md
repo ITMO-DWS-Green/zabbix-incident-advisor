@@ -37,20 +37,22 @@ docker compose --profile stand up -d --build
 
 По умолчанию LLM выключена (`ADVISOR_LLM_PROVIDER=stub`): разбор строится шаблоном, и данные не уходят наружу.
 
-Внешняя бесплатная/условно бесплатная нейронка подключается через OpenAI-compatible API. Например, OpenRouter:
+Для подключения NVIDIA через OpenRouter сохраните эти параметры в локальном `.env` рядом с `compose.yaml`. Добавьте свой ключ OpenRouter вместо `sk-or-...`.
 
-```bash
-ADVISOR_LLM_PROVIDER=openai \
-ADVISOR_LLM_BASE_URL=https://openrouter.ai/api/v1 \
-ADVISOR_LLM_MODEL=meta-llama/llama-3.2-3b-instruct:free \
-ADVISOR_LLM_API_KEY=<ключ OpenRouter> \
-docker compose --profile stand up -d --build
+```dotenv
+ADVISOR_LLM_PROVIDER=openai
+ADVISOR_LLM_BASE_URL=https://openrouter.ai/api/v1
+ADVISOR_LLM_MODEL=nvidia/nemotron-3.5-lightning:free
+ADVISOR_LLM_API_KEY=sk-or-...
 ```
 
-Чтобы проверить ключ без запуска стенда, локально выполните:
+Бесплатную Nemotron 3.5 Lightning в OpenRouter обслуживает NVIDIA. Для этого endpoint NVIDIA просит использовать данные без конфиденциальной и персональной информации. [Страница модели и условия использования](https://openrouter.ai/nvidia/nemotron-3.5-lightning:free).
+
+Проверьте ключ и модель на синтетическом инциденте, затем запустите стенд.
 
 ```bash
-ADVISOR_LLM_API_KEY=<ключ OpenRouter> python3 .github/scripts/check_openrouter.py
+python3 .github/scripts/check_openrouter.py
+docker compose --profile stand up -d --build
 ```
 
 В GitHub добавьте ключ в **Settings → Secrets and variables → Actions → Repository secrets** с именем `OPENROUTER_API_KEY`. После этого можно вручную запустить workflow **CI** с включённым параметром `openrouter_check`: он отправит синтетический инцидент в OpenRouter и проверит, что модель назвала `database` источником.
