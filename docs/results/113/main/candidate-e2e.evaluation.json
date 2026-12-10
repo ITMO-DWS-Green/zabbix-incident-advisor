@@ -1,0 +1,36 @@
+{
+  "faults": 1,
+  "matched": 1,
+  "sourceCorrect": 1,
+  "sourceInTop3": 1,
+  "meanTimeToAnswer": "PT1M8.323016506S",
+  "rows": [
+    {
+      "faultId": "database-83bd8d27",
+      "type": "ERROR_BURST",
+      "expectedSource": "database",
+      "predictedSource": "database",
+      "rankOfExpected": 1,
+      "incidentId": "beeb34b5-dfaa-424d-a4b6-f6c985262d5b",
+      "matchStatus": "MATCHED",
+      "candidates": [
+        {
+          "incidentId": "beeb34b5-dfaa-424d-a4b6-f6c985262d5b",
+          "ambiguous": false,
+          "analyzed": true,
+          "predictedSource": "database",
+          "rankOfExpected": 1
+        }
+      ],
+      "scenarioId": "ci-e2e",
+      "timeToAnswer": "PT1M8.323016506S",
+      "baselineSource": "gateway",
+      "baselineCorrect": false
+    }
+  ],
+  "outsideWindowIncidentIds": null,
+  "timeToAnswerObservations": 1,
+  "baselineObservations": 1,
+  "baselineCorrectCount": 0,
+  "pairedAdvisorCorrectCount": 1
+}

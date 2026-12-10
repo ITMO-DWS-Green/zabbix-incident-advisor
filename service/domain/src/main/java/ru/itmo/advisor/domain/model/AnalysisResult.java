@@ -75,10 +75,10 @@ public record AnalysisResult(
         this(analyzedAt, scope, suspects, deviations, logEvidence, explanation, null);
     }
 
-    /** Самый вероятный первоисточник или {@code null}. */
+    /** Лидирующая гипотеза о сервисе или {@code null}, если сервис не локализован. */
     public String topSuspect() {
         if (diagnosis != null) return diagnosis.source();
-        return suspects.isEmpty() ? null : suspects.getFirst().host();
+        return suspects.isEmpty() ? null : suspects.getFirst().serviceSource();
     }
 
     /** Машинный вид ответа, выводится из списка подозреваемых и их оценок. */

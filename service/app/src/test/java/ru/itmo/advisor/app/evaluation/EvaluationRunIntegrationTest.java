@@ -222,16 +222,20 @@ class EvaluationRunIntegrationTest {
                     .param("start", Timestamp.from(from)).query(Integer.class).single()).isZero();
             String valid = "{\"suspects\":[{}, {\"host\":null}, {\"host\":123}, {\"host\":true},"
                     + "{\"host\":\"\"}, {\"host\":\"db\",\"score\":1.25,\"firstDeviationAt\":\"2024-01-01T00:00:00Z\","
-                    + "\"reasons\":[\"reason\"]}]}";
+                    + "\"reasons\":[\"reason\"]},"
+                    + "{\"host\":\"gateway\",\"hypothesis\":{\"location\":\"PATH\"}},"
+                    + "{\"host\":\"orders\",\"hypothesis\":{\"location\":\"INSUFFICIENT_DATA\"}},"
+                    + "{\"host\":\"payments\",\"hypothesis\":{\"location\":\"SERVICE\"}},"
+                    + "{\"host\":\"legacy\",\"hypothesis\":{}}]}";
             jdbc.sql("UPDATE incident SET analysis = CAST(:value AS jsonb) WHERE id = :id")
                     .param("value", valid).param("id", id).update();
             var mapped = json.readValue(valid, ru.itmo.advisor.domain.model.AnalysisResult.class);
             var projected = json.readValue(repository.incidents(from, to).get(0).rankedSourcesJson(),
                     new com.fasterxml.jackson.core.type.TypeReference<java.util.List<String>>() { });
             assertThat(projected).containsExactlyElementsOf(mapped.suspects().stream()
-                    .map(ru.itmo.advisor.domain.model.Suspect::host).toList());
+                    .map(ru.itmo.advisor.domain.model.Suspect::serviceSource).toList());
             createRun(body)
-                    .andExpect(status().isCreated()).andExpect(jsonPath("$.incidents[0].rankedSources.length()").value(6));
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.incidents[0].rankedSources.length()").value(10));
         } finally {
             deleteRuns();
             jdbc.sql("DELETE FROM incident WHERE id = :id").param("id", id).update();

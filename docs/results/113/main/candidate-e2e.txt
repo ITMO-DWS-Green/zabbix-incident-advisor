@@ -1,0 +1,21 @@
+  ...сервис видит Zabbix: <urlopen error [Errno 111] Connection refused>
+OK: сервис видит Zabbix
+  {'zabbixVersion': '7.0.32', 'llmEnabled': False, 'llmProvider': 'stub', 'llmModel': None, 'analysisDelaySeconds': 60}
+OK: страница модуля и прокси в сервис работают
+OK: стенд отвечает
+OK: собрано шесть минут здоровой истории для детектора
+Включён сбой: database отвечает 500 на все запросы
+OK: инцидент разобран
+  gateway: доля 5xx выше 10%: источник database; Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:26:06.005398383Z; Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09; Средняя задержка: 16.1 → 0.100 ms; сила отклонения 13.0; Запросов в секунду: 20.0 → 10.0 rps; сила отклонения 9.00; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 141 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database Версия 4.
+OK: каскад от database — один инцидент из проблем нескольких сервисов
+  проблемы инцидента: ['gateway: доля 5xx выше 10%', 'database: доля 5xx выше 10%', 'orders: доля 5xx выше 10%', 'payments: доля 5xx выше 10%']
+OK: разбор записан комментарием к проблеме в Zabbix
+OK: разбор пришёл в Telegram-чат команды
+  разбор доставлен в чат команды data (-1004)
+OK: в разборе есть строка с исключением из database
+  строк логов в разборе: 19
+OK: строки логов сбоя дошли до Zabbix (database и payments)
+  строк с исключением на database: 677, с «downstream database» на payments: 677
+OK: разметка сбоя пришла и учтена в отчёте
+  отчёт: {'faults': 1, 'matched': 1, 'sourceCorrect': 1, 'sourceInTop3': 1, 'meanTimeToAnswer': 'PT1M8.323016506S', 'rows': [{'faultId': 'database-83bd8d27', 'type': 'ERROR_BURST', 'expectedSource': 'database', 'predictedSource': 'database', 'rankOfExpected': 1, 'incidentId': 'beeb34b5-dfaa-424d-a4b6-f6c985262d5b', 'matchStatus': 'MATCHED', 'candidates': [{'incidentId': 'beeb34b5-dfaa-424d-a4b6-f6c985262d5b', 'ambiguous': False, 'analyzed': True, 'predictedSource': 'database', 'rankOfExpected': 1}], 'scenarioId': 'ci-e2e', 'timeToAnswer': 'PT1M8.323016506S', 'baselineSource': 'gateway', 'baselineCorrect': False}], 'outsideWindowIncidentIds': None, 'timeToAnswerObservations': 1, 'baselineObservations': 1, 'baselineCorrectCount': 0, 'pairedAdvisorCorrectCount': 1}
+ВСЯ ЦЕПОЧКА РАБОТАЕТ

@@ -1,0 +1,14 @@
+services:
+  advisor:
+    image: zia-acceptance/advisor:60080d5
+    ports: !override ["127.0.0.1:18095:8080"]
+  gateway:
+    ports: !override ["127.0.0.1:18090:8080"]
+  zabbix-server:
+    ports: !reset []
+  zabbix-web:
+    ports: !override ["127.0.0.1:18070:8080"]
+  telegram-stub:
+    ports: !reset []
+  advisor-db:
+    ports: !reset []

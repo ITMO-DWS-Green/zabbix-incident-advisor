@@ -55,7 +55,9 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         }
         String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
-        if (!llm.enabled()) return new Explanation(summary + revision, facts + intervals, "template");
+        if (diagnosis.kind() == Diagnosis.Kind.INSUFFICIENT_DATA || !llm.enabled()) {
+            return new Explanation(summary + revision, facts + intervals, "template");
+        }
         Set<String> sensitive = new HashSet<>(context.scope());
         var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
         String visibleSummary = diagnosis.kind() == Diagnosis.Kind.SERVICE ? firstSentences(response.text()) : summary;
@@ -68,7 +70,7 @@ public class TemplateExplanationWriter implements ExplanationWriter {
                     || a.status() == MetricAssessment.Status.BASELINE_CONFLICT).findFirst();
             if (uncertain.isPresent()) return "Источник не определён. " + uncertain.get().reason() + ".";
         }
-        return "Источник не определён: отклонений метрик не найдено.";
+        return "Недостаточно данных для определения источника.";
     }
 
     private static String episodeDetails(EpisodeAnalysis e) {
@@ -98,7 +100,7 @@ public class TemplateExplanationWriter implements ExplanationWriter {
     /** Первая фраза объяснения зависит от машинного вида ответа, а не только от наличия списка. */
     private static String summary(List<Suspect> suspects) {
         if (suspects.isEmpty()) {
-            return "Источник не определён: отклонений метрик не найдено.";
+            return "Недостаточно данных для определения источника.";
         }
         return switch (AnswerKind.classify(suspects)) {
             case SINGLE_SOURCE -> "Вероятный источник — " + suspects.get(0).host() + ". "

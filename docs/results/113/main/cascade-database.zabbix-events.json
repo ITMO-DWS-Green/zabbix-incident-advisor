@@ -1,0 +1,114 @@
+[
+  {
+    "eventid": "29",
+    "clock": "1796587773",
+    "ns": "762634001",
+    "name": "orders: доля 5xx выше 10%",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "30",
+    "clock": "1796587775",
+    "ns": "761555335",
+    "name": "payments: доля 5xx выше 10%",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "31",
+    "clock": "1796587776",
+    "ns": "762639502",
+    "name": "gateway: доля 5xx выше 10%",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "32",
+    "clock": "1796587787",
+    "ns": "762464633",
+    "name": "database: задержка выше 1 с",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "33",
+    "clock": "1796587788",
+    "ns": "759993675",
+    "name": "orders: задержка выше 1 с",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "34",
+    "clock": "1796587790",
+    "ns": "763532926",
+    "name": "payments: задержка выше 1 с",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  },
+  {
+    "eventid": "35",
+    "clock": "1796587791",
+    "ns": "763824093",
+    "name": "gateway: задержка выше 1 с",
+    "acknowledges": [
+      {
+        "clock": "1796587988",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 57 записей нового шаблона: Order <N> read took longer than expected; В логах 16 записей нового шаблона: Order <N> create took longer than expected Версия 14."
+      },
+      {
+        "clock": "1796587835",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:06:40.004029656Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 44 записей нового шаблона: Order <N> read took longer than expected; В логах 12 записей нового шаблона: Order <N> create took longer than expected Версия 7."
+      }
+    ]
+  }
+]

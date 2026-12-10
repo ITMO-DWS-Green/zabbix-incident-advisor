@@ -1,0 +1,2018 @@
+[
+  {
+    "id": "28bf7d37-b039-468e-b9eb-123d5299fd45",
+    "problemEventId": 110,
+    "triggerName": "gateway: доля 5xx выше 10%",
+    "severity": 3,
+    "hosts": [
+      {
+        "host": "gateway",
+        "name": "gateway"
+      },
+      {
+        "host": "orders",
+        "name": "orders"
+      },
+      {
+        "host": "payments",
+        "name": "payments"
+      }
+    ],
+    "tags": [
+      {
+        "tag": "service",
+        "value": "gateway"
+      },
+      {
+        "tag": "advisor",
+        "value": "stream"
+      },
+      {
+        "tag": "stand",
+        "value": "test-server"
+      },
+      {
+        "tag": "team",
+        "value": "platform"
+      },
+      {
+        "tag": "depends_on",
+        "value": "orders"
+      },
+      {
+        "tag": "service",
+        "value": "orders"
+      },
+      {
+        "tag": "team",
+        "value": "orders"
+      },
+      {
+        "tag": "depends_on",
+        "value": "payments,database"
+      },
+      {
+        "tag": "service",
+        "value": "payments"
+      },
+      {
+        "tag": "team",
+        "value": "payments"
+      },
+      {
+        "tag": "depends_on",
+        "value": "database"
+      }
+    ],
+    "startedAt": "2026-12-06T20:14:26.160947Z",
+    "resolvedAt": "2026-12-06T20:16:30.163474Z",
+    "status": "RESOLVED",
+    "analysisStatus": "DONE",
+    "analysisError": null,
+    "analysis": {
+      "analyzedAt": "2026-12-06T20:17:04.806311293Z",
+      "scope": [
+        "gateway",
+        "orders",
+        "database",
+        "payments"
+      ],
+      "suspects": [
+        {
+          "host": "database",
+          "score": 0.6489526414298449,
+          "firstDeviationAt": "2026-12-06T20:13:14.000577311Z",
+          "reasons": [
+            "Первые признаки сбоя в своей группе связей: 2026-12-06T20:13:14.000577311Z",
+            "От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя",
+            "В логах 20 записей нового шаблона: Order <N> read took longer than expected",
+            "В логах 9 записей нового шаблона: Order <N> create took longer than expected"
+          ],
+          "hypothesis": null
+        },
+        {
+          "host": "payments",
+          "score": 0.33615914967504523,
+          "firstDeviationAt": "2026-12-06T20:14:11.000020814Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-06T20:14:11.000020814Z",
+            "От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя",
+            "Возможный симптом сбоя зависимости: database",
+            "В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms",
+            "В логах 57 записей нового шаблона: POST /api/orders <N> <N>ms"
+          ],
+          "hypothesis": null
+        },
+        {
+          "host": "orders",
+          "score": 0.3307674556349567,
+          "firstDeviationAt": "2026-12-06T20:13:24.001753181Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-06T20:13:24.001753181Z",
+            "От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя",
+            "Возможный симптом сбоя зависимости: database, payments",
+            "В логах 190 записей нового шаблона: Failed to read order <N>: downstream payments responded <N>",
+            "В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+          ],
+          "hypothesis": null
+        },
+        {
+          "host": "orders",
+          "score": 0.24,
+          "firstDeviationAt": "2026-12-06T20:14:10.999877397Z",
+          "reasons": [
+            "Адресные ошибки при вызове payments наблюдались у orders",
+            "Доступность сервиса для остальных клиентов требует отдельной проверки"
+          ],
+          "hypothesis": {
+            "location": "PATH",
+            "target": "payments",
+            "telemetry": "DIRECT_SIGNAL",
+            "alternatives": [
+              "Сеть или DNS",
+              "Общий прокси"
+            ]
+          }
+        },
+        {
+          "host": "gateway",
+          "score": 0.24,
+          "firstDeviationAt": "2026-12-06T20:14:11.000983565Z",
+          "reasons": [
+            "Адресные ошибки при вызове orders наблюдались у gateway",
+            "Доступность сервиса для остальных клиентов требует отдельной проверки"
+          ],
+          "hypothesis": {
+            "location": "PATH",
+            "target": "orders",
+            "telemetry": "DIRECT_SIGNAL",
+            "alternatives": [
+              "Сеть или DNS",
+              "Общий прокси"
+            ]
+          }
+        },
+        {
+          "host": "gateway",
+          "score": 0.13076923076923075,
+          "firstDeviationAt": "2026-12-06T20:13:24.001543179Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-06T20:13:24.001543179Z",
+            "Возможный симптом сбоя зависимости: database, orders, payments",
+            "В логах 190 записей нового шаблона: Failed to read order <N>: downstream orders responded <N>",
+            "В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+          ],
+          "hypothesis": null
+        }
+      ],
+      "deviations": [],
+      "logEvidence": [
+        {
+          "host": "gateway",
+          "itemId": "50746",
+          "pattern": "Failed to read order <N>: downstream orders responded <N>",
+          "example": "2026-12-06 20:14:10.964 ERROR [gateway] [af2119dd283deb7a] r.i.t.shop.OrderController - Failed to read order 8081: downstream orders responded 502",
+          "count": 190,
+          "firstSeen": "2026-12-06T20:14:11.000983565Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 190,
+              "seconds": 196.997831,
+              "perMinute": 57.86865744729951,
+              "estimatedRequests": 1950.9828294657832,
+              "linesPerRequest": 0.09738681301056128,
+              "serverErrorFraction": 0.12814537301394846
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "gateway",
+          "itemId": "50746",
+          "pattern": "GET /api/orders/<N> <N> <N>ms",
+          "example": "2026-12-06 20:14:10.965 ERROR [gateway] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 502 80ms",
+          "count": 190,
+          "firstSeen": "2026-12-06T20:14:11.000983566Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 190,
+              "seconds": 196.997831,
+              "perMinute": 57.86865744729951,
+              "estimatedRequests": 1950.9828294657832,
+              "linesPerRequest": 0.09738681301056128,
+              "serverErrorFraction": 0.12814537301394846
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "gateway",
+          "itemId": "50746",
+          "pattern": "Failed to create order <N>: downstream orders responded <N>",
+          "example": "2026-12-06 20:14:11.816 ERROR [gateway] [02bc4df8f322a052] r.i.t.shop.OrderController - Failed to create order 84243: downstream orders responded 502",
+          "count": 57,
+          "firstSeen": "2026-12-06T20:14:12.998035764Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 57,
+              "seconds": 196.997831,
+              "perMinute": 17.360597234189854,
+              "estimatedRequests": 1950.9828294657832,
+              "linesPerRequest": 0.029216043903168384,
+              "serverErrorFraction": 0.12814537301394846
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "gateway",
+          "itemId": "50746",
+          "pattern": "POST /api/orders <N> <N>ms",
+          "example": "2026-12-06 20:14:11.817 ERROR [gateway] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 502 30ms",
+          "count": 57,
+          "firstSeen": "2026-12-06T20:14:12.998035765Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 57,
+              "seconds": 196.997831,
+              "perMinute": 17.360597234189854,
+              "estimatedRequests": 1950.9828294657832,
+              "linesPerRequest": 0.029216043903168384,
+              "serverErrorFraction": 0.12814537301394846
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "gateway",
+          "itemId": "50746",
+          "pattern": "Order <N> read took longer than expected",
+          "example": "2026-12-06 20:13:23.299 WARN  [gateway] [f6314dd12321d9b2] r.i.t.shop.OrderController - Order 35095 read took longer than expected",
+          "count": 10,
+          "firstSeen": "2026-12-06T20:13:24.001543179Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 10,
+              "seconds": 196.997831,
+              "perMinute": 3.045718813015764,
+              "estimatedRequests": 1950.9828294657832,
+              "linesPerRequest": 0.0051256217373979625,
+              "serverErrorFraction": 0.12814537301394846
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 1,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "orders",
+          "itemId": "50753",
+          "pattern": "Failed to read order <N>: downstream payments responded <N>",
+          "example": "2026-12-06 20:14:10.954 ERROR [orders] [af2119dd283deb7a] r.i.t.shop.OrderController - Failed to read order 8081: downstream payments responded 500",
+          "count": 190,
+          "firstSeen": "2026-12-06T20:14:10.999877397Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 487.032945,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 190,
+              "seconds": 196.997831,
+              "perMinute": 57.86865744729951,
+              "estimatedRequests": 1984.9811854786842,
+              "linesPerRequest": 0.0957187913870231,
+              "serverErrorFraction": 0.12092057151027967
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "orders",
+          "itemId": "50753",
+          "pattern": "GET /api/orders/<N> <N> <N>ms",
+          "example": "2026-12-06 20:14:10.954 ERROR [orders] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 502 57ms",
+          "count": 190,
+          "firstSeen": "2026-12-06T20:14:10.999877398Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 487.032945,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 190,
+              "seconds": 196.997831,
+              "perMinute": 57.86865744729951,
+              "estimatedRequests": 1984.9811854786842,
+              "linesPerRequest": 0.0957187913870231,
+              "serverErrorFraction": 0.12092057151027967
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "orders",
+          "itemId": "50753",
+          "pattern": "Failed to create order <N>: downstream payments responded <N>",
+          "example": "2026-12-06 20:14:11.814 ERROR [orders] [02bc4df8f322a052] r.i.t.shop.OrderController - Failed to create order 62901: downstream payments responded 500",
+          "count": 57,
+          "firstSeen": "2026-12-06T20:14:12.998031307Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 487.032945,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 57,
+              "seconds": 196.997831,
+              "perMinute": 17.360597234189854,
+              "estimatedRequests": 1984.9811854786842,
+              "linesPerRequest": 0.028715637416106932,
+              "serverErrorFraction": 0.12092057151027967
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "orders",
+          "itemId": "50753",
+          "pattern": "POST /api/orders <N> <N>ms",
+          "example": "2026-12-06 20:14:11.815 ERROR [orders] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 502 14ms",
+          "count": 57,
+          "firstSeen": "2026-12-06T20:14:12.998031308Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 487.032945,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 57,
+              "seconds": 196.997831,
+              "perMinute": 17.360597234189854,
+              "estimatedRequests": 1984.9811854786842,
+              "linesPerRequest": 0.028715637416106932,
+              "serverErrorFraction": 0.12092057151027967
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "orders",
+          "itemId": "50753",
+          "pattern": "Order <N> read took longer than expected",
+          "example": "2026-12-06 20:13:23.467 WARN  [orders] [84794f0032b6bf2c] r.i.t.shop.OrderController - Order 25015 read took longer than expected",
+          "count": 18,
+          "firstSeen": "2026-12-06T20:13:24.001753181Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 487.032945,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 18,
+              "seconds": 196.997831,
+              "perMinute": 5.482293863428374,
+              "estimatedRequests": 1984.9811854786842,
+              "linesPerRequest": 0.009068096026139031,
+              "serverErrorFraction": 0.12092057151027967
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "payments",
+          "itemId": "50760",
+          "pattern": "GET /api/orders/<N> <N> <N>ms",
+          "example": "2026-12-06 20:14:10.927 ERROR [payments] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 500 5ms",
+          "count": 190,
+          "firstSeen": "2026-12-06T20:14:11.000020815Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 190,
+              "seconds": 196.997831,
+              "perMinute": 57.86865744729951,
+              "estimatedRequests": 1954.978859853129,
+              "linesPerRequest": 0.09718775169480556,
+              "serverErrorFraction": 0.11764760307475115
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "payments",
+          "itemId": "50760",
+          "pattern": "POST /api/orders <N> <N>ms",
+          "example": "2026-12-06 20:14:11.812 ERROR [payments] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 500 0ms",
+          "count": 57,
+          "firstSeen": "2026-12-06T20:14:12.998090140Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 57,
+              "seconds": 196.997831,
+              "perMinute": 17.360597234189854,
+              "estimatedRequests": 1954.978859853129,
+              "linesPerRequest": 0.02915632550844167,
+              "serverErrorFraction": 0.11764760307475115
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "payments",
+          "itemId": "50760",
+          "pattern": "Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto",
+          "example": "2026-12-06 20:14:10.922 ERROR [payments] [af2119dd283deb7a] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/8081: NullPointerException in OrderMapper.toDto",
+          "count": 50,
+          "firstSeen": "2026-12-06T20:14:11.000020814Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 50,
+              "seconds": 196.997831,
+              "perMinute": 15.228594065078818,
+              "estimatedRequests": 1954.978859853129,
+              "linesPerRequest": 0.02557572413021199,
+              "serverErrorFraction": 0.11764760307475115
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "payments",
+          "itemId": "50760",
+          "pattern": "Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database",
+          "example": "2026-12-06 20:14:12.134 ERROR [payments] [b20cb9ba9177ab84] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/45762: Connection reset by peer while reading from database",
+          "count": 48,
+          "firstSeen": "2026-12-06T20:14:12.998090143Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 48,
+              "seconds": 196.997831,
+              "perMinute": 14.619450302475666,
+              "estimatedRequests": 1954.978859853129,
+              "linesPerRequest": 0.02455269516500351,
+              "serverErrorFraction": 0.11764760307475115
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "payments",
+          "itemId": "50760",
+          "pattern": "Unhandled exception while processing GET /api/orders/<N>: Pool exhausted: timeout waiting for connection",
+          "example": "2026-12-06 20:14:11.228 ERROR [payments] [ffa757240a668916] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/87774: Pool exhausted: timeout waiting for connection",
+          "count": 46,
+          "firstSeen": "2026-12-06T20:14:12.998090132Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 46,
+              "seconds": 196.997831,
+              "perMinute": 14.010306539872513,
+              "estimatedRequests": 1954.978859853129,
+              "linesPerRequest": 0.023529666199795032,
+              "serverErrorFraction": 0.11764760307475115
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "database",
+          "itemId": "50767",
+          "pattern": "Order <N> read took longer than expected",
+          "example": "2026-12-06 20:13:14.366 WARN  [database] [c2f86abf65f3abe2] r.i.t.shop.OrderController - Order 2445 read took longer than expected",
+          "count": 20,
+          "firstSeen": "2026-12-06T20:13:15.001011304Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 20,
+              "seconds": 196.997831,
+              "perMinute": 6.091437626031528,
+              "estimatedRequests": 3456.983651326271,
+              "linesPerRequest": 0.005785390391512845,
+              "serverErrorFraction": 0.0
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 3,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        },
+        {
+          "host": "database",
+          "itemId": "50767",
+          "pattern": "Order <N> create took longer than expected",
+          "example": "2026-12-06 20:13:13.666 WARN  [database] [b3ddad207b03afad] r.i.t.shop.OrderController - Order 45375 create took longer than expected",
+          "count": 9,
+          "firstSeen": "2026-12-06T20:13:14.000577311Z",
+          "newInWindow": true,
+          "assessment": {
+            "baseline": {
+              "count": 0,
+              "seconds": 600.0,
+              "perMinute": 0.0,
+              "estimatedRequests": null,
+              "linesPerRequest": null,
+              "serverErrorFraction": null
+            },
+            "observed": {
+              "count": 9,
+              "seconds": 196.997831,
+              "perMinute": 2.741146931714187,
+              "estimatedRequests": 3456.983651326271,
+              "linesPerRequest": 0.0026034256761807806,
+              "serverErrorFraction": 0.0
+            },
+            "baselineSpread": 0.0,
+            "consecutiveMinutes": 0,
+            "strength": "MODERATE",
+            "reason": "Шаблон впервые появился на чистом интервале",
+            "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+          }
+        }
+      ],
+      "explanation": {
+        "summary": "Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:13:14.000577311Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 20 записей нового шаблона: Order <N> read took longer than expected; В логах 9 записей нового шаблона: Order <N> create took longer than expected Версия 6.",
+        "details": "Проблема: gateway: доля 5xx выше 10%\nСервисы в разборе: gateway, orders, database, payments\n\nПодозреваемые:\n- database, отклонение с 2026-12-06T20:13:14.000577311Z: Первые признаки сбоя в своей группе связей: 2026-12-06T20:13:14.000577311Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 20 записей нового шаблона: Order <N> read took longer than expected; В логах 9 записей нового шаблона: Order <N> create took longer than expected\n- payments, отклонение с 2026-12-06T20:14:11.000020814Z: Первые признаки сбоя: 2026-12-06T20:14:11.000020814Z; От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя; Возможный симптом сбоя зависимости: database; В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 57 записей нового шаблона: POST /api/orders <N> <N>ms\n- orders, отклонение с 2026-12-06T20:13:24.001753181Z: Первые признаки сбоя: 2026-12-06T20:13:24.001753181Z; От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя; Возможный симптом сбоя зависимости: database, payments; В логах 190 записей нового шаблона: Failed to read order <N>: downstream payments responded <N>; В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms\n- путь orders → payments, отклонение с 2026-12-06T20:14:10.999877397Z: Адресные ошибки при вызове payments наблюдались у orders; Доступность сервиса для остальных клиентов требует отдельной проверки\n- путь gateway → orders, отклонение с 2026-12-06T20:14:11.000983565Z: Адресные ошибки при вызове orders наблюдались у gateway; Доступность сервиса для остальных клиентов требует отдельной проверки\n- gateway, отклонение с 2026-12-06T20:13:24.001543179Z: Первые признаки сбоя: 2026-12-06T20:13:24.001543179Z; Возможный симптом сбоя зависимости: database, orders, payments; В логах 190 записей нового шаблона: Failed to read order <N>: downstream orders responded <N>; В логах 190 записей нового шаблона: GET /api/orders/<N> <N> <N>ms\n\nОтклонения метрик:\n\nЛоги:\n- gateway: 2026-12-06 20:14:10.964 ERROR [gateway] [af2119dd283deb7a] r.i.t.shop.OrderController - Failed to read order 8081: downstream orders responded 502 (190 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 190 за 197.0 с (57.87/мин), 0.097 строк/запрос, 12.81% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:14:10.965 ERROR [gateway] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 502 80ms (190 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 190 за 197.0 с (57.87/мин), 0.097 строк/запрос, 12.81% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:14:11.816 ERROR [gateway] [02bc4df8f322a052] r.i.t.shop.OrderController - Failed to create order 84243: downstream orders responded 502 (57 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 57 за 197.0 с (17.36/мин), 0.029 строк/запрос, 12.81% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:14:11.817 ERROR [gateway] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 502 30ms (57 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 57 за 197.0 с (17.36/мин), 0.029 строк/запрос, 12.81% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:13:23.299 WARN  [gateway] [f6314dd12321d9b2] r.i.t.shop.OrderController - Order 35095 read took longer than expected (10 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 10 за 197.0 с (3.05/мин), 0.005 строк/запрос, 12.81% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:14:10.954 ERROR [orders] [af2119dd283deb7a] r.i.t.shop.OrderController - Failed to read order 8081: downstream payments responded 500 (190 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 487.0 с (0.00/мин), в эпизоде 190 за 197.0 с (57.87/мин), 0.096 строк/запрос, 12.09% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:14:10.954 ERROR [orders] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 502 57ms (190 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 487.0 с (0.00/мин), в эпизоде 190 за 197.0 с (57.87/мин), 0.096 строк/запрос, 12.09% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:14:11.814 ERROR [orders] [02bc4df8f322a052] r.i.t.shop.OrderController - Failed to create order 62901: downstream payments responded 500 (57 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 487.0 с (0.00/мин), в эпизоде 57 за 197.0 с (17.36/мин), 0.029 строк/запрос, 12.09% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:14:11.815 ERROR [orders] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 502 14ms (57 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 487.0 с (0.00/мин), в эпизоде 57 за 197.0 с (17.36/мин), 0.029 строк/запрос, 12.09% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:13:23.467 WARN  [orders] [84794f0032b6bf2c] r.i.t.shop.OrderController - Order 25015 read took longer than expected (18 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 487.0 с (0.00/мин), в эпизоде 18 за 197.0 с (5.48/мин), 0.009 строк/запрос, 12.09% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:14:10.927 ERROR [payments] [af2119dd283deb7a] ru.itmo.testserver.access - GET /api/orders/8081 500 5ms (190 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 190 за 197.0 с (57.87/мин), 0.097 строк/запрос, 11.76% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:14:11.812 ERROR [payments] [02bc4df8f322a052] ru.itmo.testserver.access - POST /api/orders 500 0ms (57 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 57 за 197.0 с (17.36/мин), 0.029 строк/запрос, 11.76% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:14:10.922 ERROR [payments] [af2119dd283deb7a] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/8081: NullPointerException in OrderMapper.toDto (50 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 50 за 197.0 с (15.23/мин), 0.026 строк/запрос, 11.76% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:14:12.134 ERROR [payments] [b20cb9ba9177ab84] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/45762: Connection reset by peer while reading from database (48 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 48 за 197.0 с (14.62/мин), 0.025 строк/запрос, 11.76% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:14:11.228 ERROR [payments] [ffa757240a668916] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/87774: Pool exhausted: timeout waiting for connection (46 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 46 за 197.0 с (14.01/мин), 0.024 строк/запрос, 11.76% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:13:14.366 WARN  [database] [c2f86abf65f3abe2] r.i.t.shop.OrderController - Order 2445 read took longer than expected (20 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 20 за 197.0 с (6.09/мин), 0.006 строк/запрос, 0.00% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:13:13.666 WARN  [database] [b3ddad207b03afad] r.i.t.shop.OrderController - Order 45375 create took longer than expected (9 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 9 за 197.0 с (2.74/мин), 0.003 строк/запрос, 0.00% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n\nВерсия 6, события Zabbix [110, 111, 112].\nИстория от 2026-12-06T19:59:26.160947Z до 2026-12-06T20:16:30.163474Z. Норма до 2026-12-06T20:09:26.160947Z, поиск симптомов с 2026-12-06T20:09:26.160947Z.\nВозможный повтор, эпизод 666dd767-b690-4e11-b549-5caaa0642289. На orders повторился trigger=orders: доля 5xx выше 10% через 74 с после восстановления события 102.\nТолько контекст. orders / 50752, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:07:33.193892Z до 2026-12-06T20:13:13.165643Z, наблюдений 15. Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания.\nТолько контекст. orders / 50749, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:07:33.193892Z до 2026-12-06T20:13:13.165643Z, наблюдений 15. Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания.\nТолько контекст. orders / 50750, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:07:33.193892Z до 2026-12-06T20:13:13.165643Z, наблюдений 15. Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания.\nТолько контекст. orders / 50751, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:07:33.193892Z до 2026-12-06T20:13:13.165643Z, наблюдений 15. Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания.\nТолько контекст. gateway / 50746, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:09:26.160947Z до 2026-12-06T20:13:13.165643Z, наблюдений 141. Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога.\nТолько контекст. gateway / 50746 / Failed to read order <N>: downstream orders timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.071829793Z до 2026-12-06T20:13:13.165643Z, наблюдений 57. Шаблон ошибки в разборе эпизода.\nТолько контекст. gateway / 50746 / GET /api/orders/<N> <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.071829798Z до 2026-12-06T20:13:13.165643Z, наблюдений 57. Шаблон ошибки в разборе эпизода.\nТолько контекст. gateway / 50746 / POST /api/orders <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:00.020646932Z до 2026-12-06T20:13:13.165643Z, наблюдений 6. Шаблон ошибки в разборе эпизода.\nТолько контекст. gateway / 50746 / Failed to create order <N>: downstream orders timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.071829792Z до 2026-12-06T20:13:13.165643Z, наблюдений 5. Шаблон ошибки в разборе эпизода.\nТолько контекст. gateway / 50746 / Failed to create order <N>: downstream orders responded <N>, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:00.020646931Z до 2026-12-06T20:13:13.165643Z, наблюдений 1. Шаблон ошибки в разборе эпизода.\nТолько контекст. orders / 50753, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:07:33.193892Z до 2026-12-06T20:13:13.165643Z, наблюдений 1035. Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания, принадлежность строк этого хоста спорна.\nТолько контекст. orders / 50753 / Failed to read order <N>: downstream payments timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.072636167Z до 2026-12-06T20:13:13.165643Z, наблюдений 56. Шаблон ошибки в разборе эпизода.\nТолько контекст. orders / 50753 / GET /api/orders/<N> <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.072636179Z до 2026-12-06T20:13:13.165643Z, наблюдений 56. Шаблон ошибки в разборе эпизода.\nТолько контекст. orders / 50753 / POST /api/orders <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:00.024749807Z до 2026-12-06T20:13:13.165643Z, наблюдений 6. Шаблон ошибки в разборе эпизода.\nТолько контекст. orders / 50753 / Failed to create order <N>: downstream payments timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.072636168Z до 2026-12-06T20:13:13.165643Z, наблюдений 5. Шаблон ошибки в разборе эпизода.\nТолько контекст. orders / 50753 / Failed to create order <N>: downstream payments unreachable (EOF reached while reading), эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:00.024749805Z до 2026-12-06T20:13:13.165643Z, наблюдений 1. Шаблон ошибки в разборе эпизода.\nТолько контекст. payments / 50760, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:09:26.160947Z до 2026-12-06T20:13:13.165643Z, наблюдений 130. Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога.\nТолько контекст. payments / 50760 / Failed to read order <N>: downstream database timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.074670959Z до 2026-12-06T20:13:13.165643Z, наблюдений 56. Шаблон ошибки в разборе эпизода.\nТолько контекст. payments / 50760 / GET /api/orders/<N> <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:35.003576924Z до 2026-12-06T20:13:13.165643Z, наблюдений 56. Шаблон ошибки в разборе эпизода.\nТолько контекст. payments / 50760 / Failed to create order <N>: downstream database timed out, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:33.074670962Z до 2026-12-06T20:13:13.165643Z, наблюдений 5. Шаблон ошибки в разборе эпизода.\nТолько контекст. payments / 50760 / POST /api/orders <N> <N>ms, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:12:35.003576929Z до 2026-12-06T20:13:13.165643Z, наблюдений 5. Шаблон ошибки в разборе эпизода.\nТолько контекст. payments / 50760 / Order <N> read took longer than expected, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:11:39.005823685Z до 2026-12-06T20:13:13.165643Z, наблюдений 6. Шаблон ошибки в разборе эпизода.\nТолько контекст. database / 50767, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:09:26.160947Z до 2026-12-06T20:13:13.165643Z, наблюдений 25. Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога.\nТолько контекст. database / 50767 / Order <N> read took longer than expected, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:11:39.005536602Z до 2026-12-06T20:13:13.165643Z, наблюдений 21. Шаблон ошибки в разборе эпизода.\nТолько контекст. database / 50767 / Order <N> create took longer than expected, эпизод 666dd767-b690-4e11-b549-5caaa0642289, от 2026-12-06T20:11:40.006223804Z до 2026-12-06T20:13:13.165643Z, наблюдений 4. Шаблон ошибки в разборе эпизода.\n",
+        "generatedBy": "template"
+      },
+      "completedAt": "2026-12-06T20:17:04.806311293Z",
+      "graph": {
+        "asOf": "2026-12-06T20:16:30.163474Z",
+        "catalogObservedAt": "2026-12-06T20:15:27.220596Z",
+        "availability": "PARTIAL",
+        "edges": [
+          {
+            "caller": "gateway",
+            "target": "orders",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:15:27.220596Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=orders"
+          },
+          {
+            "caller": "orders",
+            "target": "database",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:15:27.220596Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=database"
+          },
+          {
+            "caller": "orders",
+            "target": "payments",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:15:27.220596Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=payments"
+          },
+          {
+            "caller": "payments",
+            "target": "database",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:15:27.220596Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=database"
+          }
+        ],
+        "findings": [],
+        "limitations": [
+          "По элементу 50746 взяты последние 128 строк",
+          "По элементу 50753 взяты последние 128 строк",
+          "По элементу 50760 взяты последние 128 строк",
+          "По элементу 50767 взяты последние 128 строк"
+        ]
+      },
+      "episode": {
+        "revision": 6,
+        "problemEventIds": [
+          110,
+          111,
+          112
+        ],
+        "loadWindow": {
+          "from": "2026-12-06T19:59:26.160947Z",
+          "to": "2026-12-06T20:16:30.163474Z"
+        },
+        "baselineWindow": {
+          "from": "2026-12-06T19:59:26.160947Z",
+          "to": "2026-12-06T20:09:26.160947Z"
+        },
+        "symptomWindow": {
+          "from": "2026-12-06T20:09:26.160947Z",
+          "to": "2026-12-06T20:16:30.163474Z"
+        },
+        "previous": [
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "previousEventId": 102,
+            "currentEventId": 111,
+            "host": "orders",
+            "recoveredAt": "2026-12-06T20:13:13.165643Z",
+            "kind": "POSSIBLE_REPEAT",
+            "reason": "На orders повторился trigger=orders: доля 5xx выше 10% через 74 с после восстановления события 102",
+            "href": "/api/incidents/666dd767-b690-4e11-b549-5caaa0642289"
+          }
+        ],
+        "contextOnly": [
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50752",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:33.193892Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания",
+            "observations": 15
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50749",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:33.193892Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания",
+            "observations": 15
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50750",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:33.193892Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания",
+            "observations": 15
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50751",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:33.193892Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания",
+            "observations": 15
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:09:26.160947Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога",
+            "observations": 141
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": "Failed to read order <N>: downstream orders timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.071829793Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 57
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": "GET /api/orders/<N> <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:33.071829798Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 57
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": "POST /api/orders <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:00.020646932Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 6
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": "Failed to create order <N>: downstream orders timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.071829792Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 5
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "gateway",
+            "itemId": "50746",
+            "kind": "LOG",
+            "pattern": "Failed to create order <N>: downstream orders responded <N>",
+            "interval": {
+              "from": "2026-12-06T20:12:00.020646931Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 1
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:33.193892Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Событие 102 (orders: доля 5xx выше 10%), включая пять минут до срабатывания, принадлежность строк этого хоста спорна",
+            "observations": 1035
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": "Failed to read order <N>: downstream payments timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.072636167Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 56
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": "GET /api/orders/<N> <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:33.072636179Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 56
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": "POST /api/orders <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:00.024749807Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 6
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": "Failed to create order <N>: downstream payments timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.072636168Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 5
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "orders",
+            "itemId": "50753",
+            "kind": "LOG",
+            "pattern": "Failed to create order <N>: downstream payments unreachable (EOF reached while reading)",
+            "interval": {
+              "from": "2026-12-06T20:12:00.024749805Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 1
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:09:26.160947Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога",
+            "observations": 130
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": "Failed to read order <N>: downstream database timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.074670959Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 56
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": "GET /api/orders/<N> <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:35.003576924Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 56
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": "Failed to create order <N>: downstream database timed out",
+            "interval": {
+              "from": "2026-12-06T20:12:33.074670962Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 5
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": "POST /api/orders <N> <N>ms",
+            "interval": {
+              "from": "2026-12-06T20:12:35.003576929Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 5
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "payments",
+            "itemId": "50760",
+            "kind": "LOG",
+            "pattern": "Order <N> read took longer than expected",
+            "interval": {
+              "from": "2026-12-06T20:11:39.005823685Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 6
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "database",
+            "itemId": "50767",
+            "kind": "LOG",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:09:26.160947Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Сосед хоста события 102 до восстановления, принадлежность спорна, запись лога",
+            "observations": 25
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "database",
+            "itemId": "50767",
+            "kind": "LOG",
+            "pattern": "Order <N> read took longer than expected",
+            "interval": {
+              "from": "2026-12-06T20:11:39.005536602Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 21
+          },
+          {
+            "incidentId": "666dd767-b690-4e11-b549-5caaa0642289",
+            "host": "database",
+            "itemId": "50767",
+            "kind": "LOG",
+            "pattern": "Order <N> create took longer than expected",
+            "interval": {
+              "from": "2026-12-06T20:11:40.006223804Z",
+              "to": "2026-12-06T20:13:13.165643Z"
+            },
+            "reason": "Шаблон ошибки в разборе эпизода",
+            "observations": 4
+          }
+        ]
+      },
+      "callObservations": [
+        {
+          "caller": "gateway",
+          "endpoint": "orders",
+          "targets": [
+            {
+              "host": "orders",
+              "sources": [
+                "Zabbix host",
+                "Zabbix name"
+              ]
+            }
+          ],
+          "firstSeen": "2026-12-06T20:14:11.000983565Z",
+          "lastSeen": "2026-12-06T20:15:39.999284892Z",
+          "kind": "SERVER_ERROR",
+          "quality": "CORROBORATING",
+          "itemId": "50746",
+          "edgeSource": "HOST_TAG",
+          "independentEdge": true
+        },
+        {
+          "caller": "orders",
+          "endpoint": "payments",
+          "targets": [
+            {
+              "host": "payments",
+              "sources": [
+                "Zabbix host",
+                "Zabbix name"
+              ]
+            }
+          ],
+          "firstSeen": "2026-12-06T20:14:10.999877397Z",
+          "lastSeen": "2026-12-06T20:15:39.999442309Z",
+          "kind": "SERVER_ERROR",
+          "quality": "CORROBORATING",
+          "itemId": "50753",
+          "edgeSource": "HOST_TAG",
+          "independentEdge": true
+        }
+      ]
+    },
+    "feedback": [],
+    "problems": [
+      {
+        "eventId": 110,
+        "triggerName": "gateway: доля 5xx выше 10%",
+        "severity": 3,
+        "hosts": [
+          {
+            "host": "gateway",
+            "name": "gateway"
+          }
+        ],
+        "tags": [
+          {
+            "tag": "service",
+            "value": "gateway"
+          },
+          {
+            "tag": "advisor",
+            "value": "stream"
+          },
+          {
+            "tag": "stand",
+            "value": "test-server"
+          },
+          {
+            "tag": "team",
+            "value": "platform"
+          },
+          {
+            "tag": "depends_on",
+            "value": "orders"
+          }
+        ],
+        "startedAt": "2026-12-06T20:14:26.160947Z",
+        "resolvedAt": "2026-12-06T20:16:26.171474Z",
+        "open": false
+      },
+      {
+        "eventId": 111,
+        "triggerName": "orders: доля 5xx выше 10%",
+        "severity": 3,
+        "hosts": [
+          {
+            "host": "orders",
+            "name": "orders"
+          }
+        ],
+        "tags": [
+          {
+            "tag": "service",
+            "value": "orders"
+          },
+          {
+            "tag": "advisor",
+            "value": "stream"
+          },
+          {
+            "tag": "stand",
+            "value": "test-server"
+          },
+          {
+            "tag": "team",
+            "value": "orders"
+          },
+          {
+            "tag": "depends_on",
+            "value": "payments,database"
+          }
+        ],
+        "startedAt": "2026-12-06T20:14:28.161033Z",
+        "resolvedAt": "2026-12-06T20:16:03.166081Z",
+        "open": false
+      },
+      {
+        "eventId": 112,
+        "triggerName": "payments: доля 5xx выше 10%",
+        "severity": 3,
+        "hosts": [
+          {
+            "host": "payments",
+            "name": "payments"
+          }
+        ],
+        "tags": [
+          {
+            "tag": "service",
+            "value": "payments"
+          },
+          {
+            "tag": "advisor",
+            "value": "stream"
+          },
+          {
+            "tag": "stand",
+            "value": "test-server"
+          },
+          {
+            "tag": "team",
+            "value": "payments"
+          },
+          {
+            "tag": "depends_on",
+            "value": "database"
+          }
+        ],
+        "startedAt": "2026-12-06T20:14:40.161947Z",
+        "resolvedAt": "2026-12-06T20:16:30.163474Z",
+        "open": false
+      }
+    ],
+    "revision": 6
+  },
+  {
+    "id": "fb5c61e9-6a8e-4a73-9873-5eefec4cfd5c",
+    "problemEventId": 116,
+    "triggerName": "Linux: High memory utilization (>90% for 5m)",
+    "severity": 3,
+    "hosts": [
+      {
+        "host": "Zabbix server",
+        "name": "Zabbix server"
+      }
+    ],
+    "tags": [
+      {
+        "tag": "scope",
+        "value": "capacity"
+      },
+      {
+        "tag": "scope",
+        "value": "performance"
+      },
+      {
+        "tag": "component",
+        "value": "memory"
+      },
+      {
+        "tag": "class",
+        "value": "os"
+      },
+      {
+        "tag": "target",
+        "value": "linux"
+      }
+    ],
+    "startedAt": "2026-12-06T20:18:04.162161Z",
+    "resolvedAt": "2026-12-06T20:19:04.163744Z",
+    "status": "RESOLVED",
+    "analysisStatus": "DONE",
+    "analysisError": null,
+    "analysis": {
+      "analyzedAt": "2026-12-06T20:19:05.560230418Z",
+      "scope": [
+        "Zabbix server"
+      ],
+      "suspects": [
+        {
+          "host": "Zabbix server",
+          "score": 0.1,
+          "firstDeviationAt": "2026-12-06T20:18:04.162161Z",
+          "reasons": [
+            "Хост проблемы; подтверждений в метриках и логах нет"
+          ],
+          "hypothesis": {
+            "location": "INSUFFICIENT_DATA",
+            "target": null,
+            "telemetry": null,
+            "alternatives": []
+          }
+        }
+      ],
+      "deviations": [],
+      "logEvidence": [],
+      "explanation": {
+        "summary": "Гипотеза — недостаточно данных по Zabbix server. Хост проблемы; подтверждений в метриках и логах нет Версия 2.",
+        "details": "Проблема: Linux: High memory utilization (>90% for 5m)\nСервисы в разборе: Zabbix server\n\nПодозреваемые:\n- недостаточно данных по Zabbix server, отклонение с 2026-12-06T20:18:04.162161Z: Хост проблемы; подтверждений в метриках и логах нет\n\nОтклонения метрик:\n\n\nВерсия 2, события Zabbix [116].\nИстория от 2026-12-06T20:03:04.162161Z до 2026-12-06T20:19:04.163744Z. Норма до 2026-12-06T20:13:04.162161Z, поиск симптомов с 2026-12-06T20:13:04.162161Z.\nТолько контекст. Zabbix server / 23664, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 33024, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 33025, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 33026, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 33027, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23252, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23253, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23256, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 28536, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23257, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23258, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 28538, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23259, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23260, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23620, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23264, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23265, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23266, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 25667, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23268, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 25668, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23269, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23270, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 25371, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23273, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23274, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23275, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23276, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 29823, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23625, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23628, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10073, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10074, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10075, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10076, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23277, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10077, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 10078, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 28534, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 28249, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23271, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23272, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 3. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\nТолько контекст. Zabbix server / 23662, эпизод 0fff7345-3a37-40e2-8d43-f45a0ce77a80, от 2026-12-06T20:07:20.171635Z до 2026-12-06T20:14:09.161567Z, наблюдений 2. Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания.\n",
+        "generatedBy": "template"
+      },
+      "completedAt": "2026-12-06T20:19:05.560230418Z",
+      "graph": {
+        "asOf": "2026-12-06T20:19:04.163744Z",
+        "catalogObservedAt": "2026-12-06T20:18:05.182659Z",
+        "availability": "PARTIAL",
+        "edges": [
+          {
+            "caller": "gateway",
+            "target": "orders",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:18:05.182659Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=orders"
+          },
+          {
+            "caller": "orders",
+            "target": "database",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:18:05.182659Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=database"
+          },
+          {
+            "caller": "orders",
+            "target": "payments",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:18:05.182659Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=payments"
+          },
+          {
+            "caller": "payments",
+            "target": "database",
+            "source": "HOST_TAG",
+            "observedAt": "2026-12-06T20:18:05.182659Z",
+            "confidence": "HIGH",
+            "evidence": "depends_on=database"
+          }
+        ],
+        "findings": [],
+        "limitations": [
+          "По элементу 50746 взяты последние 128 строк",
+          "По элементу 50753 взяты последние 128 строк",
+          "По элементу 50760 взяты последние 128 строк",
+          "По элементу 50767 взяты последние 128 строк"
+        ]
+      },
+      "episode": {
+        "revision": 2,
+        "problemEventIds": [
+          116
+        ],
+        "loadWindow": {
+          "from": "2026-12-06T20:03:04.162161Z",
+          "to": "2026-12-06T20:19:04.163744Z"
+        },
+        "baselineWindow": {
+          "from": "2026-12-06T20:03:04.162161Z",
+          "to": "2026-12-06T20:13:04.162161Z"
+        },
+        "symptomWindow": {
+          "from": "2026-12-06T20:13:04.162161Z",
+          "to": "2026-12-06T20:19:04.163744Z"
+        },
+        "previous": [],
+        "contextOnly": [
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23664",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "33024",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "33025",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "33026",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "33027",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23252",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23253",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23256",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "28536",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23257",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23258",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "28538",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23259",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23260",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23620",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23264",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23265",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23266",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "25667",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23268",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "25668",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23269",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23270",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "25371",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23273",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23274",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23275",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23276",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "29823",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23625",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23628",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10073",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10074",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10075",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10076",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23277",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10077",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "10078",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "28534",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "28249",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23271",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23272",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 3
+          },
+          {
+            "incidentId": "0fff7345-3a37-40e2-8d43-f45a0ce77a80",
+            "host": "Zabbix server",
+            "itemId": "23662",
+            "kind": "METRIC",
+            "pattern": null,
+            "interval": {
+              "from": "2026-12-06T20:07:20.171635Z",
+              "to": "2026-12-06T20:14:09.161567Z"
+            },
+            "reason": "Событие 62 (Linux: Load average is too high (per CPU load over 1.5 for 5m)), включая пять минут до срабатывания",
+            "observations": 2
+          }
+        ]
+      },
+      "callObservations": []
+    },
+    "feedback": [],
+    "problems": [
+      {
+        "eventId": 116,
+        "triggerName": "Linux: High memory utilization (>90% for 5m)",
+        "severity": 3,
+        "hosts": [
+          {
+            "host": "Zabbix server",
+            "name": "Zabbix server"
+          }
+        ],
+        "tags": [
+          {
+            "tag": "scope",
+            "value": "capacity"
+          },
+          {
+            "tag": "scope",
+            "value": "performance"
+          },
+          {
+            "tag": "component",
+            "value": "memory"
+          },
+          {
+            "tag": "class",
+            "value": "os"
+          },
+          {
+            "tag": "target",
+            "value": "linux"
+          }
+        ],
+        "startedAt": "2026-12-06T20:18:04.162161Z",
+        "resolvedAt": "2026-12-06T20:19:04.163744Z",
+        "open": false
+      }
+    ],
+    "revision": 2
+  }
+]

@@ -1,0 +1,345 @@
+[
+  {
+    "eventid": "108",
+    "clock": "1796588063",
+    "ns": "6870510",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "110",
+    "acknowledges": [
+      {
+        "clock": "1796588220",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:11:40.005256461Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 32 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      },
+      {
+        "clock": "1796588124",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:11:40.005256461Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 23 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 2."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "109",
+    "clock": "1796588067",
+    "ns": "2683137",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "111",
+    "acknowledges": [
+      {
+        "clock": "1796588220",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:11:40.005256461Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 32 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      },
+      {
+        "clock": "1796588124",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:11:40.005256461Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 23 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 2."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "110",
+    "clock": "1796588159",
+    "ns": "3405430",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "111",
+    "clock": "1796588161",
+    "ns": "9585250",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "112",
+    "clock": "1796588187",
+    "ns": "5273345",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "115",
+    "acknowledges": [
+      {
+        "clock": "1796588330",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:16:02.001947917Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 15 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      },
+      {
+        "clock": "1796588248",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:16:02.001947917Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 5 записей нового шаблона: Order <N> create took longer than expected; В логах 5 записей нового шаблона: Order <N> read took longer than expected Версия 2."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "113",
+    "clock": "1796588199",
+    "ns": "5260628",
+    "name": "orders: доля 4xx выше 20%",
+    "value": "1",
+    "r_eventid": "114",
+    "acknowledges": [
+      {
+        "clock": "1796588330",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:16:02.001947917Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 15 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      },
+      {
+        "clock": "1796588248",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:16:02.001947917Z; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 5 записей нового шаблона: Order <N> create took longer than expected; В логах 5 записей нового шаблона: Order <N> read took longer than expected Версия 2."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "114",
+    "clock": "1796588269",
+    "ns": "5730008",
+    "name": "orders: доля 4xx выше 20%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "115",
+    "clock": "1796588281",
+    "ns": "6606750",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "117",
+    "clock": "1796588331",
+    "ns": "17657301",
+    "name": "gateway: задержка выше 1 с",
+    "value": "1",
+    "r_eventid": "121",
+    "acknowledges": [
+      {
+        "clock": "1796588392",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:18:03.007437417Z; Средняя задержка: 9.13 → 16.6 ms; сила отклонения 3.51; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 13 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "118",
+    "clock": "1796588333",
+    "ns": "14838593",
+    "name": "orders: задержка выше 1 с",
+    "value": "1",
+    "r_eventid": "120",
+    "acknowledges": [
+      {
+        "clock": "1796588392",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:18:03.007437417Z; Средняя задержка: 9.13 → 16.6 ms; сила отклонения 3.51; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 13 записей нового шаблона: Order <N> read took longer than expected; В логах 5 записей нового шаблона: Order <N> create took longer than expected Версия 4."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "120",
+    "clock": "1796588374",
+    "ns": "19371793",
+    "name": "orders: задержка выше 1 с",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "121",
+    "clock": "1796588376",
+    "ns": "25103585",
+    "name": "gateway: задержка выше 1 с",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "122",
+    "clock": "1796588417",
+    "ns": "25743341",
+    "name": "orders: сервис недоступен",
+    "value": "1",
+    "r_eventid": "126",
+    "acknowledges": [
+      {
+        "clock": "1796588585",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:19:38.025366336Z; Средняя задержка: 14.0 → 0.00 ms; сила отклонения 6.73; Запросов в секунду: 4.38 → 20.0 rps; сила отклонения 4.55; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 10 записей нового шаблона: Order <N> read took longer than expected; В логах 4 записей нового шаблона: Order <N> create took longer than expected Версия 3."
+      },
+      {
+        "clock": "1796588478",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя в своей группе связей: 2026-12-06T20:19:38.025366336Z; Средняя задержка: 14.0 → 0.00 ms; сила отклонения 6.73; Запросов в секунду: 4.38 → 20.0 rps; сила отклонения 4.55; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 10 записей нового шаблона: Order <N> read took longer than expected; В логах 4 записей нового шаблона: Order <N> create took longer than expected Версия 2."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "123",
+    "clock": "1796588419",
+    "ns": "13889092",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "127",
+    "acknowledges": [
+      {
+        "clock": "1796588585",
+        "message": "[incident-advisor] Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:21:22.007870176Z; Запросов в секунду: 0.375 → 20.0 rps; сила отклонения 5.72; От сервиса зависят orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 6 записей нового шаблона: Order <N> read took longer than expected; В логах 2 записей нового шаблона: Order <N> create took longer than expected Версия 2."
+      },
+      {
+        "clock": "1796588480",
+        "message": "[incident-advisor] Гипотеза — недостаточно данных по orders. Хост проблемы; подтверждений в метриках и логах нет Версия 1."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "124",
+    "clock": "1796588421",
+    "ns": "22323634",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "1",
+    "r_eventid": "128",
+    "acknowledges": [
+      {
+        "clock": "1796588586",
+        "message": "[incident-advisor] Вероятный источник — payments. Первые признаки сбоя в своей группе связей: 2026-12-06T20:19:41.021867379Z; Запросов в секунду: 1.79 → 10.0 rps; сила отклонения 4.06; От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя; В логах 1 записей нового шаблона: Order <N> read took longer than expected Версия 3."
+      },
+      {
+        "clock": "1796588482",
+        "message": "[incident-advisor] Вероятный источник — payments. Первые признаки сбоя в своей группе связей: 2026-12-06T20:19:41.021867379Z; Запросов в секунду: 1.79 → 10.0 rps; сила отклонения 4.06; От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя Версия 1."
+      }
+    ],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  },
+  {
+    "eventid": "126",
+    "clock": "1796588477",
+    "ns": "9420716",
+    "name": "orders: сервис недоступен",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "127",
+    "clock": "1796588523",
+    "ns": "15810626",
+    "name": "orders: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10684",
+        "host": "orders"
+      }
+    ]
+  },
+  {
+    "eventid": "128",
+    "clock": "1796588531",
+    "ns": "8710421",
+    "name": "gateway: доля 5xx выше 10%",
+    "value": "0",
+    "r_eventid": "0",
+    "acknowledges": [],
+    "hosts": [
+      {
+        "hostid": "10683",
+        "host": "gateway"
+      }
+    ]
+  }
+]

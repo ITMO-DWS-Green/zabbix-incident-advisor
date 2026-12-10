@@ -223,8 +223,10 @@ public class EvaluationRunRepository {
                                  AND c.running_suspects <= :total_suspects AND NOT c.invalid_analysis
                                  AND NOT c.invalid_suspect AND c.max_host_bytes <= :max_string
                                  AND c.total_json_bytes <= :max_json
-                           THEN COALESCE((SELECT jsonb_agg(CASE WHEN s.value #>> '{hypothesis,location}' = 'INSUFFICIENT_DATA'
-                                   THEN NULL ELSE s.value -> 'host' END ORDER BY s.ordinality)
+                           THEN COALESCE((SELECT jsonb_agg(
+                                    CASE WHEN NULLIF(s.value -> 'hypothesis', 'null'::jsonb) IS NULL
+                                               OR s.value #>> '{hypothesis,location}' = 'SERVICE'
+                                         THEN s.value -> 'host' ELSE NULL END ORDER BY s.ordinality)
                                FROM jsonb_array_elements(COALESCE(NULLIF(i.analysis -> 'suspects', 'null'::jsonb), '[]'::jsonb))
                                     WITH ORDINALITY AS s(value, ordinality)), '[]'::jsonb)::text END AS ranked_sources
                 FROM budgeted c JOIN incident i ON i.id = c.id ORDER BY c.started_at, c.id

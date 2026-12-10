@@ -26,7 +26,9 @@ import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
+import ru.itmo.advisor.app.api.IncidentController;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.storage.FeedbackRepository;
 import ru.itmo.advisor.domain.fixtures.CascadeFixture;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
@@ -78,6 +80,39 @@ class AnalysisServiceTest {
         assertThat(analyzed.analysis().deviations().get(0).startedAt()).isEqualTo(CascadeFixture.FAULT_START);
         assertThat(comments).singleElement().asString()
                 .startsWith(AnalysisService.COMMENT_PREFIX).contains("database");
+    }
+
+    @Test
+    void emptyTelemetryLeavesNoSourceInApiOrComment() {
+        var open = incident(45, "gateway", "gateway: доля 5xx выше 10%", START);
+        incidents.createIfAbsent(open);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                return context(i, new TimeWindow(IncidentFixtures.WINDOW.from(), now),
+                        graph, List.of("gateway"), List.of(), List.of());
+            }
+        }).analyze(open.id());
+
+        var api = new IncidentController(incidents, mock(FeedbackRepository.class),
+                mock(AnalysisScheduler.class), Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC));
+        var row = api.list(1).getFirst();
+        assertThat(row.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+        assertThat(row.topSuspect()).isNull();
+        assertThat(row.summary()).startsWith("Недостаточно данных");
+
+        var saved = incidents.find(open.id()).orElseThrow();
+        var fault = IncidentFixtures.fault("replay", "empty-telemetry", "ERROR_BURST",
+                "gateway", START, Duration.ofMinutes(1));
+        var report = new TimeOverlapEvaluator().evaluate(List.of(fault), List.of(saved));
+        assertThat(report.sourceCorrect()).isZero();
+        assertThat(report.sourceInTop3()).isZero();
+        assertThat(report.rows()).singleElement().satisfies(evaluated -> {
+            assertThat(evaluated.predictedSource()).isNull();
+            assertThat(evaluated.rankOfExpected()).isNull();
+        });
+        assertThat(comments).singleElement().asString()
+                .contains("Недостаточно данных").doesNotContain("Вероятный источник");
     }
 
     @Test

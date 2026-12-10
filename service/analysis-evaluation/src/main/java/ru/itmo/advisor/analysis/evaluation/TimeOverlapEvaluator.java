@@ -196,14 +196,12 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
             return new Candidate(incident.id().toString(), ambiguous, false, null, null);
         }
         var analysis = incident.analysis();
-        var suspects = analysis.suspects().stream();
+        List<String> ranked = analysis.suspects().stream().map(Suspect::serviceSource).toList();
         if (analysis.diagnosis() != null) {
-            suspects = suspects.filter(s -> s.hypothesis() == null || s.hypothesis().location() == Suspect.Location.SERVICE);
+            ranked = ranked.stream().filter(Objects::nonNull).distinct().toList();
         }
-        List<String> ranked = suspects.map(s -> s.hypothesis() != null && s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA ? null : s.host()).toList();
-        if (analysis.diagnosis() != null) ranked = ranked.stream().distinct().toList();
         int position = label.source() == null || label.source().isBlank() ? -1 : ranked.indexOf(label.source());
-        String source = analysis.diagnosis() == null ? (ranked.isEmpty() ? null : ranked.getFirst()) : analysis.topSuspect();
+        String source = analysis.topSuspect();
         Integer rank = position < 0 ? null : Math.max(source == null ? 2 : 1, position + 1);
         return new Candidate(incident.id().toString(), ambiguous, true, source, rank);
     }

@@ -179,8 +179,15 @@ final class DependencyEvidence {
             }
         });
         if (byTarget.isEmpty() && deviations.isEmpty()) {
-            if (context.episode() != null && !context.episode().metricAssessments().isEmpty()
-                    && logs.stream().noneMatch(LogEvidence::supportsRanking)) return List.of();
+            if (logs.stream().noneMatch(LogEvidence::supportsRanking)) {
+                if (context.episode() != null && !context.episode().metricAssessments().isEmpty()) {
+                    return List.of();
+                }
+                if (context.metrics().isEmpty() && calls.isEmpty()) {
+                    return candidates.stream().filter(s -> s.hypothesis() != null
+                            && s.hypothesis().location() == Location.INSUFFICIENT_DATA).toList();
+                }
+            }
             var callers = calls.stream().filter(c -> c.quality() == Quality.UNRESOLVED && failure(c.kind()))
                     .map(CallObservation::caller).collect(Collectors.toSet());
             candidates.replaceAll(s -> {

@@ -1,0 +1,26 @@
+{
+  "since": "2026-12-06T20:13:25.712716+00:00",
+  "capturedAt": "2026-12-06T20:19:33.240954+00:00",
+  "hosts": {
+    "gateway": {
+      "rowsReturned": 4564,
+      "limit": 5000,
+      "chaosMarkerRows": 3
+    },
+    "orders": {
+      "rowsReturned": 4430,
+      "limit": 5000,
+      "chaosMarkerRows": 0
+    },
+    "payments": {
+      "rowsReturned": 4150,
+      "limit": 5000,
+      "chaosMarkerRows": 0
+    },
+    "database": {
+      "rowsReturned": 5000,
+      "limit": 5000,
+      "chaosMarkerRows": 3
+    }
+  }
+}

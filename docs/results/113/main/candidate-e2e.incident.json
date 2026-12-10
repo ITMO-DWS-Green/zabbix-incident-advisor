@@ -1,0 +1,921 @@
+{
+  "id": "beeb34b5-dfaa-424d-a4b6-f6c985262d5b",
+  "problemEventId": 30,
+  "triggerName": "gateway: доля 5xx выше 10%",
+  "startedAt": "2026-12-06T20:26:11.795960Z",
+  "resolvedAt": null,
+  "analysisStatus": "DONE",
+  "analysis": {
+    "completedAt": "2026-12-06T20:27:13.652543506Z",
+    "explanation": {
+      "summary": "Вероятный источник — database. Первые признаки сбоя: 2026-12-06T20:26:06.005398383Z; Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09; Средняя задержка: 16.1 → 0.100 ms; сила отклонения 13.0; Запросов в секунду: 20.0 → 10.0 rps; сила отклонения 9.00; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 141 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database Версия 4.",
+      "details": "Проблема: gateway: доля 5xx выше 10%\nСервисы в разборе: gateway, orders, payments, database\n\nПодозреваемые:\n- database, отклонение с 2026-12-06T20:26:06.005398383Z: Первые признаки сбоя: 2026-12-06T20:26:06.005398383Z; Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09; Средняя задержка: 16.1 → 0.100 ms; сила отклонения 13.0; Запросов в секунду: 20.0 → 10.0 rps; сила отклонения 9.00; От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms; В логах 141 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database\n- payments, отклонение с 2026-12-06T20:23:40.798831129Z: Первые признаки сбоя: 2026-12-06T20:23:40.798831129Z; Доля 5xx: 0.00 → 0.100 ; сила отклонения 1.00e+08; Средняя задержка: 26.4 → 32.9 ms; сила отклонения 3.53; От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя; Возможный симптом сбоя зависимости: database; В логах 511 записей нового шаблона: Failed to read order <N>: downstream database responded <N>; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms\n- orders, отклонение с 2026-12-06T20:23:03.807955834Z: Первые признаки сбоя в своей группе связей: 2026-12-06T20:23:03.807955834Z; Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09; Средняя задержка: 56.2 → 75.4 ms; сила отклонения 4.72; От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя; Возможный симптом сбоя зависимости: database, payments; В логах 511 записей нового шаблона: Failed to read order <N>: downstream payments responded <N>; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms\n- путь gateway → orders, отклонение с 2026-12-06T20:26:06.005251172Z: Адресные ошибки при вызове orders наблюдались у gateway; Доступность сервиса для остальных клиентов требует отдельной проверки\n- путь orders → payments, отклонение с 2026-12-06T20:26:06.005874755Z: Адресные ошибки при вызове payments наблюдались у orders; Доступность сервиса для остальных клиентов требует отдельной проверки\n- путь payments → database, отклонение с 2026-12-06T20:26:06.006409713Z: Адресные ошибки при вызове database наблюдались у payments; Доступность сервиса для остальных клиентов требует отдельной проверки\n- gateway, отклонение с 2026-12-06T20:25:06.796095669Z: Первые признаки сбоя: 2026-12-06T20:25:06.796095669Z; Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09; Средняя задержка: 63.2 → 92.0 ms; сила отклонения 4.60; Возможный симптом сбоя зависимости: database, orders, payments; В логах 511 записей нового шаблона: Failed to read order <N>: downstream orders responded <N>; В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms\n\nОтклонения метрик:\n- orders / Средняя задержка: обычно 56.17376858954583, стало 75.4 с 2026-12-06T20:23:03.807955834Z\n- payments / Средняя задержка: обычно 26.44026613240562, стало 32.9 с 2026-12-06T20:23:40.798831129Z\n- gateway / Средняя задержка: обычно 63.153576424933014, стало 92.0 с 2026-12-06T20:25:06.796095669Z\n- payments / Доля 5xx: обычно 0.0, стало 0.1 с 2026-12-06T20:26:05.797107835Z\n- gateway / Доля 5xx: обычно 0.0, стало 1.0 с 2026-12-06T20:26:06.798494211Z\n- database / Запросов в секунду: обычно 20.0, стало 10.0 с 2026-12-06T20:26:07.798700086Z\n- database / Доля 5xx: обычно 0.0, стало 1.0 с 2026-12-06T20:26:07.798700086Z\n- database / Средняя задержка: обычно 16.139501422365033, стало 0.1 с 2026-12-06T20:26:07.798700086Z\n- orders / Доля 5xx: обычно 0.0, стало 1.0 с 2026-12-06T20:26:08.801789087Z\n\nЛоги:\n- gateway: 2026-12-06 20:26:05.418 ERROR [gateway] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream orders responded 502 (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.141 строк/запрос, 18.27% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:26:05.419 ERROR [gateway] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 124ms (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.141 строк/запрос, 18.27% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:26:05.655 ERROR [gateway] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 55525: downstream orders responded 502 (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 18.27% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- gateway: 2026-12-06 20:26:05.655 ERROR [gateway] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 60ms (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 18.27% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:21:24.059 WARN  [orders] [e0fd2ba38e840699] r.i.t.shop.OrderController - Order 81817 read took longer than expected (27 раз). Устойчивый рост частоты сверх обычного разброса. Фон 4 за 600.0 с (0.40/мин), в эпизоде 27 за 361.1 с (4.49/мин), 0.007 строк/запрос, 17.79% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:26:05.409 ERROR [orders] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream payments responded 502 (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.142 строк/запрос, 17.79% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:26:05.411 ERROR [orders] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 100ms (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.142 строк/запрос, 17.79% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:26:05.654 ERROR [orders] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 56160: downstream payments responded 502 (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 17.79% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- orders: 2026-12-06 20:26:05.654 ERROR [orders] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 34ms (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 17.79% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:21:16.542 WARN  [payments] [a3f84faaf0cab7fb] r.i.t.shop.OrderController - Order 71843 read took longer than expected (33 раз). Устойчивый рост частоты сверх обычного разброса. Фон 6 за 600.0 с (0.60/мин), в эпизоде 33 за 361.1 с (5.48/мин), 0.009 строк/запрос, 17.32% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:26:05.392 ERROR [payments] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream database responded 500 (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.142 строк/запрос, 17.32% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:26:05.393 ERROR [payments] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 55ms (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.142 строк/запрос, 17.32% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:26:05.653 ERROR [payments] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 89100: downstream database responded 500 (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 17.32% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- payments: 2026-12-06 20:26:05.653 ERROR [payments] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 18ms (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.032 строк/запрос, 17.32% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:26:05.356 ERROR [database] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 500 7ms (511 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 511 за 361.1 с (84.92/мин), 0.078 строк/запрос, 9.99% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:26:05.557 ERROR [database] [0b32b71fc519df2d] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/47614: Connection reset by peer while reading from database (141 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 141 за 361.1 с (23.43/мин), 0.021 строк/запрос, 9.99% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:26:05.348 ERROR [database] [7666617aae52d76b] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/87033: Deadlock detected while updating order status (134 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 134 за 361.1 с (22.27/мин), 0.020 строк/запрос, 9.99% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:26:05.447 ERROR [database] [cf24c3f8b1220c96] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/44247: NullPointerException in OrderMapper.toDto (124 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 124 за 361.1 с (20.61/мин), 0.019 строк/запрос, 9.99% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n- database: 2026-12-06 20:26:05.651 ERROR [database] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 500 0ms (116 раз). Шаблон впервые появился на чистом интервале. Фон 0 за 600.0 с (0.00/мин), в эпизоде 116 за 361.1 с (19.28/мин), 0.018 строк/запрос, 9.99% запросов с 5xx. Известна только частота во времени: недостаточно данных о запросах\n\nВерсия 4, события Zabbix [30, 31, 32, 33].\nИстория от 2026-12-06T20:11:11.795960Z до 2026-12-06T20:27:12.857001964Z. Норма до 2026-12-06T20:21:11.795960Z, поиск симптомов с 2026-12-06T20:21:11.795960Z.\n",
+      "generatedBy": "template"
+    },
+    "suspects": [
+      {
+        "host": "database",
+        "score": 0.7492729900973938,
+        "firstDeviationAt": "2026-12-06T20:26:06.005398383Z",
+        "reasons": [
+          "Первые признаки сбоя: 2026-12-06T20:26:06.005398383Z",
+          "Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09",
+          "Средняя задержка: 16.1 → 0.100 ms; сила отклонения 13.0",
+          "Запросов в секунду: 20.0 → 10.0 rps; сила отклонения 9.00",
+          "От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя",
+          "В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms",
+          "В логах 141 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database"
+        ],
+        "hypothesis": null
+      },
+      {
+        "host": "payments",
+        "score": 0.5577616338688454,
+        "firstDeviationAt": "2026-12-06T20:23:40.798831129Z",
+        "reasons": [
+          "Первые признаки сбоя: 2026-12-06T20:23:40.798831129Z",
+          "Доля 5xx: 0.00 → 0.100 ; сила отклонения 1.00e+08",
+          "Средняя задержка: 26.4 → 32.9 ms; сила отклонения 3.53",
+          "От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя",
+          "Возможный симптом сбоя зависимости: database",
+          "В логах 511 записей нового шаблона: Failed to read order <N>: downstream database responded <N>",
+          "В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+        ],
+        "hypothesis": null
+      },
+      {
+        "host": "orders",
+        "score": 0.5499999993,
+        "firstDeviationAt": "2026-12-06T20:23:03.807955834Z",
+        "reasons": [
+          "Первые признаки сбоя в своей группе связей: 2026-12-06T20:23:03.807955834Z",
+          "Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09",
+          "Средняя задержка: 56.2 → 75.4 ms; сила отклонения 4.72",
+          "От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя",
+          "Возможный симптом сбоя зависимости: database, payments",
+          "В логах 511 записей нового шаблона: Failed to read order <N>: downstream payments responded <N>",
+          "В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+        ],
+        "hypothesis": null
+      },
+      {
+        "host": "gateway",
+        "score": 0.24,
+        "firstDeviationAt": "2026-12-06T20:26:06.005251172Z",
+        "reasons": [
+          "Адресные ошибки при вызове orders наблюдались у gateway",
+          "Доступность сервиса для остальных клиентов требует отдельной проверки"
+        ],
+        "hypothesis": {
+          "location": "PATH",
+          "target": "orders",
+          "telemetry": "DIRECT_SIGNAL",
+          "alternatives": [
+            "Сеть или DNS",
+            "Общий прокси"
+          ]
+        }
+      },
+      {
+        "host": "orders",
+        "score": 0.24,
+        "firstDeviationAt": "2026-12-06T20:26:06.005874755Z",
+        "reasons": [
+          "Адресные ошибки при вызове payments наблюдались у orders",
+          "Доступность сервиса для остальных клиентов требует отдельной проверки"
+        ],
+        "hypothesis": {
+          "location": "PATH",
+          "target": "payments",
+          "telemetry": "DIRECT_SIGNAL",
+          "alternatives": [
+            "Сеть или DNS",
+            "Общий прокси"
+          ]
+        }
+      },
+      {
+        "host": "payments",
+        "score": 0.24,
+        "firstDeviationAt": "2026-12-06T20:26:06.006409713Z",
+        "reasons": [
+          "Адресные ошибки при вызове database наблюдались у payments",
+          "Доступность сервиса для остальных клиентов требует отдельной проверки"
+        ],
+        "hypothesis": {
+          "location": "PATH",
+          "target": "database",
+          "telemetry": "DIRECT_SIGNAL",
+          "alternatives": [
+            "Сеть или DNS",
+            "Общий прокси"
+          ]
+        }
+      },
+      {
+        "host": "gateway",
+        "score": 0.22346288635615097,
+        "firstDeviationAt": "2026-12-06T20:25:06.796095669Z",
+        "reasons": [
+          "Первые признаки сбоя: 2026-12-06T20:25:06.796095669Z",
+          "Доля 5xx: 0.00 → 1.00 ; сила отклонения 1.00e+09",
+          "Средняя задержка: 63.2 → 92.0 ms; сила отклонения 4.60",
+          "Возможный симптом сбоя зависимости: database, orders, payments",
+          "В логах 511 записей нового шаблона: Failed to read order <N>: downstream orders responded <N>",
+          "В логах 511 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+        ],
+        "hypothesis": null
+      }
+    ],
+    "deviations": [
+      {
+        "host": "orders",
+        "itemId": "50752",
+        "metric": "Средняя задержка",
+        "units": "ms",
+        "expected": 56.17376858954583,
+        "actual": 75.4,
+        "startedAt": "2026-12-06T20:23:03.807955834Z",
+        "score": 4.723802544539329
+      },
+      {
+        "host": "payments",
+        "itemId": "50759",
+        "metric": "Средняя задержка",
+        "units": "ms",
+        "expected": 26.44026613240562,
+        "actual": 32.9,
+        "startedAt": "2026-12-06T20:23:40.798831129Z",
+        "score": 3.533290047800005
+      },
+      {
+        "host": "gateway",
+        "itemId": "50745",
+        "metric": "Средняя задержка",
+        "units": "ms",
+        "expected": 63.153576424933014,
+        "actual": 92.0,
+        "startedAt": "2026-12-06T20:25:06.796095669Z",
+        "score": 4.595225478108357
+      },
+      {
+        "host": "payments",
+        "itemId": "50757",
+        "metric": "Доля 5xx",
+        "units": "",
+        "expected": 0.0,
+        "actual": 0.1,
+        "startedAt": "2026-12-06T20:26:05.797107835Z",
+        "score": 1.0E+8
+      },
+      {
+        "host": "gateway",
+        "itemId": "50743",
+        "metric": "Доля 5xx",
+        "units": "",
+        "expected": 0.0,
+        "actual": 1.0,
+        "startedAt": "2026-12-06T20:26:06.798494211Z",
+        "score": 999999999.9999999
+      },
+      {
+        "host": "database",
+        "itemId": "50763",
+        "metric": "Запросов в секунду",
+        "units": "rps",
+        "expected": 20.0,
+        "actual": 10.0,
+        "startedAt": "2026-12-06T20:26:07.798700086Z",
+        "score": 9.0
+      },
+      {
+        "host": "database",
+        "itemId": "50764",
+        "metric": "Доля 5xx",
+        "units": "",
+        "expected": 0.0,
+        "actual": 1.0,
+        "startedAt": "2026-12-06T20:26:07.798700086Z",
+        "score": 999999999.9999999
+      },
+      {
+        "host": "database",
+        "itemId": "50766",
+        "metric": "Средняя задержка",
+        "units": "ms",
+        "expected": 16.139501422365033,
+        "actual": 0.1,
+        "startedAt": "2026-12-06T20:26:07.798700086Z",
+        "score": 12.980619672158706
+      },
+      {
+        "host": "orders",
+        "itemId": "50750",
+        "metric": "Доля 5xx",
+        "units": "",
+        "expected": 0.0,
+        "actual": 1.0,
+        "startedAt": "2026-12-06T20:26:08.801789087Z",
+        "score": 999999999.9999999
+      }
+    ],
+    "episode": {
+      "revision": 4,
+      "problemEventIds": [
+        30,
+        31,
+        32,
+        33
+      ],
+      "loadWindow": {
+        "from": "2026-12-06T20:11:11.795960Z",
+        "to": "2026-12-06T20:27:12.857001964Z"
+      },
+      "baselineWindow": {
+        "from": "2026-12-06T20:11:11.795960Z",
+        "to": "2026-12-06T20:21:11.795960Z"
+      },
+      "symptomWindow": {
+        "from": "2026-12-06T20:21:11.795960Z",
+        "to": "2026-12-06T20:27:12.857001964Z"
+      },
+      "previous": [],
+      "contextOnly": []
+    },
+    "graph": {
+      "asOf": "2026-12-06T20:27:12.857001964Z",
+      "catalogObservedAt": "2026-12-06T20:27:12.857001Z",
+      "availability": "PARTIAL",
+      "edges": [
+        {
+          "caller": "gateway",
+          "target": "orders",
+          "source": "HOST_TAG",
+          "observedAt": "2026-12-06T20:27:12.857001Z",
+          "confidence": "HIGH",
+          "evidence": "depends_on=orders"
+        },
+        {
+          "caller": "orders",
+          "target": "database",
+          "source": "HOST_TAG",
+          "observedAt": "2026-12-06T20:27:12.857001Z",
+          "confidence": "HIGH",
+          "evidence": "depends_on=database"
+        },
+        {
+          "caller": "orders",
+          "target": "payments",
+          "source": "HOST_TAG",
+          "observedAt": "2026-12-06T20:27:12.857001Z",
+          "confidence": "HIGH",
+          "evidence": "depends_on=payments"
+        },
+        {
+          "caller": "payments",
+          "target": "database",
+          "source": "HOST_TAG",
+          "observedAt": "2026-12-06T20:27:12.857001Z",
+          "confidence": "HIGH",
+          "evidence": "depends_on=database"
+        }
+      ],
+      "findings": [
+        {
+          "host": "gateway",
+          "target": "payments",
+          "source": "METRIC_COINCIDENCE",
+          "observedAt": "2026-12-06T20:26:05.797107835Z",
+          "confidence": "LOW",
+          "reason": "COINCIDENCE",
+          "evidence": "Близкое начало отклонений: 50745, 50757"
+        },
+        {
+          "host": "database",
+          "target": "gateway",
+          "source": "METRIC_COINCIDENCE",
+          "observedAt": "2026-12-06T20:26:07.798700086Z",
+          "confidence": "LOW",
+          "reason": "COINCIDENCE",
+          "evidence": "Близкое начало отклонений: 50743, 50763"
+        }
+      ],
+      "limitations": [
+        "По элементу 50746 взяты последние 128 строк",
+        "По элементу 50753 взяты последние 128 строк",
+        "По элементу 50760 взяты последние 128 строк",
+        "По элементу 50767 взяты последние 128 строк"
+      ]
+    },
+    "logEvidence": [
+      {
+        "host": "gateway",
+        "itemId": "50746",
+        "pattern": "Failed to read order <N>: downstream orders responded <N>",
+        "example": "2026-12-06 20:26:05.418 ERROR [gateway] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream orders responded 502",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.005251172Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3615.605635993821,
+            "linesPerRequest": 0.14133178544499683,
+            "serverErrorFraction": 0.18272614876829577
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "gateway",
+        "itemId": "50746",
+        "pattern": "GET /api/orders/<N> <N> <N>ms",
+        "example": "2026-12-06 20:26:05.419 ERROR [gateway] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 124ms",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.005251173Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3615.605635993821,
+            "linesPerRequest": 0.14133178544499683,
+            "serverErrorFraction": 0.18272614876829577
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "gateway",
+        "itemId": "50746",
+        "pattern": "Failed to create order <N>: downstream orders responded <N>",
+        "example": "2026-12-06 20:26:05.655 ERROR [gateway] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 55525: downstream orders responded 502",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.005251178Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3615.605635993821,
+            "linesPerRequest": 0.03208314503252374,
+            "serverErrorFraction": 0.18272614876829577
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "gateway",
+        "itemId": "50746",
+        "pattern": "POST /api/orders <N> <N>ms",
+        "example": "2026-12-06 20:26:05.655 ERROR [gateway] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 60ms",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.005251179Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3615.605635993821,
+            "linesPerRequest": 0.03208314503252374,
+            "serverErrorFraction": 0.18272614876829577
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "orders",
+        "itemId": "50753",
+        "pattern": "Order <N> read took longer than expected",
+        "example": "2026-12-06 20:21:24.059 WARN  [orders] [e0fd2ba38e840699] r.i.t.shop.OrderController - Order 81817 read took longer than expected",
+        "count": 27,
+        "firstSeen": "2026-12-06T20:21:25.001956178Z",
+        "newInWindow": false,
+        "assessment": {
+          "baseline": {
+            "count": 4,
+            "seconds": 600.0,
+            "perMinute": 0.4,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 27,
+            "seconds": 361.061041964,
+            "perMinute": 4.4867759512019685,
+            "estimatedRequests": 3600.5851852614633,
+            "linesPerRequest": 0.0074987810621787426,
+            "serverErrorFraction": 0.1779270155906039
+          },
+          "baselineSpread": 0.916515138991168,
+          "consecutiveMinutes": 3,
+          "strength": "STRONG",
+          "reason": "Устойчивый рост частоты сверх обычного разброса",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "orders",
+        "itemId": "50753",
+        "pattern": "Failed to read order <N>: downstream payments responded <N>",
+        "example": "2026-12-06 20:26:05.409 ERROR [orders] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream payments responded 502",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.005874755Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3600.5851852614633,
+            "linesPerRequest": 0.141921374917531,
+            "serverErrorFraction": 0.1779270155906039
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "orders",
+        "itemId": "50753",
+        "pattern": "GET /api/orders/<N> <N> <N>ms",
+        "example": "2026-12-06 20:26:05.411 ERROR [orders] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 100ms",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.005874756Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3600.5851852614633,
+            "linesPerRequest": 0.141921374917531,
+            "serverErrorFraction": 0.1779270155906039
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "orders",
+        "itemId": "50753",
+        "pattern": "Failed to create order <N>: downstream payments responded <N>",
+        "example": "2026-12-06 20:26:05.654 ERROR [orders] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 56160: downstream payments responded 502",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.005874761Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3600.5851852614633,
+            "linesPerRequest": 0.03221698530417534,
+            "serverErrorFraction": 0.1779270155906039
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "orders",
+        "itemId": "50753",
+        "pattern": "POST /api/orders <N> <N>ms",
+        "example": "2026-12-06 20:26:05.654 ERROR [orders] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 34ms",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.005874762Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3600.5851852614633,
+            "linesPerRequest": 0.03221698530417534,
+            "serverErrorFraction": 0.1779270155906039
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "payments",
+        "itemId": "50760",
+        "pattern": "Order <N> read took longer than expected",
+        "example": "2026-12-06 20:21:16.542 WARN  [payments] [a3f84faaf0cab7fb] r.i.t.shop.OrderController - Order 71843 read took longer than expected",
+        "count": 33,
+        "firstSeen": "2026-12-06T20:21:17.002366637Z",
+        "newInWindow": false,
+        "assessment": {
+          "baseline": {
+            "count": 6,
+            "seconds": 600.0,
+            "perMinute": 0.6,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 33,
+            "seconds": 361.061041964,
+            "perMinute": 5.483837273691295,
+            "estimatedRequests": 3610.6104196399992,
+            "linesPerRequest": 0.009139728789485494,
+            "serverErrorFraction": 0.17319373946195962
+          },
+          "baselineSpread": 1.8,
+          "consecutiveMinutes": 3,
+          "strength": "STRONG",
+          "reason": "Устойчивый рост частоты сверх обычного разброса",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "payments",
+        "itemId": "50760",
+        "pattern": "Failed to read order <N>: downstream database responded <N>",
+        "example": "2026-12-06 20:26:05.392 ERROR [payments] [7666617aae52d76b] r.i.t.shop.OrderController - Failed to read order 87033: downstream database responded 500",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.006409713Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3610.6104196399992,
+            "linesPerRequest": 0.14152731549779052,
+            "serverErrorFraction": 0.17319373946195962
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "payments",
+        "itemId": "50760",
+        "pattern": "GET /api/orders/<N> <N> <N>ms",
+        "example": "2026-12-06 20:26:05.393 ERROR [payments] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 502 55ms",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.006409714Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 3610.6104196399992,
+            "linesPerRequest": 0.14152731549779052,
+            "serverErrorFraction": 0.17319373946195962
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "payments",
+        "itemId": "50760",
+        "pattern": "Failed to create order <N>: downstream database responded <N>",
+        "example": "2026-12-06 20:26:05.653 ERROR [payments] [8e84dee0b7fd0d17] r.i.t.shop.OrderController - Failed to create order 89100: downstream database responded 500",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.006409719Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3610.6104196399992,
+            "linesPerRequest": 0.03212753150243386,
+            "serverErrorFraction": 0.17319373946195962
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "payments",
+        "itemId": "50760",
+        "pattern": "POST /api/orders <N> <N>ms",
+        "example": "2026-12-06 20:26:05.653 ERROR [payments] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 502 18ms",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.006409720Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 3610.6104196399992,
+            "linesPerRequest": 0.03212753150243386,
+            "serverErrorFraction": 0.17319373946195962
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "database",
+        "itemId": "50767",
+        "pattern": "GET /api/orders/<N> <N> <N>ms",
+        "example": "2026-12-06 20:26:05.356 ERROR [database] [7666617aae52d76b] ru.itmo.testserver.access - GET /api/orders/87033 500 7ms",
+        "count": 511,
+        "firstSeen": "2026-12-06T20:26:06.005398384Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 511,
+            "seconds": 361.061041964,
+            "perMinute": 84.91638929867429,
+            "estimatedRequests": 6560.7059822407555,
+            "linesPerRequest": 0.07788795922012529,
+            "serverErrorFraction": 0.09994220961619367
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "database",
+        "itemId": "50767",
+        "pattern": "Unhandled exception while processing GET /api/orders/<N>: Connection reset by peer while reading from database",
+        "example": "2026-12-06 20:26:05.557 ERROR [database] [0b32b71fc519df2d] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/47614: Connection reset by peer while reading from database",
+        "count": 141,
+        "firstSeen": "2026-12-06T20:26:06.005398387Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 141,
+            "seconds": 361.061041964,
+            "perMinute": 23.430941078499167,
+            "estimatedRequests": 6560.7059822407555,
+            "linesPerRequest": 0.02149158953040639,
+            "serverErrorFraction": 0.09994220961619367
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "database",
+        "itemId": "50767",
+        "pattern": "Unhandled exception while processing GET /api/orders/<N>: Deadlock detected while updating order status",
+        "example": "2026-12-06 20:26:05.348 ERROR [database] [7666617aae52d76b] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/87033: Deadlock detected while updating order status",
+        "count": 134,
+        "firstSeen": "2026-12-06T20:26:06.005398383Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 134,
+            "seconds": 361.061041964,
+            "perMinute": 22.267702868928286,
+            "estimatedRequests": 6560.7059822407555,
+            "linesPerRequest": 0.020424631184925223,
+            "serverErrorFraction": 0.09994220961619367
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "database",
+        "itemId": "50767",
+        "pattern": "Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto",
+        "example": "2026-12-06 20:26:05.447 ERROR [database] [cf24c3f8b1220c96] r.i.t.chaos.ChaosFilter - Unhandled exception while processing GET /api/orders/44247: NullPointerException in OrderMapper.toDto",
+        "count": 124,
+        "firstSeen": "2026-12-06T20:26:06.005398385Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 124,
+            "seconds": 361.061041964,
+            "perMinute": 20.605933998112743,
+            "estimatedRequests": 6560.7059822407555,
+            "linesPerRequest": 0.018900404977094984,
+            "serverErrorFraction": 0.09994220961619367
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      },
+      {
+        "host": "database",
+        "itemId": "50767",
+        "pattern": "POST /api/orders <N> <N>ms",
+        "example": "2026-12-06 20:26:05.651 ERROR [database] [8e84dee0b7fd0d17] ru.itmo.testserver.access - POST /api/orders 500 0ms",
+        "count": 116,
+        "firstSeen": "2026-12-06T20:26:06.005398390Z",
+        "newInWindow": true,
+        "assessment": {
+          "baseline": {
+            "count": 0,
+            "seconds": 600.0,
+            "perMinute": 0.0,
+            "estimatedRequests": null,
+            "linesPerRequest": null,
+            "serverErrorFraction": null
+          },
+          "observed": {
+            "count": 116,
+            "seconds": 361.061041964,
+            "perMinute": 19.276518901460307,
+            "estimatedRequests": 6560.7059822407555,
+            "linesPerRequest": 0.01768102401083079,
+            "serverErrorFraction": 0.09994220961619367
+          },
+          "baselineSpread": 0.0,
+          "consecutiveMinutes": 2,
+          "strength": "MODERATE",
+          "reason": "Шаблон впервые появился на чистом интервале",
+          "limitation": "Известна только частота во времени: недостаточно данных о запросах"
+        }
+      }
+    ]
+  }
+}

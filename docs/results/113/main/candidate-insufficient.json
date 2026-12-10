@@ -1,0 +1,39 @@
+{
+  "listEntry": {
+    "id": "c4657324-b71c-492a-84e9-91745a3b8b3e",
+    "problemEventId": 19,
+    "triggerName": "Linux: High swap space usage (less than 50% free)",
+    "startedAt": "2026-12-06T20:20:06.790267Z",
+    "analysisStatus": "DONE",
+    "topSuspect": null,
+    "summary": "Недостаточно данных для определения источника. Версия 1."
+  },
+  "detail": {
+    "id": "c4657324-b71c-492a-84e9-91745a3b8b3e",
+    "analysis": {
+      "completedAt": "2026-12-06T20:21:08.291411420Z",
+      "suspects": [
+        {
+          "host": "Zabbix server",
+          "score": 0.1,
+          "firstDeviationAt": "2026-12-06T20:20:06.790267Z",
+          "reasons": [
+            "Хост проблемы; подтверждений в метриках и логах нет"
+          ],
+          "hypothesis": {
+            "location": "INSUFFICIENT_DATA",
+            "target": null,
+            "telemetry": null,
+            "alternatives": []
+          }
+        }
+      ],
+      "deviations": [],
+      "logEvidence": [],
+      "explanation": {
+        "summary": "Недостаточно данных для определения источника. Версия 1.",
+        "generatedBy": "template"
+      }
+    }
+  }
+}
