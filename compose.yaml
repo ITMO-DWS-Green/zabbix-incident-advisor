@@ -64,6 +64,7 @@ services:
     ports: ["8070:8080"]
     volumes:
       - ./zabbix-module/incident-advisor:/usr/share/zabbix/modules/incident-advisor:ro
+      - ./zabbix-module/advisordeviations:/usr/share/zabbix/modules/advisordeviations:ro
       - advisor-admin:/advisor-admin:ro
     depends_on: [zabbix-server]
     healthcheck:
