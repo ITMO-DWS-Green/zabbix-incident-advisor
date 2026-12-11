@@ -1,0 +1,13 @@
+{
+  "protocol": "Fixed before implementation. One vote per case. Score earliest incident by start, then stable ID, and first published analysis separately. Never supply the target to the analyzer.",
+  "hosts": ["quartz", "birch", "cobalt", "linden"],
+  "calls": {"linden": ["quartz", "birch"], "birch": ["cobalt"]},
+  "dependenciesTagged": false,
+  "ingressRps": {"linden": 6, "quartz": 4},
+  "singleFaults": ["CPU_LOAD", "MEMORY_LEAK", "CRASH", "ERRORS_5XX", "ERRORS_4XX", "LATENCY", "LOG_FLOOD", "UNAVAILABLE", "HANG"],
+  "targets": "each host once per single fault",
+  "durationSeconds": 76,
+  "parameters": {"CPU_LOAD": {"intensity": 1}, "MEMORY_LEAK": {"intensity": 2}, "ERRORS_5XX": {"rate": 0.65}, "ERRORS_4XX": {"rate": 0.7}, "LATENCY": {"delayMs": 1300}, "LOG_FLOOD": {"intensity": 15}, "HANG": {"delayMs": 3600}},
+  "doubleFault": ["quartz/ERRORS_4XX", "cobalt/ERRORS_5XX"],
+  "healthyIntervals": 4
+}
