@@ -21,7 +21,9 @@ import ru.itmo.advisor.analysis.explain.TemplateExplanationWriter;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.analysis.metrics.BaselineDeviationDetector;
+import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.EarliestDeviationRanker;
+import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
@@ -149,6 +151,40 @@ class IncidentServiceTest {
                         i -> i.analysis().topSuspect())
                 .containsExactlyInAnyOrder(tuple(List.of(211L, 213L), AnalysisStatus.DONE, "database"),
                         tuple(List.of(212L), AnalysisStatus.DONE, "ledger"));
+    }
+
+    @Test
+    void firstAnswersForTwoChainsIdentifyBothSourcesAcrossBatchesAndRecovery() {
+        var source = new StandSource() {
+            public List<ServiceGraphProvider.HostInfo> hosts() {
+                return List.of(host("edge", "worker"), host("worker"), host("api", "store"), host("store"));
+            }
+
+            List<MetricSeries> metrics(TimeWindow window) {
+                return List.of(sustainedChange("store", "Server errors", window, T0, 1, 50),
+                        sustainedChange("worker", "Client errors", window, T0, 1, 50));
+            }
+        };
+        var analysis = new AnalysisService(incidents, source, new TagServiceGraphProvider(),
+                new RobustDeviationDetector(), new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(),
+                new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(),
+                org.mockito.Mockito.mock(ZabbixWriter.class), props(), Clock.fixed(T0.plusSeconds(60), ZoneOffset.UTC),
+                org.mockito.Mockito.mock(AnalysisCommentDelivery.class));
+        var service = service(Duration.ofSeconds(60), source, analysis);
+        service.onEvents(List.of(problem(221, "worker", "worker: аномальное сочетание метрик", 4),
+                problem(222, "edge", "edge: аномальное сочетание метрик", 4),
+                problem(223, "store", "store: доля 5xx выше 10%", 6)));
+        service.onEvents(List.of(problem(224, "api", "api: новые типы ошибок в логах", 8),
+                problem(225, "api", "api: доля 5xx выше 10%", 10),
+                problem(226, "edge", "edge: доля 5xx выше 10%", 13),
+                problem(227, "worker", "worker: доля 4xx выше 20%", 14)));
+        assertThat(scheduled).hasSize(2).doesNotHaveDuplicates();
+        scheduled.forEach(analysis::analyze);
+        assertThat(incidents.findAll()).extracting(Incident::problemEventIds, i -> i.analysis().topSuspect())
+                .containsExactlyInAnyOrder(tuple(List.of(221L, 222L, 226L, 227L), "worker"),
+                        tuple(List.of(223L, 224L, 225L), "store"));
+        for (long id = 221; id <= 227; id++) service.onEvents(List.of(recovery(id, 80)));
+        assertThat(incidents.findAll()).hasSize(2).allMatch(i -> i.status() == IncidentStatus.RESOLVED);
     }
 
     @Test

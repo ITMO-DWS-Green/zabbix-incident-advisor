@@ -1,0 +1,12 @@
+from,to,group,n,both_right,gained,lost,both_missed
+main,pr,all,36,22,4,0,10
+main,pr,holdout,36,22,4,0,10
+main,pr,CPU_LOAD,4,3,1,0,0
+main,pr,CRASH,4,3,0,0,1
+main,pr,ERRORS_4XX,4,3,1,0,0
+main,pr,ERRORS_5XX,4,3,0,0,1
+main,pr,HANG,4,1,1,0,2
+main,pr,LATENCY,4,1,0,0,3
+main,pr,LOG_FLOOD,4,2,0,0,2
+main,pr,MEMORY_LEAK,4,3,0,0,1
+main,pr,UNAVAILABLE,4,3,1,0,0

@@ -225,7 +225,7 @@ def create_stand_host(service, deps, groupid):
         ("Доля 5xx", "testserver.error_rate", "", "error_fraction", JAVASCRIPT, ratio("serverErrors")),
         ("Доля 4xx", "testserver.client_error_rate", "", "error_fraction", JAVASCRIPT, ratio("clientErrors")),
         ("Средняя задержка", "testserver.latency", "ms", "latency", JSONPATH, "$.stats.avgLatencyMs"),
-        ("Процесс запущен за последние 30 с", "testserver.recent_start", "", None, JAVASCRIPT,
+        ("Процесс запущен за последние 30 с", "testserver.recent_start", "", "recent_start", JAVASCRIPT,
          "return Number(JSON.parse(value).uptimeSeconds < 30);"),
     ]:
         ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=status, units=units,
@@ -234,15 +234,16 @@ def create_stand_host(service, deps, groupid):
 
     prometheus = ensure_item(hostid, items, "testserver.prometheus", "Метрики процесса", HTTP_AGENT, TEXT,
                              url=f"{base}/actuator/prometheus", delay="5s", timeout="3s", history="0")
-    for name, key, units, pattern, transforms in [
-        ("Загрузка CPU процесса", "testserver.cpu", "cores", "process_cpu_time_ns_total\nvalue\n",
+    for name, key, units, metric_kind, pattern, transforms in [
+        ("Загрузка CPU процесса", "testserver.cpu", "cores", "cpu", "process_cpu_time_ns_total\nvalue\n",
          [preprocessing(PER_SECOND, ""), preprocessing(MULTIPLIER, "0.000000001")]),
-        ("Использовано памяти в куче JVM", "testserver.heap", "B", 'jvm_memory_used_bytes{area="heap"}\nfunction\nsum', []),
-        ("Ошибок в логе в секунду", "testserver.log_errors", "eps", 'logback_events_total{level="error"}\nvalue\n',
+        ("Использовано памяти в куче JVM", "testserver.heap", "B", "heap", 'jvm_memory_used_bytes{area="heap"}\nfunction\nsum', []),
+        ("Ошибок в логе в секунду", "testserver.log_errors", "eps", None, 'logback_events_total{level="error"}\nvalue\n',
          [preprocessing(PER_SECOND, "")]),
     ]:
         ensure_item(hostid, items, key, name, DEPENDENT, FLOAT, master_itemid=prometheus, units=units,
-                    tags=MODEL_TAGS, preprocessing=[preprocessing(PROMETHEUS, pattern)] + transforms)
+                    tags=MODEL_TAGS + ([{"tag": "advisor.metric", "value": metric_kind}] if metric_kind else []),
+                    preprocessing=[preprocessing(PROMETHEUS, pattern)] + transforms)
 
     score = ensure_item(hostid, items, ANOMALY_KEY, "Аномальность сервиса", TRAPPER, FLOAT, history="7d",
                         tags=[{"tag": "advisor.output", "value": "anomaly"}])
@@ -258,9 +259,29 @@ def create_stand_host(service, deps, groupid):
         (f"{service}: задержка выше 1 с", f"avg(/{service}/testserver.latency,1m)>1000", 2, "latency"),
         (f"{service}: аномальное сочетание метрик", f"min(/{service}/{ANOMALY_KEY},#2)>4", 2, "anomaly"),
     ]
-    present = {t["description"] for t in call("trigger.get", {"hostids": [hostid], "output": ["description"]})}
+    present = {t["description"]: t["triggerid"] for t in call("trigger.get", {"hostids": [hostid],
+                                                                              "output": ["description", "triggerid"]})}
     missing = [{"description": d, "expression": e, "priority": p, "tags": [{"tag": "service", "value": service}, {"tag": "advisor.signal", "value": signal}]}
                for d, e, p, signal in triggers if d not in present]
+    heap_growth = f"{service}: устойчивый рост занятой кучи JVM"
+    heap = f"/{service}/testserver.heap"
+    # Compare the floor across several scrapes to the prior high-water mark to reject GC sawteeth.
+    prior = f"max({heap},1m:now-30s)"
+    heap_trigger = {
+        "description": heap_growth, "priority": 2,
+        "expression": (f"count({heap},1m:now-30s)>=9 and count({heap},20s)>=4 and {prior}>0 "
+                       f"and min({heap},20s)>1.35*{prior}"),
+        # A flat but still elevated heap must not recover merely because the reference caught up.
+        "recovery_mode": 1, "recovery_expression": (f"count({heap},20s)>=4 and max({heap},20s)<1.10*{prior} "
+                                                   f"and max({heap},20s)<0.90*max({heap},2m:now-20s)"),
+        "tags": [{"tag": "service", "value": service}, {"tag": "advisor.signal", "value": "heap_growth"},
+                 {"tag": "metric", "value": "testserver.heap"}],
+    }
+    if heap_growth in present:
+        call("trigger.update", {"triggerid": present[heap_growth], "expression": heap_trigger["expression"],
+                                "recovery_mode": 1, "recovery_expression": heap_trigger["recovery_expression"]})
+    else:
+        missing.append(heap_trigger)
     if missing:
         call("trigger.create", missing)
     ensure_log_item(hostid, service)

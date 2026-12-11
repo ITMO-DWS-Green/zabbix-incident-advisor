@@ -128,6 +128,33 @@ class GraphWindowMergePolicyTest {
     }
 
     @Test
+    void derivedIndicatorsJoinLocalHttpFailuresButDoNotConnectTwoPossibleCauses() {
+        var client = problem("a", "rate", 0, new Tag("advisor.signal", "client_errors"));
+        var server = problem("b", "failures", 1, new Tag("advisor.signal", "server_errors"));
+        var anomaly = problem("b", "composite", 5, new Tag("advisor.signal", "anomaly"));
+        var novelty = problem("b", "patterns", 8, new Tag("metric", "advisor.log.new_signatures_5m"));
+        var graph = new ServiceGraph(Map.of("a", Set.of("b")));
+        assertThat(group(policy, graph, client, server, novelty, anomaly)).extracting(Incident::problems)
+                .containsExactly(List.of(client), List.of(server, anomaly, novelty));
+        assertThat(group(policy, graph, novelty, anomaly, server, client)).extracting(Incident::problems)
+                .containsExactly(List.of(server, anomaly, novelty), List.of(client));
+        // A caller can return a gateway error when its dependency rejects the request.
+        assertThat(group(policy, new ServiceGraph(Map.of("b", Set.of("a"))), server, client)).hasSize(1);
+        var heap = problem("b", "retained heap", 3, new Tag("advisor.signal", "heap_growth"));
+        assertThat(group(policy, graph, client, heap)).hasSize(2);
+    }
+
+    @Test
+    void activeAndRecoveredInstancesOfTheSameIndicatorRemainSeparate() {
+        var anomaly = problem("a", "composite", 0, new Tag("advisor.signal", "anomaly"));
+        var errors = problem("a", "failures", 2, new Tag("advisor.signal", "server_errors"));
+        var repeat = problem("a", "composite", 11, new Tag("advisor.signal", "anomaly"));
+        assertThat(group(policy, ServiceGraph.empty(), anomaly.recoveredAt(T0.plusSeconds(10)), errors, repeat))
+                .extracting(Incident::problems)
+                .containsExactly(List.of(anomaly.recoveredAt(T0.plusSeconds(10)), errors), List.of(repeat));
+    }
+
+    @Test
     void paraphrasesOnOneHostMergeInEventTimeWithoutAGraph() {
         var noReply = problem("orders", "orders: НЕТ ОТВЕТА больше минуты", 50);
         var unavailable = problem("orders", "orders: сервис недоступен", 0);

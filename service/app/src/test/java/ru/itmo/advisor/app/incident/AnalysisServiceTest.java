@@ -84,6 +84,26 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void zabbixHeapGrowthRemainsEvidenceWhenAdvisorCannotReconstructTheTransition() {
+        var open = incident(46, "worker-7", "retained heap", START);
+        var original = open.problems().getFirst();
+        var measured = open.withProblems(List.of(new Problem(original.eventId(), original.triggerName(),
+                original.severity(), original.hosts(), List.of(new Tag("advisor.signal", "heap_growth")), START, null)));
+        incidents.createIfAbsent(measured);
+        service(new FakeSource() {
+            @Override
+            public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
+                return context(i, new TimeWindow(IncidentFixtures.WINDOW.from(), now),
+                        graph, List.of("worker-7"), List.of(), List.of());
+            }
+        }).analyze(measured.id());
+        var result = incidents.find(measured.id()).orElseThrow().analysis();
+        assertThat(result.deviations()).isEmpty();
+        assertThat(result.topSuspect()).isEqualTo("worker-7");
+        assertThat(result.suspects().getFirst().reasons()).anyMatch(reason -> reason.contains("HEAP_GROWTH"));
+    }
+
+    @Test
     void emptyTelemetryLeavesNoSourceInApiOrComment() {
         var open = incident(45, "gateway", "gateway: доля 5xx выше 10%", START);
         incidents.createIfAbsent(open);
