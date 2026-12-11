@@ -141,21 +141,39 @@ class LiveEvaluationServiceTest {
                     return labels.find(null).stream().filter(label -> label.scenarioId().equals(params.get("scenario")))
                             .map(FaultLabel::faultId).toList();
                 }
-                return labels.find(null).stream().map(FaultLabel::faultId).toList();
+                List<?> incidentIds = (List<?>) params.get("incidents");
+                List<Incident> connected = incidents.findAll().stream().filter(i -> incidentIds.contains(i.id())).toList();
+                return labels.find(null).stream().filter(l -> connected.stream().anyMatch(i -> inWindow(l, i)))
+                        .map(FaultLabel::faultId).toList();
             });
             when(spec.query(String.class)).thenReturn(strings);
             JdbcClient.MappedQuerySpec<UUID> uuids = mock(JdbcClient.MappedQuerySpec.class);
-            when(uuids.list()).thenAnswer(call -> incidents.findAll().stream().map(Incident::id).toList());
+            when(uuids.list()).thenAnswer(call -> {
+                List<?> labelIds = (List<?>) params.get("targets");
+                List<FaultLabel> connected = labels.find(null).stream().filter(l -> labelIds.contains(l.faultId())).toList();
+                return incidents.findAll().stream().filter(i -> connected.stream().anyMatch(l -> inWindow(l, i)))
+                        .map(Incident::id).toList();
+            });
             when(spec.query(UUID.class)).thenReturn(uuids);
             return spec;
         });
-        when(labels.findByIds(any())).thenAnswer(call -> labels.find(null));
-        when(incidents.findByIds(any())).thenAnswer(call -> incidents.findAll());
+        when(labels.findByIds(any())).thenAnswer(call -> {
+            List<?> ids = call.getArgument(0);
+            return labels.find(null).stream().filter(l -> ids.contains(l.faultId())).toList();
+        });
+        when(incidents.findByIds(any())).thenAnswer(call -> {
+            List<?> ids = call.getArgument(0);
+            return incidents.findAll().stream().filter(i -> ids.contains(i.id())).toList();
+        });
         return new LiveEvaluationService(db, labels, incidents, new TimeOverlapEvaluator());
     }
 
+    private static boolean inWindow(FaultLabel label, Incident incident) {
+        return !incident.startedAt().isBefore(label.start()) && incident.startedAt().isBefore(label.end().plusSeconds(120));
+    }
+
     @Test
-    void filtersOnlyAfterFindingAmbiguityAcrossScenariosAndRecountsMetrics() {
+    void filtersAfterMatchingAcrossScenariosAndRecountsMetrics() {
         LiveEvaluationService realService = serviceWithRealEvaluator(7, 5);
         List<FaultLabel> allLabels = List.of(
                 fault("one", "shared", "type", "database", START, Duration.ofSeconds(60)),
@@ -180,9 +198,9 @@ class LiveEvaluationServiceTest {
         EvaluationReport missing = realService.evaluate("unknown");
 
         assertThat(full.faults()).isEqualTo(7);
-        assertThat(full.matched()).isEqualTo(4);
-        assertThat(full.sourceCorrect()).isEqualTo(2);
-        assertThat(full.sourceInTop3()).isEqualTo(3);
+        assertThat(full.matched()).isEqualTo(5);
+        assertThat(full.sourceCorrect()).isEqualTo(3);
+        assertThat(full.sourceInTop3()).isEqualTo(4);
         assertThat(full.meanTimeToAnswer()).isNull();
         assertThat(full.outsideWindowIncidentIds()).isNull();
 
@@ -204,10 +222,10 @@ class LiveEvaluationServiceTest {
         assertThat(filtered.rows().get(0).incidentId()).isNull();
 
         assertThat(other.faults()).isEqualTo(2);
-        assertThat(other.matched()).isEqualTo(1);
-        assertThat(other.sourceCorrect()).isEqualTo(1);
-        assertThat(other.sourceInTop3()).isEqualTo(1);
-        assertThat(other.rows()).extracting(Row::matchStatus).containsExactly(MatchStatus.AMBIGUOUS, MatchStatus.MATCHED);
+        assertThat(other.matched()).isEqualTo(2);
+        assertThat(other.sourceCorrect()).isEqualTo(2);
+        assertThat(other.sourceInTop3()).isEqualTo(2);
+        assertThat(other.rows()).extracting(Row::matchStatus).containsExactly(MatchStatus.MATCHED, MatchStatus.MATCHED);
         assertThat(other.meanTimeToAnswer()).isNull();
         assertThat(other.outsideWindowIncidentIds()).isNull();
 
@@ -222,7 +240,7 @@ class LiveEvaluationServiceTest {
     }
 
     @Test
-    void filtersTimeObservationsWithoutChangingCrossScenarioAmbiguity() {
+    void filtersTimeObservationsAfterMatchingAcrossScenarios() {
         LiveEvaluationService realService = serviceWithRealEvaluator(5, 4);
         List<FaultLabel> allLabels = List.of(
                 fault("one", "shared", "type", "database", START, Duration.ofSeconds(60)),
@@ -241,17 +259,39 @@ class LiveEvaluationServiceTest {
         EvaluationReport one = realService.evaluate("one");
         EvaluationReport two = realService.evaluate("two");
         EvaluationReport unknown = realService.evaluate("unknown");
-        assertThat(full.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(40));
-        assertThat(full.timeToAnswerObservations()).isEqualTo(2);
+        assertThat(full.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(95).dividedBy(3));
+        assertThat(full.timeToAnswerObservations()).isEqualTo(3);
         assertThat(one.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(20));
         assertThat(one.timeToAnswerObservations()).isEqualTo(1);
         assertThat(one.matched()).isEqualTo(2);
         assertThat(one.rows().get(0).matchStatus()).isEqualTo(MatchStatus.AMBIGUOUS);
-        assertThat(two.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(60));
-        assertThat(two.timeToAnswerObservations()).isEqualTo(1);
-        assertThat(two.rows().get(0).matchStatus()).isEqualTo(MatchStatus.AMBIGUOUS);
+        assertThat(two.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(75).dividedBy(2));
+        assertThat(two.timeToAnswerObservations()).isEqualTo(2);
+        assertThat(two.rows().get(0).matchStatus()).isEqualTo(MatchStatus.MATCHED);
         assertThat(unknown.meanTimeToAnswer()).isNull();
         assertThat(unknown.timeToAnswerObservations()).isZero();
+    }
+
+    @Test
+    void findsAlternateIncidentsThroughAllConnectedScenarios() {
+        LiveEvaluationService realService = serviceWithRealEvaluator(3, 3);
+        when(labels.find(null)).thenReturn(List.of(
+                fault("chosen", "first", "type", "db", START, Duration.ofSeconds(5)),
+                fault("other", "second", "type", "db", START.plusSeconds(10), Duration.ofSeconds(160)),
+                fault("another", "third", "type", "db", START.plusSeconds(140), Duration.ofSeconds(110))));
+        Incident first = analyzedIncident(1, START.plusSeconds(15), "db");
+        Incident second = analyzedIncident(2, START.plusSeconds(150), "db");
+        Incident third = analyzedIncident(3, START.plusSeconds(300), "db");
+        when(incidents.findAll()).thenReturn(List.of(first, second, third));
+
+        var full = realService.evaluate(null);
+        var filtered = realService.evaluate("chosen");
+
+        assertThat(full.matched()).isEqualTo(3);
+        assertThat(filtered.rows()).containsExactly(full.rows().getFirst());
+        assertThat(filtered.rows().getFirst().incidentId()).isEqualTo(first.id().toString());
+        assertThat(filtered.rows().getFirst().triggerBaseline().incidentId()).isEqualTo(first.id().toString());
+        verify(incidents).findByIds(List.of(first.id(), second.id(), third.id()));
     }
 
     @Test
