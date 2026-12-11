@@ -17,6 +17,7 @@ import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.domain.model.CallObservation;
 import ru.itmo.advisor.domain.model.CallObservation.Kind;
 import ru.itmo.advisor.domain.model.CallObservation.Quality;
+import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
@@ -180,6 +181,12 @@ final class DependencyEvidence {
         });
         if (byTarget.isEmpty() && deviations.isEmpty()) {
             if (logs.stream().noneMatch(LogEvidence::supportsRanking)) {
+                // A local Zabbix heap trigger has already evaluated a sustained change in its own metric history.
+                var local = Diagnosis.from(direct);
+                if (local.kind() == Diagnosis.Kind.SERVICE && context.incident().problems().stream().anyMatch(p ->
+                        ProblemSignal.of(p) == ProblemSignal.HEAP_GROWTH && p.hostNames().contains(local.source())
+                                && !p.startedAt().isAfter(context.window().to())
+                                && !p.startedAt().isAfter(context.incident().startedAt().plus(CONCURRENT)))) return direct;
                 if (context.episode() != null && !context.episode().metricAssessments().isEmpty()) {
                     return List.of();
                 }
