@@ -1,33 +1,31 @@
 package ru.itmo.advisor.analysis.explain;
 
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
-import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.AnswerKind;
-import ru.itmo.advisor.domain.model.Explanation;
+import ru.itmo.advisor.domain.model.Diagnosis;
 import ru.itmo.advisor.domain.model.EpisodeAnalysis;
+import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
-import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricAssessment;
+import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.LlmClient;
 
-/**
- * Идея 3, образец: собирает факты в текст по шаблону. Если LLM включена — просит её
- * переписать те же факты понятнее, не добавляя новых.
- *
- * <p>TODO идея 3: промпт, формат ссылок на графики и строки, проверка, что LLM не выдумала фактов.
- */
+/** Формирует объяснение из фактов разбора. LLM может выбрать доказательство для краткого вывода. */
 public class TemplateExplanationWriter implements ExplanationWriter {
 
+    private static final Logger LOG = System.getLogger(TemplateExplanationWriter.class.getName());
     private static final String SYSTEM = """
-            Ты помогаешь дежурному инженеру. Перепиши факты о сбое коротко и по-русски.
-            Используй только переданные факты, ничего не добавляй. Первая фраза — локализация сбоя или указание, что данных недостаточно.
-            Сохраняй различие между гипотезой о сервисе и гипотезой о пути вызова.
+            Выбери из списка доказательство, которое лучше всего обосновывает указанный вероятный источник сбоя.
+            Ответь только номером одного из предложенных вариантов. Не добавляй факты, пояснения и разметку.
             """;
 
     private final LlmClient llm;
@@ -39,29 +37,80 @@ public class TemplateExplanationWriter implements ExplanationWriter {
     @Override
     public Explanation write(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,
                              List<LogEvidence> logs) {
-        String facts = facts(context, suspects, deviations, logs);
         var diagnosis = Diagnosis.from(suspects);
         String reasons = suspects.isEmpty() ? "" : " " + String.join("; ", suspects.getFirst().reasons());
+        boolean singleSource = diagnosis.kind() == Diagnosis.Kind.SERVICE;
         String summary = switch (diagnosis.kind()) {
             case INSUFFICIENT_DATA -> suspects.isEmpty()
                     ? noSource(context.episode())
                     : "Недостаточно данных для локализации сбоя." + reasons;
             case ALTERNATIVES -> "Равносильные гипотезы: " + String.join(", ", diagnosis.alternatives()) + ".";
             case PATH -> "Гипотеза — путь " + diagnosis.alternatives().getFirst() + "." + reasons;
-            case SERVICE -> "Вероятный источник — " + diagnosis.source() + "." + reasons;
+            case SERVICE -> sourceSummary(diagnosis.source()) + reasons;
         };
         if (!suspects.isEmpty() && suspects.stream().allMatch(s -> s.hypothesis() == null)) {
-            summary = summary(suspects);
+            AnswerKind answer = AnswerKind.classify(suspects);
+            summary = legacySummary(suspects, answer);
+            singleSource = singleSource && answer == AnswerKind.SINGLE_SOURCE;
         }
-        String intervals = episodeDetails(context.episode());
         String revision = context.episode() == null ? "" : " Версия " + context.episode().revision() + ".";
-        if (diagnosis.kind() == Diagnosis.Kind.INSUFFICIENT_DATA || !llm.enabled()) {
-            return new Explanation(summary + revision, facts + intervals, "template");
+        String details = facts(context, suspects, deviations, logs) + episodeDetails(context.episode());
+        var template = new Explanation(summary + revision, details, "template");
+        if (!singleSource || !llm.enabled()) {
+            return template;
+        }
+
+        List<String> options = evidenceOptions(suspects.getFirst(), deviations, logs);
+        if (options.isEmpty()) {
+            return template;
+        }
+        String sourceSummary = sourceSummary(diagnosis.source());
+        var prompt = new StringBuilder(sourceSummary).append("\nДоказательства:\n");
+        for (int i = 0; i < options.size(); i++) {
+            prompt.append(i + 1).append(") ").append(options.get(i)).append('\n');
         }
         Set<String> sensitive = new HashSet<>(context.scope());
-        var response = llm.complete(LlmClient.Request.of("explain", SYSTEM, facts, sensitive));
-        String visibleSummary = diagnosis.kind() == Diagnosis.Kind.SERVICE ? firstSentences(response.text()) : summary;
-        return new Explanation(visibleSummary + revision, response.text() + intervals, response.model());
+        sensitive.addAll(context.incident().hostNames());
+        suspects.forEach(s -> sensitive.add(s.host()));
+        var request = LlmClient.Request.of("explain", SYSTEM, prompt.toString(), sensitive);
+
+        LlmClient.Response response;
+        try {
+            response = llm.complete(request);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Объяснение сформировано по шаблону после ошибки LLM: {0}",
+                    e.getClass().getSimpleName());
+            return template;
+        }
+        if (response == null || response.text() == null || response.text().isBlank()) {
+            LOG.log(Level.WARNING, "Объяснение сформировано по шаблону после пустого ответа LLM");
+            return template;
+        }
+        String selection = response.text().strip();
+        for (int i = 0; i < options.size(); i++) {
+            if (selection.equals(Integer.toString(i + 1))) {
+                return new Explanation(sourceSummary + " " + options.get(i) + revision, details, response.model());
+            }
+        }
+        LOG.log(Level.WARNING, "Объяснение сформировано по шаблону: LLM не вернула номер из списка");
+        return template;
+    }
+
+    private static List<String> evidenceOptions(Suspect source, List<MetricDeviation> deviations, List<LogEvidence> logs) {
+        List<String> options = new ArrayList<>(3);
+        source.reasons().stream().filter(reason -> !reason.isBlank()).findFirst().ifPresent(options::add);
+        deviations.stream().filter(d -> source.host().equals(d.host())).findFirst().ifPresent(d -> {
+            String units = d.units() == null || d.units().isBlank() ? "" : " " + d.units();
+            options.add("Метрика «" + d.metric() + "»: обычно " + d.expected() + units + ", стало " + d.actual() + units);
+        });
+        logs.stream().filter(l -> source.host().equals(l.host())).filter(LogEvidence::supportsRanking)
+                .filter(l -> l.pattern() != null && !l.pattern().isBlank()).findFirst()
+                .ifPresent(l -> options.add("Число строк в журнале по шаблону «" + l.pattern() + "»: " + l.count()));
+        options.replaceAll(text -> {
+            String line = text.strip().replaceAll("\\R\\s*", " ");
+            return line.matches(".*[.!?]") ? line : line + ".";
+        });
+        return options;
     }
 
     private static String noSource(EpisodeAnalysis episode) {
@@ -98,20 +147,21 @@ public class TemplateExplanationWriter implements ExplanationWriter {
     }
 
     /** Первая фраза объяснения зависит от машинного вида ответа, а не только от наличия списка. */
-    private static String summary(List<Suspect> suspects) {
-        if (suspects.isEmpty()) {
-            return "Недостаточно данных для определения источника.";
-        }
-        return switch (AnswerKind.classify(suspects)) {
-            case SINGLE_SOURCE -> "Вероятный источник — " + suspects.get(0).host() + ". "
-                    + String.join("; ", suspects.get(0).reasons());
+    private static String legacySummary(List<Suspect> suspects, AnswerKind answer) {
+        return switch (answer) {
+            case SINGLE_SOURCE -> sourceSummary(suspects.getFirst().host()) + " "
+                    + String.join("; ", suspects.getFirst().reasons());
             case MULTIPLE_HYPOTHESES -> "Несколько версий источника: "
                     + suspects.stream()
-                            .filter(s -> s.score() >= suspects.get(0).score() - AnswerKind.ALTERNATIVE_DELTA)
+                            .filter(s -> s.score() >= suspects.getFirst().score() - AnswerKind.ALTERNATIVE_DELTA)
                             .map(Suspect::host)
                             .collect(Collectors.joining(", ")) + ".";
             case INSUFFICIENT_DATA -> "Источник не определён: недостаточно данных для уверенного ответа.";
         };
+    }
+
+    private static String sourceSummary(String host) {
+        return "Вероятный источник — " + host + ".";
     }
 
     private static String facts(IncidentContext context, List<Suspect> suspects, List<MetricDeviation> deviations,
@@ -157,10 +207,5 @@ public class TemplateExplanationWriter implements ExplanationWriter {
         if (p.linesPerRequest() != null) value += ", %.3f строк/запрос".formatted(p.linesPerRequest());
         if (p.serverErrorFraction() != null) value += ", %.2f%% запросов с 5xx".formatted(100 * p.serverErrorFraction());
         return value;
-    }
-
-    private static String firstSentences(String text) {
-        String[] parts = text.split("(?<=[.!?])\\s+");
-        return String.join(" ", List.of(parts).subList(0, Math.min(2, parts.length)));
     }
 }

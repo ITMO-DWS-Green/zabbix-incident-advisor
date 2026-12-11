@@ -1,6 +1,7 @@
 package ru.itmo.advisor.app.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -47,8 +48,13 @@ import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
 import ru.itmo.advisor.domain.port.ExplanationWriter;
+import ru.itmo.advisor.domain.port.LlmClient;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
+import ru.itmo.advisor.llm.AuditSink;
+import ru.itmo.advisor.llm.AuditingLlmClient;
+import ru.itmo.advisor.llm.LlmException;
+import ru.itmo.advisor.llm.MaskingLlmClient;
 import ru.itmo.advisor.llm.StubLlmClient;
 
 /**
@@ -80,6 +86,41 @@ class AnalysisServiceTest {
         assertThat(analyzed.analysis().deviations().get(0).startedAt()).isEqualTo(CascadeFixture.FAULT_START);
         assertThat(comments).singleElement().asString()
                 .startsWith(AnalysisService.COMMENT_PREFIX).contains("database");
+    }
+
+    @Test
+    void savesAnalysisAndPublishesTemplateWhenLlmFails() {
+        Incident incident = incident(42, "gateway", "gateway: доля 5xx выше 10%", START);
+        incidents.createIfAbsent(incident);
+        LlmClient model = mock(LlmClient.class);
+        when(model.enabled()).thenReturn(true);
+        when(model.complete(any())).thenThrow(new LlmException("LLM ответила HTTP 503"));
+        List<AuditSink.Entry> audit = new ArrayList<>();
+        var client = new MaskingLlmClient(new AuditingLlmClient(model, audit::add));
+        var writer = new TemplateExplanationWriter(client);
+
+        service(new FakeSource(), Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC), writer, () -> { })
+                .analyze(incident.id());
+
+        Incident analyzed = incidents.find(incident.id()).orElseThrow();
+        assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
+        assertThat(analyzed.analysisError()).isNull();
+        var result = analyzed.analysis();
+        assertThat(result.topSuspect()).isEqualTo("database");
+        assertThat(result.suspects()).extracting(Suspect::host).contains("database");
+        assertThat(result.deviations()).extracting(MetricDeviation::host).containsExactly("database", "orders", "gateway");
+        assertThat(result.logEvidence()).anySatisfy(log -> {
+            assertThat(log.host()).isEqualTo("database");
+            assertThat(log.example()).contains("Deadlock detected");
+        });
+        assertThat(result.explanation().generatedBy()).isEqualTo("template");
+        assertThat(result.explanation().summary()).contains("database");
+        assertThat(comments).containsExactly(AnalysisService.COMMENT_PREFIX + result.explanation().summary());
+        assertThat(audit).singleElement().satisfies(entry -> {
+            assertThat(entry.purpose()).isEqualTo("explain");
+            assertThat(entry.error()).contains("HTTP 503");
+            assertThat(entry.request()).contains("HOST_").doesNotContain("database");
+        });
     }
 
     @Test
@@ -338,7 +379,7 @@ class AnalysisServiceTest {
             time.updateAndGet(t -> t.plusSeconds(7));
             return invocation.callRealMethod();
         }).when(incidents).saveAnalysis(org.mockito.ArgumentMatchers.eq(incident.id()),
-                org.mockito.ArgumentMatchers.any());
+                any());
         ContextSource source = new FakeSource() {
             @Override
             public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
