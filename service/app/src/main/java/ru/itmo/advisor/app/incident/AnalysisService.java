@@ -51,13 +51,14 @@ public class AnalysisService {
     private final ExplanationWriter writer;
     private final CauseSymptomPolicy causes;
     private final ZabbixWriter zabbix;
+    private final AnalysisCommentDelivery comments;
     private final AdvisorProperties props;
     private final Clock clock;
 
     public AnalysisService(IncidentRepository incidents, ContextSource source, ServiceGraphProvider graphs,
                            MetricDeviationDetector detector, LogEvidenceExtractor logExtractor, SuspectRanker ranker,
                            ExplanationWriter writer, CauseSymptomPolicy causes, ZabbixWriter zabbix,
-                           AdvisorProperties props, Clock clock) {
+                           AdvisorProperties props, Clock clock, AnalysisCommentDelivery comments) {
         this.incidents = incidents;
         this.source = source;
         this.graphs = graphs;
@@ -69,6 +70,7 @@ public class AnalysisService {
         this.zabbix = zabbix;
         this.props = props;
         this.clock = clock;
+        this.comments = comments;
     }
 
     public void analyze(UUID incidentId) {
@@ -76,7 +78,6 @@ public class AnalysisService {
         if (incident == null) {
             return;
         }
-        AnalysisResult result;
         try {
             Instant now = clock.instant();
             boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
@@ -104,9 +105,10 @@ public class AnalysisService {
             Instant completedAt = clock.instant();
             AnalysisResult previous = incident.analysis();
             Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
-            result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
+            var result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
                     completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
-            if (!incidents.saveAnalysis(incidentId, result)) return;
+            String comment = props.zabbix().comment() && explanation != null ? explanation.summary() : null;
+            if (!incidents.saveAnalysis(incidentId, result, comment)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
         } catch (RuntimeException e) {
@@ -114,12 +116,16 @@ public class AnalysisService {
             incidents.saveFailure(incidentId, incident.revision(), e.getClass().getSimpleName() + ": " + e.getMessage());
             return;
         }
-        afterAnalysis(incident, result);
+        afterAnalysis(incident);
     }
 
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */
-    private void afterAnalysis(Incident incident, AnalysisResult result) {
-        incident.problemEventIds().forEach(eventId -> comment(eventId, result));
+    private void afterAnalysis(Incident incident) {
+        try {
+            comments.deliver(incident.id());
+        } catch (RuntimeException e) {
+            LOG.warn("Доставка комментариев инцидента {} отложена: {}", incident.id(), e.getMessage());
+        }
         try {
             causes.causeOf(incident, incidents.findOpen()).ifPresent(cause -> {
                 zabbix.markSymptom(incident.problemEventId(), cause);
@@ -130,14 +136,4 @@ public class AnalysisService {
         }
     }
 
-    private void comment(long eventId, AnalysisResult result) {
-        if (!props.zabbix().comment() || result.explanation() == null) {
-            return;
-        }
-        try {
-            zabbix.comment(eventId, COMMENT_PREFIX + result.explanation().summary());
-        } catch (RuntimeException e) {
-            LOG.warn("Комментарий к проблеме {} не записан: {}", eventId, e.getMessage());
-        }
-    }
 }
