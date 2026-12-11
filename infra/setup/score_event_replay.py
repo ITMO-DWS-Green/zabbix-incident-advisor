@@ -2,6 +2,8 @@
 import argparse
 import csv
 import json
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -16,10 +18,13 @@ def load_results(folder):
 
 
 def instant_key(value):
-    # All captures are UTC. Preserve nanoseconds and order the whole second before its fractional part.
-    stamp = value.removesuffix("Z").removesuffix("+00:00")
-    second, _, fraction = stamp.partition(".")
-    return second, fraction.ljust(9, "0")
+    # PostgreSQL may serialize its session offset. datetime keeps six digits but JVM timestamps have nine.
+    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        raise ValueError(f"Missing UTC offset: {value}")
+    fraction = re.search(r"T\d{2}:\d{2}:\d{2}\.(\d{1,9})", value)
+    nanos = int(fraction.group(1).ljust(9, "0")) if fraction else 0
+    return timestamp.astimezone(timezone.utc).replace(microsecond=0), nanos
 
 
 def answers(incidents, expected, event_count):
