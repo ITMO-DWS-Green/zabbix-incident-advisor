@@ -9,6 +9,8 @@
 | `pr` | Сборка PR `d8cb5da` на тех же событиях, метриках, логах и границах наблюдения, что и `main` |
 | `full` | Кандидат на той же истории с дополнительными PROBLEM/OK, вычисленными по выражениям нового Zabbix-триггера кучи. Эта колонка моделирует срабатывание Zabbix. Сам разбор выполняет собранный Java-код |
 
+После включения [PR №151](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/pull/151) выполнено повторное сравнение `main@99a5b66` и сборки PR `8f1d706`. Обе версии заново обработали 164 архивных сценария и 41 сценарий [новой топологии](holdout-results/README.md). Покейсные таблицы, сводки и числа парных выигрышей и потерь совпали с первым воспроизведением.
+
 ## Результат сборки `d8cb5da`
 
 | Показатель | Исходный живой стенд | Парный main | PR, те же события | PR с моделью нового триггера |
@@ -50,7 +52,7 @@ tar -xzf "$ROOT/output/event-replay-147/input.tar.gz" -C "$RUN/input"
 # Если нужен новый экспорт из исходных БД, вместо распаковки архива:
 # python3 infra/setup/capture_event_replay.py "$CAMPAIGN" "$RUN/input"
 
-git archive 17616ae service | tar -xf - -C "$RUN/base"
+git archive 99a5b66 service | tar -xf - -C "$RUN/base"
 TEST_SRC="service/app/src/test/java/ru/itmo/advisor/app/incident"
 cp "$TEST_SRC/EventTimelineReplayTest.java" "$TEST_SRC/RecordedZabbixApi.java" "$RUN/base/$TEST_SRC/"
 python3 docs/evaluation/147/with_heap_events.py "$RUN/input" "$RUN/full-input"
