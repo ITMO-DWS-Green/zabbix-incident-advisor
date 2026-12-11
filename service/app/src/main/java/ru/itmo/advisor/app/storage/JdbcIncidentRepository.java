@@ -256,10 +256,18 @@ public class JdbcIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public boolean saveAnalysis(UUID id, AnalysisResult result) {
-        return jdbc.sql("UPDATE incident SET analysis = CAST(:a AS jsonb), analysis_status = 'DONE', analysis_error = NULL, "
+    @Transactional
+    public boolean saveAnalysis(UUID id, AnalysisResult result, String comment) {
+        int saved = jdbc.sql("UPDATE incident SET analysis = CAST(:a AS jsonb), analysis_status = 'DONE', analysis_error = NULL, "
                         + "updated_at = now() WHERE id = :id AND revision = :revision AND analysis_status = 'RUNNING'")
-                .param("a", write(result)).param("id", id).param("revision", result.episode().revision()).update() == 1;
+                .param("a", write(result)).param("id", id).param("revision", result.episode().revision()).update();
+        if (saved == 1 && comment != null) {
+            jdbc.sql("""
+                    INSERT INTO analysis_comment (incident_id, event_id, body)
+                    SELECT incident_id, event_id, :body FROM incident_problem WHERE incident_id = :id
+                    """).param("body", comment).param("id", id).update();
+        }
+        return saved == 1;
     }
 
     @Override

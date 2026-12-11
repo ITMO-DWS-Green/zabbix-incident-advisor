@@ -477,7 +477,7 @@ class IncidentServiceTest {
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 new BaselineDeviationDetector(), new PatternLogEvidenceExtractor(), new EarliestDeviationRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(), writer, props(),
-                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC));
+                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer));
     }
 
     private static AdvisorProperties props() {

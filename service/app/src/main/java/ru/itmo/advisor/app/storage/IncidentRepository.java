@@ -70,7 +70,8 @@ public interface IncidentRepository {
 
     boolean requeueInterruptedAnalysis(UUID id);
 
-    boolean saveAnalysis(UUID id, AnalysisResult result);
+    /** Сохраняет актуальный результат и ставит комментарий к каждой проблеме в очередь, если текст задан. */
+    boolean saveAnalysis(UUID id, AnalysisResult result, String comment);
 
     void saveFailure(UUID id, long revision, String error);
 }
