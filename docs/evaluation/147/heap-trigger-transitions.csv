@@ -1,0 +1,17 @@
+case,host,open_seconds_after_injection,close_seconds_after_injection
+current-0-memory_leak,database,31,116
+current-1-memory_leak,gateway,33,118
+current-2-memory_leak,orders,33,
+current-3-memory_leak,payments,35,130
+reverse-0-memory_leak,database,31,116
+reverse-1-memory_leak,gateway,45,110
+reverse-2-memory_leak,orders,51,
+reverse-3-memory_leak,payments,28,98
+fan-in-0-memory_leak,database,38,
+fan-in-1-memory_leak,gateway,45,150
+fan-in-2-memory_leak,orders,26,96
+fan-in-3-memory_leak,payments,28,113
+split-0-memory_leak,database,43,78
+split-1-memory_leak,gateway,25,100
+split-2-memory_leak,orders,29,149
+split-3-memory_leak,payments,43,88
