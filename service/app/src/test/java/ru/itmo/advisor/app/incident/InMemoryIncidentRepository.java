@@ -158,7 +158,7 @@ class InMemoryIncidentRepository implements IncidentRepository {
     }
 
     @Override
-    public boolean saveAnalysis(UUID id, AnalysisResult r) {
+    public boolean saveAnalysis(UUID id, AnalysisResult r, String comment) {
         Incident i = byId.get(id);
         if (i.revision() != r.episode().revision() || i.analysisStatus() != AnalysisStatus.RUNNING) return false;
         byId.put(id, with(i, AnalysisStatus.DONE, r, null));

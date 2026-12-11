@@ -168,7 +168,8 @@ class IncidentServiceTest {
         var analysis = new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 new RobustDeviationDetector(), new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(),
-                org.mockito.Mockito.mock(ZabbixWriter.class), props(), Clock.fixed(T0.plusSeconds(60), ZoneOffset.UTC));
+                org.mockito.Mockito.mock(ZabbixWriter.class), props(), Clock.fixed(T0.plusSeconds(60), ZoneOffset.UTC),
+                org.mockito.Mockito.mock(AnalysisCommentDelivery.class));
         var service = service(Duration.ofSeconds(60), source, analysis);
         service.onEvents(List.of(problem(221, "worker", "worker: аномальное сочетание метрик", 4),
                 problem(222, "edge", "edge: аномальное сочетание метрик", 4),
@@ -512,7 +513,7 @@ class IncidentServiceTest {
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 new BaselineDeviationDetector(), new PatternLogEvidenceExtractor(), new EarliestDeviationRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(), writer, props(),
-                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC));
+                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer));
     }
 
     private static AdvisorProperties props() {

@@ -211,7 +211,8 @@ class AnalysisSchedulerTest {
         var analysis = new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 context -> List.of(), mock(LogEvidenceExtractor.class),
                 mock(SuspectRanker.class), (context, suspects, deviations, logs) -> new Explanation("5xx", "", "test"),
-                mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC));
+                mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC),
+                AnalysisServiceTest.immediateDelivery(incidents, zabbix));
         return new AnalysisScheduler(analysis, incidents, locks, Duration.ofSeconds(60), executor);
     }
 

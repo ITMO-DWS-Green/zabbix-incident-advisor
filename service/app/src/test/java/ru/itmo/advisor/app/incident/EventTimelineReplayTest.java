@@ -106,7 +106,7 @@ class EventTimelineReplayTest {
         var analysis = new AnalysisService(repository, source, provider, new RobustDeviationDetector(),
                 new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(),
                 new TemplateExplanationWriter(mock(LlmClient.class)), new NoCauseSymptomPolicy(),
-                mock(ZabbixWriter.class), properties, clock);
+                mock(ZabbixWriter.class), properties, clock, mock(AnalysisCommentDelivery.class));
         var events = new TreeMap<Instant, List<ZabbixEvent>>();
         capture.events().forEach(e -> events.computeIfAbsent(e.time(), t -> new ArrayList<>()).add(e));
         var first = new HashMap<UUID, Answer>();

@@ -97,7 +97,8 @@ class CapturedDiagnosticReplayTest {
             for (Entry entry : c.incidents().stream().sorted(Comparator.comparing(Entry::cutoff)).toList()) {
                 Incident incident = entry.incident();
                 var service = new AnalysisService(repository, source, graphProvider, detector, logs, ranker, writer,
-                        new NoCauseSymptomPolicy(), zabbixWriter, props, Clock.fixed(entry.cutoff(), ZoneOffset.UTC));
+                        new NoCauseSymptomPolicy(), zabbixWriter, props, Clock.fixed(entry.cutoff(), ZoneOffset.UTC),
+                        mock(AnalysisCommentDelivery.class));
                 service.analyze(incident.id());
                 var analyzed = repository.find(incident.id()).orElseThrow();
                 assertThat(analyzed.analysisStatus()).as("%s %s: %s", input.name(), c.id(), analyzed.analysisError())

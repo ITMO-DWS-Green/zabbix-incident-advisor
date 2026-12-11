@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.analysis.evaluation.TimeOverlapEvaluator;
@@ -358,7 +359,7 @@ class AnalysisServiceTest {
             time.updateAndGet(t -> t.plusSeconds(7));
             return invocation.callRealMethod();
         }).when(incidents).saveAnalysis(org.mockito.ArgumentMatchers.eq(incident.id()),
-                org.mockito.ArgumentMatchers.any());
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
         ContextSource source = new FakeSource() {
             @Override
             public IncidentContext load(Incident i, ServiceGraph graph, Instant now) {
@@ -429,7 +430,22 @@ class AnalysisServiceTest {
         };
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(), new RobustDeviationDetector(),
                 new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(), explanationWriter,
-                new NoCauseSymptomPolicy(), writer, new AdvisorProperties(null, null, null, null, null, null), clock);
+                new NoCauseSymptomPolicy(), writer, new AdvisorProperties(null, null, null, null, null, null), clock,
+                immediateDelivery(incidents, writer));
+    }
+
+    static AnalysisCommentDelivery immediateDelivery(InMemoryIncidentRepository incidents, ZabbixWriter writer) {
+        AnalysisCommentDelivery delivery = mock(AnalysisCommentDelivery.class);
+        doAnswer(call -> {
+            UUID id = call.getArgument(0);
+            Incident incident = incidents.find(id).orElseThrow();
+            if (incident.analysis().explanation() != null) {
+                incident.problemEventIds().forEach(eventId -> writer.comment(eventId,
+                        AnalysisService.COMMENT_PREFIX + incident.analysis().explanation().summary()));
+            }
+            return null;
+        }).when(delivery).deliver(org.mockito.ArgumentMatchers.any());
+        return delivery;
     }
 
     /** gateway → orders → database; задержка database выросла раньше, чем ошибки у остальных. */
