@@ -124,7 +124,7 @@ final class DependencyEvidence {
         var candidates = new ArrayList<>(direct);
         byTarget.forEach((target, failures) -> {
             var simultaneous = failures.stream().map(pivot -> failures.stream()
-                            .filter(c -> overlaps(pivot, c) && !c.firstSeen().isAfter(pivot.firstSeen()))
+                            .filter(c -> pivot.overlaps(c, CONCURRENT) && !c.firstSeen().isAfter(pivot.firstSeen()))
                             .toList())
                     .max(Comparator.comparingLong(group -> group.stream().map(CallObservation::caller).distinct().count()))
                     .orElseThrow();
@@ -133,7 +133,7 @@ final class DependencyEvidence {
             if (!usable && callers.size() < 2) return;
             var success = calls.stream().filter(c -> c.kind() == Kind.SUCCESS && c.targets().size() == 1
                             && c.targets().getFirst().host().equals(target)
-                            && simultaneous.stream().anyMatch(f -> overlaps(f, c)))
+                            && simultaneous.stream().anyMatch(f -> f.overlaps(c, CONCURRENT)))
                     .map(CallObservation::caller).filter(c -> !callers.contains(c)).distinct().sorted().toList();
             Instant onset = simultaneous.stream().map(CallObservation::firstSeen).min(Comparator.naturalOrder()).orElseThrow();
             boolean directSignal = deviations.stream().anyMatch(d -> d.host().equals(target) && context.supportsFailure(d))
@@ -204,11 +204,6 @@ final class DependencyEvidence {
         candidates.sort(Comparator.comparingDouble(Suspect::score).reversed()
                 .thenComparing(Suspect::firstDeviationAt).thenComparing(Suspect::host));
         return List.copyOf(candidates);
-    }
-
-    private static boolean overlaps(CallObservation a, CallObservation b) {
-        return !a.firstSeen().isAfter(b.lastSeen().plus(CONCURRENT))
-                && !b.firstSeen().isAfter(a.lastSeen().plus(CONCURRENT));
     }
 
     private static boolean failure(Kind kind) {

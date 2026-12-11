@@ -3,6 +3,7 @@ package ru.itmo.advisor.analysis.ranking;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -65,15 +66,18 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
                 .toList();
         List<Incident> matches = possible.stream()
                 .filter(i -> i.problems().stream().anyMatch(problem::sameSignal)).toList();
-        if (matches.isEmpty() && !possible.isEmpty()) {
+        if (!matches.isEmpty()) return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+        possible = possible.stream().filter(i -> i.problems().stream()
+                .noneMatch(p -> independentLocalSignals(problem, p, graph))).toList();
+        if (!possible.isEmpty()) {
             double[] embedding = EMBEDDINGS.embed(problem);
             if (embedding.length > 0) {
                 matches = possible.stream().filter(i -> sameSymptom(problem, embedding, i)).toList();
             }
         }
         if (matches.isEmpty()) {
-            matches = possible.stream().filter(i -> i.problems().stream()
-                    .anyMatch(p -> sameLocalOutage(p, problem))).toList();
+            matches = possible.stream().filter(i -> withinWindow(i.startedAt(), problem.startedAt())
+                    && i.problems().stream().anyMatch(p -> sameLocalEpisode(p, problem))).toList();
         }
         if (matches.isEmpty()) {
             matches = possible.stream().filter(i -> cascade(problem, i, graph) || lateCause(problem, i, graph)).toList();
@@ -81,13 +85,49 @@ public class GraphWindowMergePolicy implements IncidentMergePolicy {
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
     }
 
-    private boolean sameLocalOutage(Problem a, Problem b) {
+    private boolean sameLocalEpisode(Problem a, Problem b) {
+        if (!overlap(a, b) || !withinWindow(a.startedAt(), b.startedAt())
+                || a.hostNames().stream().noneMatch(b.hostNames()::contains)) return false;
         var left = ProblemSignal.of(a);
         var right = ProblemSignal.of(b);
-        boolean outage = (left == ProblemSignal.DOWN && outageSymptom(right))
+        if (indicator(a)) return right != ProblemSignal.OTHER || indicator(b);
+        if (indicator(b)) return left != ProblemSignal.OTHER;
+        return (left == ProblemSignal.DOWN && outageSymptom(right))
                 || (right == ProblemSignal.DOWN && outageSymptom(left));
-        return outage && a.hostNames().stream().anyMatch(b.hostNames()::contains)
-                && overlap(a, b) && Duration.between(a.startedAt(), b.startedAt()).abs().compareTo(window) <= 0;
+    }
+
+    /** These derived triggers summarize measurements already collected for the same host. */
+    private static boolean indicator(Problem p) {
+        return p.tag("advisor.signal").map(t -> "anomaly".equals(t.value())).orElse(false)
+                || p.tag("metric").map(t -> "advisor.log.new_signatures_5m".equals(t.value())).orElse(false)
+                || p.triggerName().endsWith(": аномальное сочетание метрик")
+                || p.triggerName().endsWith(": новые типы ошибок в логах");
+    }
+
+    /** A caller's 4xx does not explain a dependency's 5xx. Retained heap on another host is also local evidence. */
+    private static boolean independentLocalSignals(Problem a, Problem b, ServiceGraph graph) {
+        if (!overlap(a, b)) return false;
+        var left = ProblemSignal.of(a);
+        var right = ProblemSignal.of(b);
+        if (left == ProblemSignal.HEAP_GROWTH || right == ProblemSignal.HEAP_GROWTH) {
+            var other = left == ProblemSignal.HEAP_GROWTH ? right : left;
+            return (other == ProblemSignal.HEAP_GROWTH || other == ProblemSignal.CLIENT_ERRORS)
+                    && Collections.disjoint(a.hostNames(), b.hostNames());
+        }
+        if (left == ProblemSignal.CLIENT_ERRORS && right == ProblemSignal.SERVER_ERRORS)
+            return callerRejectsRequests(a, b, graph);
+        if (right == ProblemSignal.CLIENT_ERRORS && left == ProblemSignal.SERVER_ERRORS)
+            return callerRejectsRequests(b, a, graph);
+        return false;
+    }
+
+    private static boolean callerRejectsRequests(Problem client, Problem server, ServiceGraph graph) {
+        for (String from : client.hostNames()) {
+            for (String to : server.hostNames()) {
+                if (!from.equals(to) && dependsOn(graph, from, to) && !dependsOn(graph, to, from)) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean outageSymptom(ProblemSignal signal) {

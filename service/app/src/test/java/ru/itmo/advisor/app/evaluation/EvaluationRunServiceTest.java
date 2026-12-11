@@ -58,7 +58,7 @@ class EvaluationRunServiceTest {
                 new EvaluationRunRepository.ProblemRow(id, FROM.plusSeconds(10), "[\"db\"]")));
         EvaluationRun run = service.create(FROM, TO);
         assertThat(run.id()).isNotNull();
-        assertThat(run.algorithmVersion()).isEqualTo("advisor-diagnosis-v1");
+        assertThat(run.algorithmVersion()).isEqualTo(ru.itmo.advisor.app.incident.AnalysisService.ALGORITHM_VERSION);
         assertThat(run.getAlgorithmVersions()).isEmpty();
         assertThat(run.scope()).isEqualTo("window_approximation");
         assertThat(run.labels()).hasSize(2);

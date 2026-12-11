@@ -19,6 +19,7 @@ import ru.itmo.advisor.domain.model.CallObservation;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogSeries;
 import ru.itmo.advisor.domain.model.MetricSeries;
+import ru.itmo.advisor.domain.model.MonitoredItem;
 import ru.itmo.advisor.domain.model.Suspect;
 import ru.itmo.advisor.domain.model.Tag;
 import ru.itmo.advisor.domain.model.TimeWindow;
@@ -65,6 +66,27 @@ class DependencyEvidenceTest {
     }
 
     @Test
+    void successfulSecondCallerKeepsConcurrentServerErrorsOnThePath() {
+        var replay = replay(List.of(DB, ORDERS, PAYMENTS), List.of(),
+                series("orders", "ERROR downstream db.internal responded 503", 20),
+                series("payments", "INFO downstream db.internal responded 200", 1));
+        var latency = new MetricSeries(new MonitoredItem("lat", "orders", "Latency", "request.time", 0, "ms", List.of()),
+                sustainedChange("orders", "Latency", WINDOW, START, 10, 300).points());
+        assertThat(replay.withTelemetry(List.of(latency), replay.context.logs()).rank())
+                .noneMatch(s -> s.host().equals("database"))
+                .anyMatch(s -> s.hypothesis() != null && s.hypothesis().location() == Suspect.Location.PATH);
+    }
+
+    @Test
+    void laterLatencyDoesNotCorroborateAnEarlierDownstreamFailure() {
+        var replay = replay(List.of(DB, ORDERS), List.of(), series("orders", "ERROR downstream db.internal responded 503", 20));
+        var latency = new MetricSeries(new MonitoredItem("lat", "orders", "Latency", "request.time", 0, "ms", List.of()),
+                sustainedChange("orders", "Latency", WINDOW, START.plusSeconds(180), 10, 300).points());
+        assertThat(replay.withTelemetry(List.of(latency), replay.context.logs()).rank())
+                .noneMatch(s -> s.host().equals("database"));
+    }
+
+    @Test
     void shortCleanBaselineNeedsTwoIndependentClients() {
         var clients = List.of(DB, ORDERS, PAYMENTS);
         var first = shortBaseline("orders");
@@ -97,6 +119,27 @@ class DependencyEvidenceTest {
         assertThat(result.calls()).allSatisfy(c -> assertThat(c.targets()).extracting(CallObservation.Target::host)
                 .containsExactly("database", "replica"));
         assertThat(result.rank()).allMatch(s -> s.hypothesis().location() == Suspect.Location.INSUFFICIENT_DATA);
+    }
+
+    @Test
+    void inboundResourceNameDoesNotImplicatePeerButAnOutboundServerResponseDoes() {
+        for (var pair : List.of(List.of("gateway", "orders"), List.of("orders", "gateway"))) {
+            String caller = pair.getFirst(), peer = pair.getLast();
+            var hosts = List.of(new HostInfo(caller, caller, List.of(new Tag("depends_on", peer)), List.of()),
+                    new HostInfo(peer, peer, List.of(), List.of()));
+            var metric = new MetricSeries(new MonitoredItem(caller + "-latency", caller, "Latency", "request.time",
+                    0, "ms", List.of()), sustainedChange(caller, "Latency", WINDOW, START, 10, 300).points());
+            var inbound = replay(hosts, List.of(), series(caller, "ERROR GET /api/" + peer + "/42 status 500", 20));
+            assertThat(inbound.calls()).isEmpty();
+            assertThat(inbound.withTelemetry(List.of(metric), inbound.context.logs()).rank())
+                    .noneMatch(s -> peer.equals(s.host()));
+            var outbound = replay(hosts, List.of(), series(caller, "ERROR downstream " + peer + " responded 500", 20));
+            assertThat(outbound.withTelemetry(List.of(metric), outbound.context.logs()).rank())
+                    .anySatisfy(s -> {
+                        assertThat(s.host()).isEqualTo(peer);
+                        assertThat(s.reasons()).anyMatch(r -> r.contains("5xx") && r.contains(caller));
+                    });
+        }
     }
 
     @Test
@@ -192,7 +235,7 @@ class DependencyEvidenceTest {
         List<Suspect> rank() {
             var deviations = new RobustDeviationDetector().detect(context);
             var logs = new PatternLogEvidenceExtractor().extract(context);
-            var direct = new GraphEvidenceRanker().rank(context, deviations, logs);
+            var direct = new GraphEvidenceRanker().rank(context, deviations, logs, calls());
             return DependencyEvidence.localize(context, deviations, logs, calls(), direct);
         }
     }

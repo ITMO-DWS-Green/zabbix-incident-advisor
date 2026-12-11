@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import ru.itmo.advisor.domain.model.CallObservation;
 import ru.itmo.advisor.domain.model.IncidentContext;
 import ru.itmo.advisor.domain.model.LogEvidence;
 import ru.itmo.advisor.domain.model.MetricDeviation;
@@ -39,6 +41,12 @@ public final class GraphEvidenceRanker implements SuspectRanker {
 
     @Override
     public List<Suspect> rank(IncidentContext context, List<MetricDeviation> deviations, List<LogEvidence> logs) {
+        return rank(context, deviations, logs, List.of());
+    }
+
+    @Override
+    public List<Suspect> rank(IncidentContext context, List<MetricDeviation> deviations, List<LogEvidence> logs,
+                              List<CallObservation> calls) {
         Set<String> scope = new HashSet<>(context.scope());
         scope.addAll(context.incident().hostNames());
         var problems = context.incident().problems();
@@ -61,6 +69,12 @@ public final class GraphEvidenceRanker implements SuspectRanker {
         for (MetricDeviation d : deviations) {
             if (scope.contains(d.host()) && inEpisode(context, d) && context.metricKind(d).supportsFailure(d.expected(), d.actual())
                     && Double.isFinite(d.score()) && d.score() > 0) {
+                if (context.metricKind(d).localResource()) {
+                    var component = context.graph().neighbourhood(d.host(), Integer.MAX_VALUE);
+                    boolean followsIncident = problems.stream().anyMatch(p -> p.hostNames().stream().anyMatch(component::contains)
+                            && d.startedAt().isAfter(p.startedAt().plus(CLOCK_TOLERANCE)));
+                    if (followsIncident) continue;
+                }
                 Evidence e = evidence.computeIfAbsent(d.host(), k -> new Evidence());
                 e.metrics.add(d);
                 e.observeOnset(d.startedAt());
@@ -74,13 +88,28 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                 // An existing pattern's first line does not date its increase in frequency.
                 Instant onset = log.newInWindow() ? log.firstSeen() : context.incident().startedAt();
                 e.observeOnset(onset);
-                // Молчащая зависимость (#111): лог зависимого прямо называет её — косвенное доказательство.
-                for (String dependency : context.graph().dependencies(log.host())) {
-                    if (!dependency.equals(log.host()) && mentions(log, dependency)) {
-                        evidence.computeIfAbsent(dependency, k -> new Evidence()).addIndirect(log, onset);
-                    }
-                }
             }
+        }
+        // A server error returned by a known peer and a measured failure at its caller are distinct observations.
+        for (CallObservation call : calls) {
+            Evidence caller = evidence.get(call.caller());
+            if (caller == null || !call.independentEdge()
+                    || call.kind() != CallObservation.Kind.SERVER_ERROR || call.quality() != CallObservation.Quality.CORROBORATING
+                    || call.targets().size() != 1) continue;
+            String target = call.targets().getFirst().host();
+            if (!scope.contains(target) || target.equals(call.caller())) continue;
+            boolean responseMetric = caller.metrics.stream().anyMatch(d -> switch (context.metricKind(d)) {
+                case ERROR_FRACTION, ERROR_PERCENT, LATENCY -> !d.startedAt().isBefore(call.firstSeen().minus(CLOCK_TOLERANCE))
+                        && !d.startedAt().isAfter(call.lastSeen().plus(CLOCK_TOLERANCE));
+                default -> false;
+            });
+            boolean otherSucceeded = calls.stream().anyMatch(other -> other.kind() == CallObservation.Kind.SUCCESS
+                    && !other.caller().equals(call.caller()) && other.targets().size() == 1
+                    && target.equals(other.targets().getFirst().host()) && call.overlaps(other, CLOCK_TOLERANCE));
+            if (!responseMetric || otherSucceeded) continue;
+            Evidence peer = evidence.computeIfAbsent(target, k -> new Evidence());
+            peer.observers.add(call.caller());
+            peer.observeOnset(call.firstSeen());
         }
         if (evidence.isEmpty()) {
             return insufficient(context, "Хост проблемы; подтверждений в метриках и логах нет");
@@ -96,7 +125,8 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                 default -> false;
             });
             boolean independentMetricAndLog = !e.metrics.isEmpty() && e.logs.stream().anyMatch(LogEvidence::newInWindow);
-            if (!e.triggers.isEmpty() || errorRate || independentMetricAndLog) localEvidence.add(host);
+            if (!e.triggers.isEmpty() || errorRate || independentMetricAndLog
+                    || e.metrics.stream().anyMatch(d -> context.metricKind(d).localResource())) localEvidence.add(host);
         });
         List<Suspect> result = new ArrayList<>();
         evidence.forEach((host, e) -> {
@@ -111,7 +141,14 @@ public final class GraphEvidenceRanker implements SuspectRanker {
             double strength = e.metrics.stream().mapToDouble(d -> d.score() / (d.score() + 3.5)
                     * weight(votes, ReviewCalibration.metricKey(d))).max().orElse(0);
             double trigger = e.triggers.stream().mapToDouble(GraphEvidenceRanker::triggerStrength).max().orElse(0);
-            double logWeight = java.util.stream.Stream.concat(e.logs.stream(), e.indirectLogs.stream()).mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
+            // A simultaneous change of the same resource in a peer is not specific to this source.
+            var resource = e.metrics.stream().filter(d -> context.metricKind(d).localResource())
+                    .filter(d -> evidence.entrySet().stream().filter(entry -> !host.equals(entry.getKey()) && component.contains(entry.getKey()))
+                            .flatMap(entry -> entry.getValue().metrics.stream()).noneMatch(peer ->
+                                    context.metricKind(peer) == context.metricKind(d)
+                                    && Duration.between(peer.startedAt(), d.startedAt()).abs().compareTo(CLOCK_TOLERANCE) <= 0))
+                    .max(Comparator.comparingDouble(MetricDeviation::score));
+            double logWeight = e.logs.stream().mapToDouble(l -> Math.min(1, Math.log1p(l.count()) / Math.log(101))
                     * (l.newInWindow() ? 1 : 0.5) * weight(votes, ReviewCalibration.logKey(l))).max().orElse(0);
             List<String> explained = new ArrayList<>(), causes = new ArrayList<>();
             evidence.forEach((other, o) -> {
@@ -125,8 +162,9 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                         && hostDepends && !otherDepends && !o.recentOnsetFor(e).isAfter(e.latestOnset.plus(CLOCK_TOLERANCE))) causes.add(other);
             });
             double topology = (double) explained.size() / (explained.size() + 1);
+            double local = resource.isPresent() ? Math.max(trigger, 0.45) : trigger;
             double score = Math.max(0, Math.min(1, 0.25 * timing + 0.20 * strength + 0.15 * logWeight
-                    + trigger + 0.32 * topology - (causes.isEmpty() ? 0 : typedComponent ? 0.32 : 0.20)));
+                    + local + 0.32 * topology - (causes.isEmpty() || resource.isPresent() ? 0 : typedComponent ? 0.32 : 0.20)));
             List<String> reasons = new ArrayList<>();
             reasons.add(e.first.equals(earliest) ? "Первые признаки сбоя в своей группе связей: " + e.first
                     : "Первые признаки сбоя: " + e.first);
@@ -137,6 +175,14 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                             .thenComparing(MetricDeviation::itemId)).limit(3)
                     .forEach(d -> reasons.add(d.metric() + ": " + number(d.expected()) + " → " + number(d.actual())
                             + " " + d.units() + "; сила отклонения " + number(d.score())));
+            resource.ifPresent(d -> {
+                var first = problems.stream().min(Comparator.comparing(Problem::startedAt).thenComparingLong(Problem::eventId));
+                String firstEvent = first.filter(p -> !p.hostNames().contains(host))
+                        .map(p -> ". Первое событие " + p.eventId() + " зарегистрировано на " + String.join(", ", p.hostNames()))
+                        .orElse("");
+                reasons.add("Локальный признак на " + host + ": " + d.metric() + " в " + d.startedAt()
+                        + " (" + number(d.expected()) + " → " + number(d.actual()) + " " + d.units() + ")" + firstEvent);
+            });
             if (!explained.isEmpty()) reasons.add("От сервиса зависят " + String.join(", ", explained)
                     + "; направление связей и время новых признаков согласуются с распространением сбоя");
             if (!causes.isEmpty()) reasons.add("Возможный симптом сбоя зависимости: " + String.join(", ", causes));
@@ -148,8 +194,8 @@ public final class GraphEvidenceRanker implements SuspectRanker {
                     || e.logs.stream().anyMatch(l -> weight(votes, ReviewCalibration.logKey(l)) < 1)) {
                 reasons.add("Вес повторяющихся признаков снижен по прошлым оценкам инженеров");
             }
-            e.indirectLogs.stream().sorted(Comparator.comparingInt(LogEvidence::count).reversed())
-                    .forEach(l -> reasons.add("Косвенное указание в логах " + l.host() + ": " + shortText(l.pattern())));
+            if (!e.observers.isEmpty()) reasons.add("Ответ 5xx на исходящий вызов подтверждён клиентами"
+                    + " с локальным отклонением метрики: " + String.join(", ", e.observers));
             result.add(new Suspect(host, score, e.first, reasons));
         });
         result.sort(Comparator.comparingDouble(Suspect::score).reversed()
@@ -159,7 +205,7 @@ public final class GraphEvidenceRanker implements SuspectRanker {
 
     private static double triggerStrength(Problem problem) {
         return switch (ProblemSignal.of(problem)) {
-            case DOWN -> 0.37;
+            case DOWN, HEAP_GROWTH -> 0.37;
             case CLIENT_ERRORS -> 0.28;
             case SERVER_ERRORS, LATENCY -> 0.23;
             case NO_DATA, OTHER -> 0;
@@ -199,22 +245,12 @@ public final class GraphEvidenceRanker implements SuspectRanker {
     private static String number(double n) { return String.format(java.util.Locale.ROOT, "%.3g", n); }
     private static String shortText(String text) { return text.length() > 160 ? text.substring(0, 157) + "..." : text; }
 
-    /** Упоминает ли доказательство в логе имя сервиса как отдельное слово. */
-    private static boolean mentions(LogEvidence log, String host) {
-        return containsWord(log.pattern(), host) || containsWord(log.example(), host);
-    }
-
-    private static boolean containsWord(String text, String word) {
-        return text != null && java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(word) + "\\b")
-                .matcher(text).find();
-    }
-
     private static final class Evidence {
         private Instant first;
         private Instant latestOnset;
         private final List<MetricDeviation> metrics = new ArrayList<>();
         private final List<LogEvidence> logs = new ArrayList<>();
-        private final List<LogEvidence> indirectLogs = new ArrayList<>();
+        private final Set<String> observers = new TreeSet<>();
 
         private void observeOnset(Instant onset) {
             first = earlier(first, onset);
@@ -228,10 +264,5 @@ public final class GraphEvidenceRanker implements SuspectRanker {
         }
 
         private final List<Problem> triggers = new ArrayList<>();
-
-        private void addIndirect(LogEvidence log, Instant onset) {
-            indirectLogs.add(log);
-            observeOnset(onset);
-        }
     }
 }

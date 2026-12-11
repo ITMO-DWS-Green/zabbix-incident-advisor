@@ -39,7 +39,7 @@ public class AnalysisService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
     /** Increment when the diagnosis pipeline changes. */
-    public static final String ALGORITHM_VERSION = "advisor-diagnosis-v1";
+    public static final String ALGORITHM_VERSION = "advisor-diagnosis-v2";
     public static final String COMMENT_PREFIX = "[incident-advisor] ";
 
     private final IncidentRepository incidents;
@@ -97,7 +97,7 @@ public class AnalysisService {
             List<LogEvidence> logs = logExtractor.extract(context);
             var calls = DependencyEvidence.observe(context, catalog, logs);
             List<Suspect> suspects = DependencyEvidence.localize(context, deviations, logs, calls,
-                    ranker.rank(context, deviations, logs));
+                    ranker.rank(context, deviations, logs, calls));
             Explanation explanation = writer.write(context, suspects, deviations, logs);
             // Время готовности разбора, а не его последующей публикации в Zabbix.
             var graphSnapshot = graphs.withMetricCandidates(graph, deviations);

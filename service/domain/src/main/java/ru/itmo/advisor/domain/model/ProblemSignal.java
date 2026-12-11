@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** Trigger type supplied by the installation. Legacy defaults recognise the shipped trigger descriptions. */
 public enum ProblemSignal {
-    DOWN, NO_DATA, SERVER_ERRORS, CLIENT_ERRORS, LATENCY, OTHER;
+    DOWN, NO_DATA, SERVER_ERRORS, CLIENT_ERRORS, LATENCY, HEAP_GROWTH, OTHER;
 
     public static ProblemSignal of(Problem problem) {
         var tag = problem.tag("advisor.signal");
@@ -15,6 +15,7 @@ public enum ProblemSignal {
                 case "server_errors" -> SERVER_ERRORS;
                 case "client_errors" -> CLIENT_ERRORS;
                 case "latency" -> LATENCY;
+                case "heap_growth" -> HEAP_GROWTH;
                 default -> OTHER;
             };
         }
