@@ -16,9 +16,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -47,7 +49,14 @@ class AnalysisCommentDeliveryIntegrationTest {
     @Autowired TransactionTemplate transactions;
     @Autowired AdvisorProperties properties;
     @Autowired JdbcClient jdbc;
+    @Autowired TaskScheduler taskScheduler;
+    @Autowired @Qualifier("analysisCommentScheduler") TaskScheduler commentScheduler;
     @MockitoBean ZabbixApi zabbix;
+
+    @Test
+    void commentsUseSeparateScheduler() {
+        assertThat(commentScheduler).isNotSameAs(taskScheduler);
+    }
 
     @Test
     void retriesFromPostgresWithoutReanalysisAndPublishesForLateProblem() {

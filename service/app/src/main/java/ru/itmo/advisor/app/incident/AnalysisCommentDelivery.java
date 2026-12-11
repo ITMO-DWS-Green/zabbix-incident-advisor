@@ -33,7 +33,8 @@ public class AnalysisCommentDelivery {
     }
 
     @Scheduled(fixedDelayString = "${advisor.comments.poll-interval:5000}",
-            initialDelayString = "${advisor.comments.poll-interval:5000}")
+            initialDelayString = "${advisor.comments.poll-interval:5000}",
+            scheduler = "analysisCommentScheduler")
     public void retryDue() {
         deliver(null);
     }
