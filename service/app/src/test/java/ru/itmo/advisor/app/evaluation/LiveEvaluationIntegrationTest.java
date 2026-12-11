@@ -237,6 +237,35 @@ class LiveEvaluationIntegrationTest {
     }
 
     @Test
+    void selectedReportIncludesAlternativesFromTheWholeOverlapChain() {
+        jdbc.sql("""
+                INSERT INTO fault_label VALUES
+                  ('first', 'chosen', 't', 'db', '2024-01-01 00:00:00+00', '2024-01-01 00:00:05+00'),
+                  ('second', 'other', 't', 'db', '2024-01-01 00:00:10+00', '2024-01-01 00:02:50+00'),
+                  ('third', 'another', 't', 'db', '2024-01-01 00:02:20+00', '2024-01-01 00:04:10+00')
+                """).update();
+        jdbc.sql("""
+                INSERT INTO incident (id, problem_event_id, trigger_name, severity, hosts, tags, started_at,
+                                      status, analysis_status, analysis)
+                VALUES ('00000000-0000-0000-0000-000000000001', 1, 'first', 1, '[]', '[]',
+                        '2024-01-01 00:00:15+00', 'OPEN', 'DONE', '{}'),
+                       ('00000000-0000-0000-0000-000000000002', 2, 'second', 1, '[]', '[]',
+                        '2024-01-01 00:02:30+00', 'OPEN', 'DONE', '{}'),
+                       ('00000000-0000-0000-0000-000000000003', 3, 'third', 1, '[]', '[]',
+                        '2024-01-01 00:05:00+00', 'OPEN', 'DONE', '{}')
+                """).update();
+
+        EvaluationReport full = service.evaluate(null);
+        EvaluationReport selected = service.evaluate("chosen");
+
+        assertThat(full.matched()).isEqualTo(3);
+        assertThat(selected.rows()).containsExactly(full.rows().getFirst());
+        assertThat(selected.rows().getFirst().incidentId()).isEqualTo("00000000-0000-0000-0000-000000000001");
+        assertThat(selected.rows().getFirst().triggerBaseline().incidentId())
+                .isEqualTo(selected.rows().getFirst().incidentId());
+    }
+
+    @Test
     void selectedScenarioIgnoresOverLimitAndMalformedUnrelatedHistory() {
         jdbc.sql("""
                 INSERT INTO fault_label VALUES ('target', 'chosen', 't', 'db', '2024-01-01', '2024-01-01 00:01:00')

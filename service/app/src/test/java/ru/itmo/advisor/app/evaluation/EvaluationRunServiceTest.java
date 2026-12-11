@@ -42,7 +42,7 @@ class EvaluationRunServiceTest {
     }
 
     @Test
-    void capturesAllScenariosAmbiguityOutsideAndOnlyMinimalFields() throws Exception {
+    void capturesCrossScenarioMatchingOutsideIncidentsAndOnlyMinimalFields() throws Exception {
         UUID id = UUID.randomUUID();
         UUID outside = UUID.randomUUID();
         when(repository.incidentCount(FROM, TO)).thenReturn(2);
@@ -59,11 +59,15 @@ class EvaluationRunServiceTest {
         EvaluationRun run = service.create(FROM, TO);
         assertThat(run.id()).isNotNull();
         assertThat(run.algorithmVersion()).isEqualTo("advisor-diagnosis-v1");
+        assertThat(run.methodologyVersion()).isEqualTo("time-overlap-v3");
         assertThat(run.getAlgorithmVersions()).isEmpty();
         assertThat(run.scope()).isEqualTo("window_approximation");
         assertThat(run.labels()).hasSize(2);
-        assertThat(run.report().rows()).allMatch(row -> row.matchStatus() == MatchStatus.AMBIGUOUS);
+        assertThat(run.report().matched()).isEqualTo(1);
+        assertThat(run.report().rows()).extracting(row -> row.matchStatus())
+                .containsExactly(MatchStatus.AMBIGUOUS, MatchStatus.MATCHED);
         assertThat(run.report().outsideWindowIncidentIds()).containsExactly(outside.toString());
+        assertThat(run.getScenarioMetrics().get("scenario-b").advisor().detected()).isEqualTo(1);
         verify(repository).insert(run);
         String payload = json.writeValueAsString(run);
         assertThat(payload).doesNotContain("logEvidence", "explanation", "analysisError", "triggerName", "reasons");

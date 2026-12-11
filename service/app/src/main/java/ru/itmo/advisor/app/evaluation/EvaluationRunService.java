@@ -31,7 +31,7 @@ import ru.itmo.advisor.domain.port.QualityEvaluator;
 @Service
 public class EvaluationRunService {
     public static final String SCOPE = "window_approximation";
-    public static final String METHODOLOGY = "time-overlap-v2";
+    public static final String METHODOLOGY = "time-overlap-v3";
     public static final int SCHEMA_VERSION = 1;
     public static final int MAX_LABELS = 1000;
     public static final int MAX_INCIDENTS = 1000;
