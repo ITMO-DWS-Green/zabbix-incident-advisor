@@ -415,11 +415,19 @@ def check_cascade(token, ui, item_id):
         except Exception:  # noqa: BLE001 — заглушка ещё не получила сообщение
             return None
         messages = [json.loads(l) for l in lines.splitlines() if l.strip()]
-        hits = [m for m in messages if PREFIX in m.get("body", {}).get("text", "")
-                and str(m["body"].get("chat_id")) == str(SOURCE_TEAM_CHAT)]
-        return hits if hits else None
+        event_ids = {str(p["eventId"]) for p in card["problems"]}
+        hits = []
+        for message in messages:
+            body = message["body"]
+            text = body.get("text", "")
+            event = re.search(r"&amp;eventid=(\d+)", text)
+            if event and event[1] in event_ids:
+                hits.append(body)
+        return hits
 
-    wait("разбор пришёл в Telegram-чат команды источника", notified, 180)
+    hits = wait("разбор пришёл в Telegram-чат команды источника", notified, 180)
+    assert {str(m["chat_id"]) for m in hits} == {SOURCE_TEAM_CHAT}, "разбор ушёл в чужой чат"
+    assert all("Вероятный источник: database" in m["text"] for m in hits)
     print(f"  разбор доставлен в чат команды data ({SOURCE_TEAM_CHAT})")
 
     def log_evidence():

@@ -1,6 +1,10 @@
 package ru.itmo.advisor.app.incident;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -34,9 +38,11 @@ import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.FeedbackRepository;
 import ru.itmo.advisor.domain.fixtures.CascadeFixture;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
+import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.CallObservation;
 import ru.itmo.advisor.domain.model.Diagnosis;
+import ru.itmo.advisor.domain.model.Explanation;
 import ru.itmo.advisor.domain.model.GraphSnapshot;
 import ru.itmo.advisor.domain.model.Incident;
 import ru.itmo.advisor.domain.model.IncidentContext;
@@ -53,6 +59,7 @@ import ru.itmo.advisor.domain.port.ExplanationWriter;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
 import ru.itmo.advisor.llm.StubLlmClient;
+import ru.itmo.advisor.zabbix.ZabbixApi;
 
 /**
  * Конвейер на подделках: каскад «database тормозит → orders и gateway ошибаются».
@@ -75,6 +82,11 @@ class AnalysisServiceTest {
         Incident analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
         assertThat(analyzed.analysis().topSuspect()).isEqualTo("database");
+        assertThat(AnalysisService.analysisComment(analyzed, analyzed.analysis()))
+                .doesNotContain("[source:");
+        var sourceIncident = incident(43, "database", "database: доля 5xx выше 10%", START);
+        assertThat(AnalysisService.analysisComment(sourceIncident, analyzed.analysis()))
+                .startsWith("[source:database:43] ").contains("→");
         assertThat(analyzed.analysis().deviations()).filteredOn(d -> d.host().equals("database"))
                 .singleElement().satisfies(d -> assertThat(d.startedAt()).isEqualTo(START.minusSeconds(240)));
         assertThat(analyzed.analysis().suspects().getFirst().reasons())
@@ -85,6 +97,30 @@ class AnalysisServiceTest {
         assertThat(analyzed.analysis().deviations().get(0).startedAt()).isEqualTo(CascadeFixture.FAULT_START);
         assertThat(comments).singleElement().asString()
                 .startsWith(AnalysisService.COMMENT_PREFIX).contains("database");
+    }
+
+    @Test
+    void longSummaryKeepsRoutingAndEvidenceThroughZabbixComment() {
+        var incident = incident(43, "database", "5xx", START);
+        var metrics = List.of(
+                new MetricDeviation("database", "1", "latency", "ms", 100, 500, START, 5),
+                new MetricDeviation("database", "2", "x".repeat(2000), "s", 200, 600, START, 4),
+                new MetricDeviation("database", "3", "errors", "rpm", 300, 700, START, 3));
+        var result = new AnalysisResult(START, List.of("database"),
+                List.of(new Suspect("database", 1, START, List.of())), metrics, List.of(),
+                new Explanation("🔥".repeat(2000), "", "template"));
+        String marker = AnalysisCommentDelivery.marker(UUID.randomUUID());
+        String message = marker + AnalysisService.analysisComment(incident, result);
+        assertThat(message).startsWith(marker + "[source:database:43] 🔥")
+                .contains("…\n• latency: 100 → 500 ms", "200 → 600 s")
+                .endsWith("errors: 300 → 700 rpm");
+        assertThat(message.length()).isBetween(1999, 2000);
+        assertThat(message.codePoints().anyMatch(c -> c >= 0xD800 && c <= 0xDFFF)).isFalse();
+
+        var api = spy(new ZabbixApi(null));
+        org.mockito.Mockito.doNothing().when(api).acknowledge(eq("43"), anyInt(), anyString(), isNull());
+        api.comment("43", message);
+        org.mockito.Mockito.verify(api).acknowledge(eq("43"), anyInt(), eq(message), isNull());
     }
 
     @Test

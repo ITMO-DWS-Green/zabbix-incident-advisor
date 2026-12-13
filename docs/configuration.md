@@ -19,9 +19,14 @@
 | `ADVISOR_LLM_API_KEY` | — | ключ провайдера; для локальной Ollama можно оставить пустым |
 | `ADVISOR_UI_TOKEN` | `dev-ui-token` | секрет между модулем интерфейса и сервисом |
 | `ADVISOR_CONNECTOR_TOKEN` | `dev-connector-token` | токен, с которым приходит коннектор Zabbix |
-| `TELEGRAM_BOT_TOKEN` | — | токен бота для оповещения о разборе; задаётся контейнеру `setup`, в репозитории не хранится. Без него тип оповещения создаётся выключенным |
-| `TELEGRAM_API_URL` | `https://api.telegram.org/bot` | куда вебхук шлёт сообщения; на стенде — заглушка `http://telegram-stub:8080/bot` |
-| `TELEGRAM_CHAT_IDS` | — | id групповых чатов команд: `platform:-1001,orders:-1002,…`. Незаданная команда получает id-заглушку |
+| `ZABBIX_USER` | `Admin` | пользователь Zabbix для входа контейнера `setup` |
+| `ZABBIX_PASSWORD` | `zabbix` | действующий пароль для `setup`. Переменная не меняет пароль в Zabbix |
+| `TELEGRAM_BOT_TOKEN` | — | токен отдельного бота для разбора инцидентов |
+| `TELEGRAM_API_URL` | `http://telegram-stub:8080/bot` | для реальной доставки укажите `https://api.telegram.org/bot` |
+| `TELEGRAM_CHAT_IDS` | — | для Telegram нужны четыре разные группы. Заглушка использует свои тестовые ID |
+| `ZABBIX_PUBLIC_URL` | `http://localhost:8070` | базовый адрес интерфейса Zabbix для ссылки в сообщении |
+
+[Настройка бота и проверка доставки в группы команд](telegram.md)
 
 При включённом `ADVISOR_ZABBIX_COMMENT` Advisor сохраняет готовый разбор и очередь комментариев
 ко всем его проблемам в одной транзакции. При сбое Zabbix статус разбора остаётся `DONE`. Фоновая
