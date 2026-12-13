@@ -1,0 +1,32 @@
+import os
+import unittest
+from unittest.mock import patch
+
+import setup
+
+
+class TelegramSetupTest(unittest.TestCase):
+    @patch.object(setup, "STUB", True)
+    def test_stub_ignores_real_chat_ids(self):
+        with patch.dict(os.environ, TELEGRAM_CHAT_IDS="data:-9876"):
+            self.assertEqual(setup.parse_chat_ids()["data"], "-1004")
+
+    @patch.object(setup, "STUB", False)
+    @patch.object(setup, "TELEGRAM_TOKEN", "fake")
+    @patch.object(setup, "TELEGRAM_API_URL", "https://api.telegram.org/bot")
+    def test_only_distinct_groups_in_live_mode(self):
+        base = "platform:-1,orders:-2,payments:-3"
+        for suffix in ("", ",data:-1", ",data:4", ",data:-4,data:-5", ",other:-4"):
+            with self.subTest(suffix=suffix), patch.dict(os.environ, TELEGRAM_CHAT_IDS=base + suffix):
+                with self.assertRaises(ValueError):
+                    setup.parse_chat_ids()
+        with patch.dict(os.environ, TELEGRAM_CHAT_IDS=base + ",data:-4"):
+            self.assertEqual(setup.parse_chat_ids()["data"], "-4")
+
+    @patch.object(setup, "call")
+    def test_existing_team_moves_to_new_chat(self, call):
+        call.return_value = [{"userid": "7"}]
+        setup.ensure_team_user("data", "-123", "4", "5", "6")
+        method, params = call.call_args.args
+        self.assertEqual(method, "user.update")
+        self.assertEqual(params["medias"][0]["sendto"], ["-123"])

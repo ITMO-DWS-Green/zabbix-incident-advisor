@@ -107,11 +107,11 @@ services:
       TOKEN_FILE: /secrets/zabbix-api-token
       RETENTION_TOKEN_FILE: /advisor-admin/token
       TRIGGER_TUNING_TOKEN_FILE: /advisor-admin/trigger-tuning-token
-      # Оповещение о разборе (FR-08). Токен в репозитории не хранится; без него тип оповещения создаётся выключенным.
-      # На стенде вебхук смотрит на заглушку telegram-stub, поэтому доставку разбора проверяет e2e без интернета.
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-stand-stub-token}
-      TELEGRAM_API_URL: http://telegram-stub:8080/bot
-      TELEGRAM_CHAT_IDS: ${TELEGRAM_CHAT_IDS:-platform:-1001,orders:-1002,payments:-1003,data:-1004}
+      # Настоящий Bot API включается явно, см. docs/telegram.md.
+      TELEGRAM_API_URL: ${TELEGRAM_API_URL:-http://telegram-stub:8080/bot}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_IDS: ${TELEGRAM_CHAT_IDS:-}
+      ZABBIX_PUBLIC_URL: ${ZABBIX_PUBLIC_URL:-http://localhost:8070}
     volumes:
       - ./infra/setup:/setup:ro
       - secrets:/secrets

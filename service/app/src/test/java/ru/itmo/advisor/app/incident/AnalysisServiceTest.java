@@ -71,6 +71,11 @@ class AnalysisServiceTest {
         Incident analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
         assertThat(analyzed.analysis().topSuspect()).isEqualTo("database");
+        assertThat(AnalysisService.analysisComment(analyzed, analyzed.analysis()))
+                .doesNotContain("[source:");
+        var sourceIncident = incident(43, "database", "database: доля 5xx выше 10%", START);
+        assertThat(AnalysisService.analysisComment(sourceIncident, analyzed.analysis()))
+                .startsWith("[source:database:43] ").contains("→");
         assertThat(analyzed.analysis().deviations()).filteredOn(d -> d.host().equals("database"))
                 .singleElement().satisfies(d -> assertThat(d.startedAt()).isEqualTo(START.minusSeconds(240)));
         assertThat(analyzed.analysis().suspects().getFirst().reasons())

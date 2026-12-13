@@ -13,6 +13,7 @@
 """
 import json
 import os
+import re
 import secrets
 import sys
 import time
@@ -30,8 +31,11 @@ STAND_URL = os.environ.get("STAND_URL_PATTERN", "http://{service}:8080")
 STAND_LOG_DIR = os.environ.get("STAND_LOG_DIR", "/var/log/stand")  # общий том сервисов стенда и zabbix-agent2
 # Оповещение в Telegram (FR-08). Токен бота в репозитории не хранится — только в окружении.
 # Без токена стенд поднимается как раньше, тип оповещения создаётся выключенным.
-TELEGRAM_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_API_URL = os.environ.get("TELEGRAM_API_URL", "https://api.telegram.org/bot")  # на стенде — заглушка
+STUB_URL = "http://telegram-stub:8080/bot"
+TELEGRAM_API_URL = os.environ.get("TELEGRAM_API_URL", "https://api.telegram.org/bot").rstrip("/")
+STUB = TELEGRAM_API_URL == STUB_URL
+TELEGRAM_TOKEN = "stand-stub-token" if STUB else os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+PUBLIC_URL = os.environ.get("ZABBIX_PUBLIC_URL", "http://localhost:8070").rstrip("/")
 WEBHOOK_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram_webhook.js")
 
 # Стенд test-server: кто кого вызывает (совпадает с compose.yaml репозитория test-server).
@@ -319,18 +323,20 @@ def ensure_stand_tags(hostid, service, deps):
         print(f"Хост {service}: обновлены теги стенда")
 
 
-def telegram_parameters():
+def telegram_parameters(chats):
     return [
         {"name": "api_token", "value": TELEGRAM_TOKEN or "<не задан TELEGRAM_BOT_TOKEN>"},
         {"name": "api_chat_id", "value": "{ALERT.SENDTO}"},
         {"name": "api_url", "value": TELEGRAM_API_URL},
-        {"name": "alert_subject", "value": "{ALERT.SUBJECT}"},
+        {"name": "event_id", "value": "{EVENT.ID}"},
+        {"name": "trigger_id", "value": "{TRIGGER.ID}"},
+        {"name": "public_url", "value": PUBLIC_URL},
+        {"name": "routes", "value": json.dumps({host: chats[team] for host, team in TEAMS.items()})},
         {"name": "alert_message", "value": "{ALERT.MESSAGE}"},
-        {"name": "api_parse_mode", "value": ""},
     ]
 
 
-def ensure_telegram_mediatype():
+def ensure_telegram_mediatype(chats):
     """Тип оповещения — вебхук. Токен берётся из окружения и в репозиторий не попадает; без него тип выключен.
 
     Повторный запуск не только включает тип, но и обновляет токен, адрес и скрипт: иначе тип,
@@ -341,14 +347,14 @@ def ensure_telegram_mediatype():
     found = call("mediatype.get", {"filter": {"name": ["Telegram"]}, "output": ["mediatypeid"]})
     if found:
         call("mediatype.update", {"mediatypeid": found[0]["mediatypeid"], "status": 0 if TELEGRAM_TOKEN else 1,
-                                  "script": script, "parameters": telegram_parameters()})
+                                  "script": script, "parameters": telegram_parameters(chats)})
         state = "обновлён и включён" if TELEGRAM_TOKEN else "обновлён, оставлен выключенным — нет токена"
         print(f"Тип оповещения Telegram уже был — {state}")
         return found[0]["mediatypeid"]
     mediatypeid = call("mediatype.create", {
         "name": "Telegram", "type": MEDIA_TYPE_WEBHOOK, "status": 0 if TELEGRAM_TOKEN else 1,
         "script": script, "timeout": "10s", "process_tags": 0,
-        "parameters": telegram_parameters(),
+        "parameters": telegram_parameters(chats),
     })["mediatypeids"][0]
     state = "включён" if TELEGRAM_TOKEN else "создан выключенным — нет TELEGRAM_BOT_TOKEN"
     print(f"Тип оповещения Telegram {state}")
@@ -356,31 +362,38 @@ def ensure_telegram_mediatype():
 
 
 def parse_chat_ids():
-    """TELEGRAM_CHAT_IDS='platform:-1001,orders:-1002' — id группового чата на команду. Незаданные → отрицательные id-заглушки."""
-    raw = os.environ.get("TELEGRAM_CHAT_IDS", "")
+    if STUB or not TELEGRAM_TOKEN:
+        return {"platform": "-1001", "orders": "-1002", "payments": "-1003", "data": "-1004"}
+    if TELEGRAM_API_URL != "https://api.telegram.org/bot":
+        raise ValueError("Неизвестный TELEGRAM_API_URL")
     chats = {}
-    for pair in filter(None, (p.strip() for p in raw.split(","))):
-        team, _, chat = pair.partition(":")
-        if team and chat:
-            chats[team.strip()] = chat.strip()
-    for team in sorted(set(TEAMS.values())):
-        chats.setdefault(team, str(-(10_000 + sum(ord(c) for c in team))))
+    for pair in os.environ.get("TELEGRAM_CHAT_IDS", "").split(","):
+        team, _, chat = pair.strip().partition(":")
+        if (team not in TEAMS.values() or team in chats or not re.fullmatch(r"-[1-9][0-9]*", chat)
+                or chat in chats.values()):
+            raise ValueError("TELEGRAM_CHAT_IDS: нужны разные групповые чаты для каждой команды")
+        chats[team] = chat
+    if set(chats) != set(TEAMS.values()):
+        raise ValueError("TELEGRAM_CHAT_IDS: укажите platform, orders, payments, data")
     return chats
 
 
 def ensure_team_user(team, chat_id, mediatypeid, usrgrpid, roleid):
-    """Пользователь на команду: в медиа — id её группового чата. Действие шлёт разбор именно ему."""
+    """Технические учётные записи team-* управляются стендом."""
     username = f"team-{team}"
     found = call("user.get", {"filter": {"username": [username]}, "output": ["userid"]})
+    media = {"mediatypeid": mediatypeid, "sendto": [chat_id], "active": 0,
+             "severity": 63, "period": "1-7,00:00-24:00"}
     if found:
-        return found[0]["userid"]
+        userid = found[0]["userid"]
+        call("user.update", {"userid": userid, "medias": [media]})
+        return userid
     userid = call("user.create", {
         "username": username, "passwd": os.urandom(18).hex(), "roleid": roleid,
         "usrgrps": [{"usrgrpid": usrgrpid}],
-        "medias": [{"mediatypeid": mediatypeid, "sendto": [chat_id], "active": 0,
-                    "severity": 63, "period": "1-7,00:00-24:00"}],
+        "medias": [media],
     })["userids"][0]
-    print(f"Команда {team}: пользователь {username}, чат {chat_id}")
+    print(f"Команда {team}: пользователь {username}")
     return userid
 
 
@@ -413,7 +426,8 @@ def ensure_notification_action(team, userid, mediatypeid):
 
 
 def ensure_telegram_notifications():
-    mediatypeid = ensure_telegram_mediatype()
+    chats = parse_chat_ids()
+    mediatypeid = ensure_telegram_mediatype(chats)
     roleid = call("role.get", {"filter": {"name": ["User role"]}, "output": ["roleid"]})[0]["roleid"]
     groupid = ensure_group("test-server")
     found = call("usergroup.get", {"filter": {"name": ["incident-advisor: команды"]}})
@@ -425,7 +439,6 @@ def ensure_telegram_notifications():
             "hostgroup_rights": [{"id": groupid, "permission": PERM_READ}],
         })["usrgrpids"][0]
         print("Группа пользователей «incident-advisor: команды» — чтение хостов стенда")
-    chats = parse_chat_ids()
     for team in sorted(set(TEAMS.values())):
         userid = ensure_team_user(team, chats[team], mediatypeid, usrgrpid, roleid)
         ensure_notification_action(team, userid, mediatypeid)

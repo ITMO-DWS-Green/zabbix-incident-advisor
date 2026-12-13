@@ -107,7 +107,7 @@ public class AnalysisService {
             Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
             var result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
                     completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
-            String comment = props.zabbix().comment() && explanation != null ? explanation.summary() : null;
+            String comment = props.zabbix().comment() && explanation != null ? analysisComment(incident, result) : null;
             if (!incidents.saveAnalysis(incidentId, result, comment)) return;
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
@@ -117,6 +117,25 @@ public class AnalysisService {
             return;
         }
         afterAnalysis(incident);
+    }
+
+    // Комментарий получают все проблемы каскада. Для Telegram выбираем ровно одно событие источника.
+    static String analysisComment(Incident incident, AnalysisResult result) {
+        String summary = result.explanation().summary();
+        String source = result.topSuspect();
+        if (source == null || summary == null) return summary;
+        var event = incident.problems().stream()
+                .filter(p -> p.hostNames().equals(List.of(source)))
+                .findFirst();
+        if (event.isEmpty()) return summary;
+
+        var text = new StringBuilder("[source:").append(source).append(":")
+                .append(event.get().eventId()).append("] ").append(summary);
+        result.deviations().stream().filter(d -> source.equals(d.host())).limit(3)
+                .forEach(d -> text.append("\n• ").append(d.metric()).append(": ")
+                        .append("%.3g → %.3g".formatted(d.expected(), d.actual())).append(" ")
+                        .append(d.units() == null ? "" : d.units()));
+        return text.toString();
     }
 
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */
