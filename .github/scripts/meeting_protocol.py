@@ -2,7 +2,9 @@
 
 Отправляется в начале встречи, если в задаче встречи заполнено поле «Протокол» —
 кого отметить в Telegram (например, @AVEroshkin). Команда — .github/team.json,
-задачи — открытые задачи репозитория из In progress и In review на доске (кроме встреч).
+задачи — задачи репозитория из In progress и In review на доске. Закрытые, но ещё не
+перенесённые в Done, попадают в протокол с пометкой «выполнено»; встречи — тоже, кроме самой
+встречи, по которой пишется протокол.
 PROJECT_TOKEN обязателен: при недоступной доске протокол откладывается, а не подменяется
 списком всех назначенных задач.
 """
@@ -24,6 +26,7 @@ class Task:
     title: str
     url: str
     status: str
+    done: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,7 @@ def api(path, token, payload=None, method=None):
         return json.load(r)
 
 
-def assigned(token):
+def assigned(token, meeting_number=None):
     """github-логин → задачи исполнителя только из двух активных колонок доски."""
     if not token:
         raise RuntimeError("для протокола нужен PROJECT_TOKEN с правом чтения доски")
@@ -55,15 +58,15 @@ def assigned(token):
         i = row.get("content") or {}
         status = ((row.get("status") or {}).get("name") or "").strip().casefold()
         if (row.get("isArchived") or status not in ACTIVE_STATUSES or i.get("__typename") != "Issue"
-                or i.get("state") != "OPEN"
                 or i.get("repository", {}).get("nameWithOwner") != board_status.REPO
-                or any(lb["name"] == "встреча" for lb in i.get("labels", {}).get("nodes", []))):
+                or (meeting_number is not None and i.get("number") == meeting_number)):
             continue
         if i["url"] in seen:
             continue
         seen.add(i["url"])
         for a in i.get("assignees", {}).get("nodes", []):
-            out.setdefault(a["login"].lower(), []).append(Task(i["number"], i["title"], i["url"], status))
+            out.setdefault(a["login"].lower(), []).append(Task(i["number"], i["title"], i["url"], status,
+                                                                  i.get("state") == "CLOSED"))
     return out
 
 
@@ -74,13 +77,15 @@ def text(date, tag, members, tasks):
     for m in members:
         items = tasks.get(m["github"].lower(), [])
         lines.append(f"{m['first']} {m['last']}:")
-        lines += [f"{n}) {t.title} [{t.status}] — {t.url}" for n, t in enumerate(items, 1)] or ["задач нет"]
+        lines += [f"{n}) {t.title} [{'выполнено' if t.done else t.status}] — {t.url}"
+                  for n, t in enumerate(items, 1)] or ["задач нет"]
         lines.append("")
     return "\n".join(lines).rstrip()
 
 
 def build(date, tag, meeting=None):
-    members, tasks = team(), assigned(os.environ.get("PROJECT_TOKEN"))
+    members = team()
+    tasks = assigned(os.environ.get("PROJECT_TOKEN"), (meeting or {}).get("number"))
     return Protocol(text(date, tag, members, tasks), telegram_cards.protocol_card(date, tag, members, tasks, meeting))
 
 

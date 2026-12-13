@@ -52,16 +52,17 @@ def preview(value, limit=500):
 def protocol_card(date, tag, members, tasks, meeting=None):
     title = f"Протокол · {date:%d.%m.%Y}"
     visible = {t.url: t for m in members for t in tasks.get(m["github"].lower(), [])}
-    progress = sum(t.status == "in progress" for t in visible.values())
-    review = sum(t.status == "in review" for t in visible.values())
-    stats = f"Участников: {len(members)} · В работе: {progress} · На ревью: {review}"
+    done = sum(getattr(t, "done", False) for t in visible.values())
+    progress = sum(t.status == "in progress" and not getattr(t, "done", False) for t in visible.values())
+    review = sum(t.status == "in review" and not getattr(t, "done", False) for t in visible.values())
+    stats = f"Участников: {len(members)} · В работе: {progress} · На ревью: {review} · Выполнено: {done}"
     rich = [f"<h2>📋 {title}</h2>", f"<p>{escape(tag)}</p>"]
     lines = [f"<b>📋 {title}</b>", escape(tag)]
     if meeting:
         rich.append(f"<p>{escape(meeting['title'])}</p>")
         lines.append(escape(meeting["title"]))
-    rich.append('<table compact><tr><th>Участники</th><th>В работе</th><th>На ревью</th></tr>'
-                f'<tr><td>{len(members)}</td><td>{progress}</td><td>{review}</td></tr></table>')
+    rich.append('<table compact><tr><th>Участники</th><th>В работе</th><th>На ревью</th><th>Выполнено</th></tr>'
+                f'<tr><td>{len(members)}</td><td>{progress}</td><td>{review}</td><td>{done}</td></tr></table>')
     attendees = ", ".join(f"{m['first']} {m['last']}" for m in members)
     rich.append(f"<details><summary>Присутствовали</summary><p>{escape(attendees)}</p></details><hr/>")
     lines += [stats, "", "<b>Присутствовали</b>"]
@@ -77,7 +78,8 @@ def protocol_card(date, tag, members, tasks, meeting=None):
             continue
         rich.append("<ul>")
         for task in items:
-            status = "🟦 В работе" if task.status == "in progress" else "🟨 На ревью"
+            status = ("✅ Выполнено" if getattr(task, "done", False)
+                      else "🟦 В работе" if task.status == "in progress" else "🟨 На ревью")
             ref = link(task.url, f"#{task.number} {task.title}")
             rich.append(f"<li><p>{ref}<br/><i>{status}</i></p></li>")
             lines.append(f"{status} · {ref}")
