@@ -23,6 +23,22 @@ class TelegramSetupTest(unittest.TestCase):
         with patch.dict(os.environ, TELEGRAM_CHAT_IDS=base + ",data:-4"):
             self.assertEqual(setup.parse_chat_ids()["data"], "-4")
 
+    @patch.object(setup, "STUB", False)
+    @patch.object(setup, "TELEGRAM_TOKEN", "fake")
+    @patch.object(setup, "wait_for_api")
+    def test_remote_access_checked_before_setup(self, wait):
+        for url, password in (("http://monitor.example", "changed"),
+                              ("https://monitor.example", "zabbix"),
+                              ("https://user:secret@monitor.example", "changed")):
+            with self.subTest(url=url), patch.multiple(setup, PUBLIC_URL=url, PASSWORD=password):
+                with self.assertRaises(ValueError):
+                    setup.main()
+        wait.assert_not_called()
+        with patch.multiple(setup, PUBLIC_URL="https://monitor.example/zabbix", PASSWORD="changed"):
+            setup.validate_telegram_access()
+        with patch.multiple(setup, PUBLIC_URL="http://localhost:8070", PASSWORD="zabbix"):
+            setup.validate_telegram_access()
+
     @patch.object(setup, "call")
     def test_existing_team_moves_to_new_chat(self, call):
         call.return_value = [{"userid": "7"}]

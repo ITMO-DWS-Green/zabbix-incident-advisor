@@ -63,7 +63,7 @@ services:
       <<: *zabbix-db
       ZBX_SERVER_HOST: zabbix-server
       PHP_TZ: Europe/Moscow
-    ports: ["8070:8080"]
+    ports: ["127.0.0.1:8070:8080"]
     volumes:
       - ./zabbix-module/incident-advisor:/usr/share/zabbix/modules/incident-advisor:ro
       - ./zabbix-module/advisordeviations:/usr/share/zabbix/modules/advisordeviations:ro
@@ -102,6 +102,8 @@ services:
     restart: "no"
     environment:
       ZABBIX_URL: http://zabbix-web:8080
+      ZABBIX_USER: ${ZABBIX_USER:-Admin}
+      ZABBIX_PASSWORD: ${ZABBIX_PASSWORD:-zabbix}
       ADVISOR_URL: http://advisor:8080
       ADVISOR_CONNECTOR_TOKEN: ${ADVISOR_CONNECTOR_TOKEN:-dev-connector-token}
       TOKEN_FILE: /secrets/zabbix-api-token

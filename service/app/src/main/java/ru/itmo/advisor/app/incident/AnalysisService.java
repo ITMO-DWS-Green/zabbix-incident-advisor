@@ -26,6 +26,7 @@ import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 import ru.itmo.advisor.domain.port.SuspectRanker;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
+import ru.itmo.advisor.zabbix.ZabbixApi;
 
 /**
  * Конвейер разбора — только порядок шагов, без логики:
@@ -129,13 +130,18 @@ public class AnalysisService {
                 .findFirst();
         if (event.isEmpty()) return summary;
 
-        var text = new StringBuilder("[source:").append(source).append(":")
-                .append(event.get().eventId()).append("] ").append(summary);
-        result.deviations().stream().filter(d -> source.equals(d.host())).limit(3)
-                .forEach(d -> text.append("\n• ").append(d.metric()).append(": ")
-                        .append("%.3g → %.3g".formatted(d.expected(), d.actual())).append(" ")
-                        .append(d.units() == null ? "" : d.units()));
-        return text.toString();
+        String route = "[source:" + source + ":" + event.get().eventId() + "] ";
+        var evidence = new StringBuilder();
+        result.deviations().stream().filter(d -> source.equals(d.host())).limit(3).forEach(d -> {
+            // Длинные подписи не должны вытеснить значения остальных метрик.
+            evidence.append("\n• ").append(ZabbixApi.truncate(String.valueOf(d.metric()), 180))
+                    .append(": ").append("%.3g → %.3g".formatted(d.expected(), d.actual()));
+            if (d.units() != null && !d.units().isBlank()) {
+                evidence.append(" ").append(ZabbixApi.truncate(d.units(), 32));
+            }
+        });
+        int available = AnalysisCommentDelivery.BODY_LIMIT - route.length() - evidence.length();
+        return route + ZabbixApi.truncate(summary, available) + evidence;
     }
 
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */

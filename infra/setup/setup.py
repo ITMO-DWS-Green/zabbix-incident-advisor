@@ -18,6 +18,7 @@ import secrets
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 URL = os.environ.get("ZABBIX_URL", "http://localhost:8070").rstrip("/") + "/api_jsonrpc.php"
@@ -444,8 +445,23 @@ def ensure_telegram_notifications():
         ensure_notification_action(team, userid, mediatypeid)
 
 
+def validate_telegram_access():
+    if STUB or not TELEGRAM_TOKEN:
+        return
+    url = urllib.parse.urlsplit(PUBLIC_URL)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+            or url.query or url.fragment):
+        raise ValueError("ZABBIX_PUBLIC_URL: нужен адрес интерфейса без учётных данных, запроса и фрагмента")
+    if url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        if url.scheme != "https":
+            raise ValueError("Для удалённого доступа к Zabbix нужен HTTPS")
+        if not PASSWORD or PASSWORD == "zabbix":
+            raise ValueError("Смените пароль в Zabbix и укажите новый ZABBIX_PASSWORD в .env")
+
+
 def main():
     global token
+    validate_telegram_access()
     for path in (RETENTION_TOKEN_FILE, os.environ.get("TRIGGER_TUNING_TOKEN_FILE")):
         if not path:
             continue
@@ -469,7 +485,7 @@ def main():
         for service, deps in STAND.items():
             create_stand_host(service, deps, groupid)
     ensure_metric_graphs()
-    print("Готово: http://localhost:8070 (Admin / zabbix) → Monitoring → Incident advisor")
+    print("Готово: Monitoring → Incident advisor")
 
 
 if __name__ == "__main__":
