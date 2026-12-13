@@ -25,6 +25,7 @@ import ru.itmo.advisor.analysis.ranking.EarliestDeviationRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.HostRef;
@@ -477,7 +478,8 @@ class IncidentServiceTest {
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 new BaselineDeviationDetector(), new PatternLogEvidenceExtractor(), new EarliestDeviationRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(), writer, props(),
-                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer));
+                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer),
+                org.mockito.Mockito.mock(AdvisorMetrics.class));
     }
 
     private static AdvisorProperties props() {
