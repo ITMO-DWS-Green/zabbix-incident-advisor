@@ -35,9 +35,9 @@ class TelegramSetupTest(unittest.TestCase):
                     setup.main()
         wait.assert_not_called()
         with patch.multiple(setup, PUBLIC_URL="https://monitor.example/zabbix", PASSWORD="changed"):
-            setup.validate_telegram_access()
+            setup.validate_notification_access()
         with patch.multiple(setup, PUBLIC_URL="http://localhost:8070", PASSWORD="zabbix"):
-            setup.validate_telegram_access()
+            setup.validate_notification_access()
 
     @patch.object(setup, "call")
     def test_existing_team_moves_to_new_chat(self, call):

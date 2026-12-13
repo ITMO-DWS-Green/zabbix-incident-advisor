@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const webhook = new Function('value', 'HttpRequest', 'Zabbix',
+    fs.readFileSync(__dirname + '/notification.js', 'utf8') +
     fs.readFileSync(__dirname + '/telegram_webhook.js', 'utf8'));
 
 const marker = '[incident-advisor] [delivery:1234-abcd] [source:database:42] ';

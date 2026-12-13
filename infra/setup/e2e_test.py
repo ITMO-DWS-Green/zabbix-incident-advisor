@@ -1,7 +1,7 @@
 """Сквозная проверка всей цепочки на поднятом compose (с профилем stand):
 
 сбой на test-server → триггеры Zabbix → коннектор → один инцидент на каскад → разбор →
-комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушка Telegram) →
+комментарий к проблеме в Zabbix → оповещение с разбором в чат команды (заглушки Telegram и VK Teams) →
 разметка сбоя от test-server → отчёт о точности.
 """
 import json
@@ -286,6 +286,33 @@ def main():
     print("ВСЯ ЦЕПОЧКА РАБОТАЕТ")
 
 
+def check_notifications(card):
+    def notified(path):
+        """Действие Zabbix по тегу team шлёт комментарий-разбор в чат команды источника, а не во все чаты."""
+        try:
+            with urllib.request.urlopen(TELEGRAM + path, timeout=20) as resp:
+                lines = resp.read().decode()
+        except Exception:  # noqa: BLE001 — заглушка ещё не получила сообщение
+            return None
+        messages = [json.loads(l) for l in lines.splitlines() if l.strip()]
+        event_ids = {str(p["eventId"]) for p in card["problems"]}
+        hits = []
+        for message in messages:
+            body = message["body"]
+            text = body.get("text", "")
+            event = re.search(r"&(?:amp;)?eventid=(\d+)", text)
+            if event and event[1] in event_ids:
+                hits.append(body)
+        return hits
+
+    for channel, path, key, chat in (("Telegram", "/messages", "chat_id", SOURCE_TEAM_CHAT),
+                                     ("VK Teams", "/vkteams/messages", "chatId", "data@chat.agent")):
+        hits = wait(f"разбор пришёл в {channel}", lambda: notified(path), 180)
+        assert {str(m[key]) for m in hits} == {chat}, f"{channel}: разбор ушёл в чужой чат"
+        assert all("Вероятный источник: database" in m["text"] for m in hits)
+        print(f"  разбор доставлен в чат команды data ({chat})")
+
+
 def check_cascade(token, ui, item_id):
     baseline_started = time.time()
     items = zabbix("item.get", {"filter": {"key_": [SIGNATURE_KEY]}, "selectHosts": ["host"],
@@ -407,28 +434,7 @@ def check_cascade(token, ui, item_id):
     note = "Проверили ответы database при сбое ci-e2e"
     zabbix("event.acknowledge", {"eventids": [str(incident["problemEventId"])], "action": 4, "message": note}, token)
 
-    def notified():
-        """Действие Zabbix по тегу team шлёт комментарий-разбор в чат команды источника, а не во все чаты."""
-        try:
-            with urllib.request.urlopen(TELEGRAM + "/messages", timeout=20) as resp:
-                lines = resp.read().decode()
-        except Exception:  # noqa: BLE001 — заглушка ещё не получила сообщение
-            return None
-        messages = [json.loads(l) for l in lines.splitlines() if l.strip()]
-        event_ids = {str(p["eventId"]) for p in card["problems"]}
-        hits = []
-        for message in messages:
-            body = message["body"]
-            text = body.get("text", "")
-            event = re.search(r"&amp;eventid=(\d+)", text)
-            if event and event[1] in event_ids:
-                hits.append(body)
-        return hits
-
-    hits = wait("разбор пришёл в Telegram-чат команды источника", notified, 180)
-    assert {str(m["chat_id"]) for m in hits} == {SOURCE_TEAM_CHAT}, "разбор ушёл в чужой чат"
-    assert all("Вероятный источник: database" in m["text"] for m in hits)
-    print(f"  разбор доставлен в чат команды data ({SOURCE_TEAM_CHAT})")
+    check_notifications(card)
 
     def log_evidence():
         evidence = advisor(f"/api/incidents/{incident['id']}")["analysis"]["logEvidence"]
