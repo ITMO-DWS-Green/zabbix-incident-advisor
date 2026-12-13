@@ -9,7 +9,8 @@ class AdvisorMonitoringTest(unittest.TestCase):
     def test_installs_template_once_per_host_and_preserves_other_links(self):
         template = {"templateid": "9"}
         parents = [{"templateid": "7"}]
-        hosts = [{"hostid": "1", "parentTemplates": parents}]
+        hosts = [{"hostid": "1", "parentTemplates": parents,
+                  "macros": [{"macro": "{$ADVISOR.URL}", "value": "https://custom.example.test"}]}]
 
         def call(method, params):
             if method == "configuration.import":
@@ -29,6 +30,20 @@ class AdvisorMonitoringTest(unittest.TestCase):
             setup.ensure_advisor_monitoring()
             setup.ensure_advisor_monitoring()
         self.assertEqual(parents, [{"templateid": "7"}, template])
+
+    def test_adds_missing_url_to_existing_host_even_with_template_already_linked(self):
+        template = {"templateid": "9"}
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                host = {"hostid": "1", "parentTemplates": [template] if linked else [],
+                        "macros": [{"macro": "{$OTHER}"}]}
+                responses = [True, [template], [host], {}] + ([] if linked else [{}])
+                with patch.object(setup, "ADVISOR_URL", "https://monitor.example.test"), \
+                        patch.object(setup, "call", side_effect=responses) as call:
+                    setup.ensure_advisor_monitoring()
+                call.assert_any_call("usermacro.create", {
+                    "hostid": "1", "macro": "{$ADVISOR.URL}", "value": "https://monitor.example.test",
+                })
 
     def test_creates_host_with_url_accessible_to_zabbix(self):
         with patch.object(setup, "ensure_group", return_value="3"), \

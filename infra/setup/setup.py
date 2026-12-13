@@ -217,13 +217,19 @@ def ensure_advisor_monitoring():
     })
     template = call("template.get", {"filter": {"host": name}, "output": ["templateid"]})[0]
     host = "incident-advisor"
+    url_macro = {"macro": "{$ADVISOR.URL}", "value": ADVISOR_URL}
     hosts = call("host.get", {"filter": {"host": host}, "output": ["hostid"],
-                              "selectParentTemplates": ["templateid"]})
+                              "selectParentTemplates": ["templateid"], "selectMacros": ["macro"]})
     if not hosts:
         call("host.create", {"host": host, "groups": [{"groupid": ensure_group("Incident Advisor")}],
-                             "templates": [template], "macros": [{"macro": "{$ADVISOR.URL}", "value": ADVISOR_URL}]})
-    elif template not in hosts[0]["parentTemplates"]:
-        call("host.massadd", {"hosts": [{"hostid": hosts[0]["hostid"]}], "templates": [template]})
+                             "templates": [template], "macros": [url_macro]})
+        return
+
+    existing = hosts[0]
+    if not any(m["macro"] == url_macro["macro"] for m in existing["macros"]):
+        call("usermacro.create", {"hostid": existing["hostid"], **url_macro})
+    if template not in existing["parentTemplates"]:
+        call("host.massadd", {"hosts": [{"hostid": existing["hostid"]}], "templates": [template]})
 
 
 def create_stand_host(service, deps, groupid):
