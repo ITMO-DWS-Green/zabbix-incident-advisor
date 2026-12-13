@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.Diagnosis;
@@ -54,11 +55,12 @@ public class AnalysisService {
     private final AnalysisCommentDelivery comments;
     private final AdvisorProperties props;
     private final Clock clock;
+    private final AdvisorMetrics metrics;
 
     public AnalysisService(IncidentRepository incidents, ContextSource source, ServiceGraphProvider graphs,
                            MetricDeviationDetector detector, LogEvidenceExtractor logExtractor, SuspectRanker ranker,
                            ExplanationWriter writer, CauseSymptomPolicy causes, ZabbixWriter zabbix,
-                           AdvisorProperties props, Clock clock, AnalysisCommentDelivery comments) {
+                           AdvisorProperties props, Clock clock, AnalysisCommentDelivery comments, AdvisorMetrics metrics) {
         this.incidents = incidents;
         this.source = source;
         this.graphs = graphs;
@@ -71,6 +73,7 @@ public class AnalysisService {
         this.props = props;
         this.clock = clock;
         this.comments = comments;
+        this.metrics = metrics;
     }
 
     public void analyze(UUID incidentId) {
@@ -78,6 +81,7 @@ public class AnalysisService {
         if (incident == null) {
             return;
         }
+        long started = System.nanoTime();
         try {
             Instant now = clock.instant();
             boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
@@ -109,9 +113,11 @@ public class AnalysisService {
                     completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
             String comment = props.zabbix().comment() && explanation != null ? explanation.summary() : null;
             if (!incidents.saveAnalysis(incidentId, result, comment)) return;
+            metrics.completed(System.nanoTime() - started);
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
         } catch (RuntimeException e) {
+            metrics.failed();
             LOG.warn("Разбор инцидента {} не удался: {}", incidentId, e.getMessage(), e);
             incidents.saveFailure(incidentId, incident.revision(), e.getClass().getSimpleName() + ": " + e.getMessage());
             return;

@@ -1,0 +1,162 @@
+{
+  "zabbix_export": {
+    "version": "7.0",
+    "template_groups": [
+      {
+        "uuid": "a571c0d144b14fd4a87a9d9b2aa9fcd6",
+        "name": "Templates/Applications"
+      }
+    ],
+    "templates": [
+      {
+        "uuid": "ee3543a802114f3db653a80f78ed36b7",
+        "template": "Incident Advisor by HTTP",
+        "name": "Incident Advisor by HTTP",
+        "groups": [
+          {
+            "name": "Templates/Applications"
+          }
+        ],
+        "items": [
+          {
+            "uuid": "58b0a0e5b76b4cb8b0a9784284e39fba",
+            "name": "Состояние Advisor",
+            "type": "HTTP_AGENT",
+            "key": "advisor.health",
+            "delay": "10s",
+            "value_type": "CHAR",
+            "url": "{$ADVISOR.URL}/actuator/health",
+            "history": "1d",
+            "status_codes": "200,503",
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.status"
+                ]
+              }
+            ],
+            "triggers": [
+              {
+                "uuid": "aca39007bd2b4aa6908171996d273411",
+                "expression": "nodata(/Incident Advisor by HTTP/advisor.health,1m)=1 or last(/Incident Advisor by HTTP/advisor.health)<>\"UP\"",
+                "name": "Incident Advisor недоступен",
+                "priority": "HIGH"
+              }
+            ]
+          },
+          {
+            "uuid": "6d0e48a633cd409a9aff3940640a46e5",
+            "name": "Метрики Advisor (JSON)",
+            "type": "HTTP_AGENT",
+            "key": "advisor.metrics",
+            "delay": "10s",
+            "value_type": "TEXT",
+            "url": "{$ADVISOR.URL}/actuator/advisor",
+            "history": "1d"
+          },
+          {
+            "uuid": "507b4c7f76794bc3a8c73a95f16e5d7a",
+            "name": "Принято событий",
+            "type": "DEPENDENT",
+            "key": "advisor.events",
+            "delay": "0",
+            "master_item": {
+              "key": "advisor.metrics"
+            },
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.events"
+                ]
+              }
+            ]
+          },
+          {
+            "uuid": "844f027634e945dbb9bf931420139cac",
+            "name": "Завершено разборов",
+            "type": "DEPENDENT",
+            "key": "advisor.analyses",
+            "delay": "0",
+            "master_item": {
+              "key": "advisor.metrics"
+            },
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.analyses"
+                ]
+              }
+            ]
+          },
+          {
+            "uuid": "9a87543b5f4645e0aa5ea801e2cd2fd8",
+            "name": "Ошибки разбора",
+            "type": "DEPENDENT",
+            "key": "advisor.errors",
+            "delay": "0",
+            "master_item": {
+              "key": "advisor.metrics"
+            },
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.errors"
+                ]
+              }
+            ]
+          },
+          {
+            "uuid": "5edcf8f8c5a24acab68ce3466c3ac8d2",
+            "name": "Максимальное время разбора",
+            "type": "DEPENDENT",
+            "key": "advisor.analysis.duration",
+            "delay": "0",
+            "master_item": {
+              "key": "advisor.metrics"
+            },
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.analysisMaxSeconds"
+                ]
+              }
+            ],
+            "value_type": "FLOAT",
+            "units": "s"
+          },
+          {
+            "uuid": "80648e1b6a704e96a12c243f9d2b1b19",
+            "name": "Максимальная задержка коннектора",
+            "type": "DEPENDENT",
+            "key": "advisor.connector.delay",
+            "delay": "0",
+            "master_item": {
+              "key": "advisor.metrics"
+            },
+            "preprocessing": [
+              {
+                "type": "JSONPATH",
+                "parameters": [
+                  "$.connectorMaxSeconds"
+                ]
+              }
+            ],
+            "value_type": "FLOAT",
+            "units": "s"
+          }
+        ],
+        "macros": [
+          {
+            "macro": "{$ADVISOR.URL}",
+            "value": "http://advisor:8080"
+          }
+        ]
+      }
+    ]
+  }
+}

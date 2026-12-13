@@ -13,7 +13,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,advisor
 
 # Все параметры можно задать переменными окружения: ADVISOR_ANALYSIS_DELAY=30s, ADVISOR_LLM_PROVIDER=openai и т. д.
 advisor:

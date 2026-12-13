@@ -9,6 +9,7 @@ import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.START;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.context;
 import static ru.itmo.advisor.domain.fixtures.IncidentFixtures.incident;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -29,6 +30,7 @@ import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.api.IncidentController;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.FeedbackRepository;
 import ru.itmo.advisor.domain.fixtures.CascadeFixture;
 import ru.itmo.advisor.domain.fixtures.IncidentFixtures;
@@ -59,6 +61,7 @@ import ru.itmo.advisor.llm.StubLlmClient;
 class AnalysisServiceTest {
 
     private final InMemoryIncidentRepository incidents = spy(new InMemoryIncidentRepository());
+    private final AdvisorMetrics metrics = new AdvisorMetrics(new SimpleMeterRegistry());
     private final List<String> comments = new ArrayList<>();
 
     @Test
@@ -68,6 +71,7 @@ class AnalysisServiceTest {
 
         service(new FakeSource()).analyze(incident.id());
 
+        assertThat(metrics.snapshot().analyses()).isOne();
         Incident analyzed = incidents.find(incident.id()).orElseThrow();
         assertThat(analyzed.analysisStatus()).isEqualTo(AnalysisStatus.DONE);
         assertThat(analyzed.analysis().topSuspect()).isEqualTo("database");
@@ -318,6 +322,8 @@ class AnalysisServiceTest {
         }).analyze(incident.id());
 
         Incident failed = incidents.find(incident.id()).orElseThrow();
+        assertThat(metrics.snapshot().errors()).isOne();
+        assertThat(metrics.snapshot().analyses()).isZero();
         assertThat(failed.analysisStatus()).isEqualTo(AnalysisStatus.FAILED);
         assertThat(failed.analysisError()).contains("Zabbix недоступен");
         assertThat(comments).isEmpty();
@@ -411,7 +417,7 @@ class AnalysisServiceTest {
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(), new RobustDeviationDetector(),
                 new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(), explanationWriter,
                 new NoCauseSymptomPolicy(), writer, new AdvisorProperties(null, null, null, null, null, null), clock,
-                immediateDelivery(incidents, writer));
+                immediateDelivery(incidents, writer), metrics);
     }
 
     static AnalysisCommentDelivery immediateDelivery(InMemoryIncidentRepository incidents, ZabbixWriter writer) {

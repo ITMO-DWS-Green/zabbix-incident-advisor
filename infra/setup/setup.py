@@ -202,6 +202,36 @@ def ensure_item(hostid, items, key, name, kind, value_type, **params):
                                 "value_type": value_type, **params})["itemids"][0]
 
 
+def ensure_advisor_monitoring():
+    with open(os.path.join(os.path.dirname(__file__), "advisor-template.json"), encoding="utf-8") as file:
+        source = file.read()
+    name = json.loads(source)["zabbix_export"]["templates"][0]["template"]
+    call("configuration.import", {
+        "format": "json", "source": source,
+        "rules": {
+            "template_groups": {"createMissing": True},
+            "templates": {"createMissing": True, "updateExisting": True},
+            "items": {"createMissing": True, "updateExisting": True},
+            "triggers": {"createMissing": True, "updateExisting": True},
+        },
+    })
+    template = call("template.get", {"filter": {"host": name}, "output": ["templateid"]})[0]
+    host = "incident-advisor"
+    url_macro = {"macro": "{$ADVISOR.URL}", "value": ADVISOR_URL}
+    hosts = call("host.get", {"filter": {"host": host}, "output": ["hostid"],
+                              "selectParentTemplates": ["templateid"], "selectMacros": ["macro"]})
+    if not hosts:
+        call("host.create", {"host": host, "groups": [{"groupid": ensure_group("Incident Advisor")}],
+                             "templates": [template], "macros": [url_macro]})
+        return
+
+    existing = hosts[0]
+    if not any(m["macro"] == url_macro["macro"] for m in existing["macros"]):
+        call("usermacro.create", {"hostid": existing["hostid"], **url_macro})
+    if template not in existing["parentTemplates"]:
+        call("host.massadd", {"hosts": [{"hostid": existing["hostid"]}], "templates": [template]})
+
+
 def create_stand_host(service, deps, groupid):
     existing = call("host.get", {"filter": {"host": [service]}, "output": ["hostid"]})
     if existing:
@@ -450,6 +480,7 @@ def main():
                      tags=[{"tag": "advisor", "operator": TAG_EXISTS, "value": ""}])
     ensure_module("incident-advisor")
     ensure_module("advisordeviations")
+    ensure_advisor_monitoring()
     ensure_telegram_notifications()
     if os.environ.get("STAND_HOSTS", "1") == "1":
         groupid = ensure_group("test-server")
