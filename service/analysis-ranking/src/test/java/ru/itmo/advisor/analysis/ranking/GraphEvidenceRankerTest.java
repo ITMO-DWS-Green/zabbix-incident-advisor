@@ -153,6 +153,31 @@ class GraphEvidenceRankerTest {
     }
 
     @Test
+    void localCpuRiseCanReplaceEarlierTriggerEvenOnCallerAndExplainsWhy() {
+        for (var names : List.of(List.of("umber", "slate"), List.of("slate", "umber"))) {
+            String source = names.get(0), target = names.get(1);
+            var graph = new ServiceGraph(Map.of(source, Set.of(target)));
+            var base = context(graph, names);
+            var first = new Problem(4, "HTTP latency", 2, List.of(new HostRef(target, target)),
+                    List.of(new Tag("advisor.signal", "latency")), START, null);
+            var series = names.stream().map(h -> new MetricSeries(new MonitoredItem(h, h, "CPU", "custom", 0,
+                    "cores", List.of(new Tag("advisor.metric", "cpu"))), List.of())).toList();
+            var ctx = new IncidentContext(base.incident().withProblems(List.of(first)), base.window(), graph,
+                    names, series, List.of());
+            var result = ranker.rank(ctx, List.of(new MetricDeviation(target, target, "CPU", "cores",
+                    0.1, 0.04, START, 20), new MetricDeviation(source, source, "CPU", "cores",
+                    0.03, 0.33, START.plusSeconds(5), 10)), List.of());
+            assertThat(Diagnosis.from(result).source()).isEqualTo(source);
+            assertThat(result.getFirst().reasons()).anyMatch(r -> r.contains("CPU") && r.contains("Первое событие 4")
+                    && r.contains(target));
+            var laterWindow = new TimeWindow(ctx.window().from(), START.plusSeconds(660));
+            var later = new IncidentContext(ctx.incident(), laterWindow, graph, names, series, List.of());
+            assertThat(ranker.rank(later, List.of(new MetricDeviation(source, source, "CPU", "cores",
+                    0.03, 0.9, START.plusSeconds(600), 50)), List.of())).extracting(Suspect::host).containsExactly(target);
+        }
+    }
+
+    @Test
     void commonNoDataDoesNotRankAnOldErrorAndReportsCollectionHypothesis() {
         var base = context(ServiceGraph.empty(), List.of("a", "b"));
         var problems = List.of(

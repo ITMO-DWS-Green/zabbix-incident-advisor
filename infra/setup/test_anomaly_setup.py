@@ -35,13 +35,21 @@ class AnomalySetupTest(unittest.TestCase):
             elif method == "trigger.get":
                 return triggers
             elif method == "trigger.create":
-                triggers.extend(params)
+                for trigger in params:
+                    triggers.append({**trigger, "triggerid": str(len(triggers) + 1)})
+            elif method == "trigger.update":
+                next(t for t in triggers if t["triggerid"] == params["triggerid"]).update(params)
             else:
                 self.fail(method)
 
         with patch.object(setup, "call", side_effect=call):
-            for _ in range(2):
-                setup.create_stand_host("database", [], "1")
+            setup.create_stand_host("database", [], "1")
+            heap = next(t for t in triggers if t["description"].endswith("рост занятой кучи JVM"))
+            original = heap.copy()
+            heap["recovery_expression"] = "0"
+            setup.create_stand_host("database", [], "1")
+            self.assertEqual(original, heap)
+            self.assertEqual(triggers.count(original), 1)
 
         inputs = [key for key, i in items.items() if {"tag": "advisor.model", "value": "service"} in i["tags"]]
         self.assertEqual(len(inputs), 8)

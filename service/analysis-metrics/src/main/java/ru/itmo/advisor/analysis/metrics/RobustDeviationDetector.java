@@ -27,6 +27,7 @@ import ru.itmo.advisor.domain.model.MetricAssessment;
 import ru.itmo.advisor.domain.model.MetricAssessment.Phase;
 import ru.itmo.advisor.domain.model.MetricAssessment.Resolution;
 import ru.itmo.advisor.domain.model.MetricAssessment.Status;
+import ru.itmo.advisor.domain.model.MetricBasis;
 import ru.itmo.advisor.domain.model.MetricDeviation;
 import ru.itmo.advisor.domain.model.MetricKind;
 import ru.itmo.advisor.domain.model.MetricSeries;
@@ -60,14 +61,12 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
                           IncidentContext context) {
         List<Candidate> candidates = new ArrayList<>();
         List<MetricAssessment> reports = new ArrayList<>();
-        var demand = new HashMap<String, Map<Long, Double>>();
-        metrics.stream().filter(s -> MetricKind.of(s.item()) == MetricKind.DEMAND).forEach(s -> {
-            var seconds = demand.computeIfAbsent(s.item().host(), ignored -> new HashMap<>());
-            s.points().forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
-        });
+        var demand = observationsByHost(metrics, MetricKind.DEMAND);
+        var limits = observationsByHost(metrics, MetricKind.CPU_LIMIT);
         for (var series : metrics) {
             var evaluation = new Evaluation(context, series, window, trigger, split, demand.getOrDefault(series.item().host(), Map.of()));
-            var outcome = evaluation.evaluate();
+            var outcome = evaluation.kind.localResource()
+                    ? evaluation.resource(limits.getOrDefault(series.item().host(), Map.of())) : evaluation.evaluate();
             if (outcome.run() != null) candidates.add(new Candidate(series.item().kind(), evaluation.deviation(outcome.run())));
             reports.add(evaluation.report(outcome));
         }
@@ -86,6 +85,16 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
     }
 
     private record Candidate(MetricKind kind, MetricDeviation deviation) { }
+
+    private static Map<String, Map<Long, Double>> observationsByHost(List<MetricSeries> metrics, MetricKind kind) {
+        var result = new HashMap<String, Map<Long, Double>>();
+        metrics.stream().filter(s -> MetricKind.of(s.item()) == kind).forEach(s -> {
+            var seconds = result.computeIfAbsent(s.item().host(), ignored -> new HashMap<>());
+            s.points().stream().filter(p -> Double.isFinite(p.value()) && p.value() >= 0)
+                    .forEach(p -> seconds.merge(p.time().getEpochSecond(), p.value(), Math::max));
+        });
+        return result;
+    }
 
     /**
      * #110: множитель роста опорного счётчика трафика на хосте. Опорный счётчик — самый крупный по
@@ -148,6 +157,7 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
         private final MetricKind kind;
         private final Map<Long, Double> requests;
+        private ResourceTransition transition;
 
         Evaluation(IncidentContext context, MetricSeries series, TimeWindow window, Instant trigger, Instant split,
                    Map<Long, Double> requests) {
@@ -228,6 +238,21 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
 
         private Level bounded(Level level) {
             return level == null ? null : new Level(kind.boundExpected(level.center()), level.spread(), level.basis());
+        }
+
+        Outcome resource(Map<Long, Double> limits) {
+            var episode = points.stream().filter(p -> window.contains(p.time())).toList();
+            transition = ResourceTransition.find(kind, episode, split, trigger, maxGap / 3, barriers, requests, limits);
+            if (transition == null) {
+                var inspected = new TimeWindow(split, window.to());
+                if (maxGap <= 0 || episode.size() < MIN_POINTS || coverage(inspected, episode).maxGapSeconds() > maxGap) {
+                    return insufficient("Недостаточно непрерывных наблюдений ресурса");
+                }
+                return new Outcome(Status.NO_DEVIATION, "В ряду нет подтверждённого ресурсного перехода", null);
+            }
+            var level = new Level(transition.before(), 0, MetricBasis.RAW);
+            var first = new Point(transition.onset().time(), transition.observed());
+            return new Outcome(Status.DEVIATION, transition.description(), new Run(first, level, transition.strength(), Resolution.RAW));
         }
 
         Outcome evaluate() {
@@ -429,10 +454,18 @@ public final class RobustDeviationDetector implements MetricDeviationDetector {
             Level level = model.apply(trigger);
             var reference = late || local.fit() == null ? archive : local;
             boolean uncertain = outcome.status() == Status.INSUFFICIENT_DATA || outcome.status() == Status.BASELINE_CONFLICT;
-            return new MetricAssessment(series.item().host(), series.item().itemId(), series.item().name(), VERSION,
+            var basis = transition == null ? reference.coverage() : coverage(transition.reference(), points);
+            Double expectedAtTrigger = level == null ? null : level.center();
+            Phase currentPhase = uncertain || kind.localResource() ? Phase.UNKNOWN : phase(model);
+            if (transition != null) {
+                expectedAtTrigger = transition.before();
+                currentPhase = transition.phase(points, window.to(), maxGap, barriers);
+            }
+            return new MetricAssessment(series.item().host(), series.item().itemId(), series.item().name(),
+                    kind.localResource() ? "resource-transition/1" : VERSION,
                     outcome.status(), outcome.reason(), run != null ? run.expected().basis() : level == null ? null : level.basis(),
-                    uncertain || level == null ? null : level.center(), reference.coverage(), archive.coverage(), local.coverage(),
-                    coverage(late ? search : new TimeWindow(split, search.to()), points), coverage(current, points), uncertain ? Phase.UNKNOWN : phase(model),
+                    uncertain ? null : expectedAtTrigger, basis, archive.coverage(), local.coverage(),
+                    coverage(late ? search : new TimeWindow(split, search.to()), points), coverage(current, points), currentPhase,
                     run == null ? null : run.resolution(), seasonal.reference, seasonal.referenceHours, seasonal.hours.size(),
                     series.trendsUnavailable(), series.missingHistory());
         }
