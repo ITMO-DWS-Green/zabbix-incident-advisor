@@ -53,9 +53,16 @@ public class AnalysisCommentDelivery {
         }
     }
 
+    // UUID появляется при записи в очередь, но длина его текстового представления постоянна.
+    static final int BODY_LIMIT = ZabbixApi.COMMENT_LIMIT - marker(new UUID(0, 0)).length();
+
+    static String marker(UUID id) {
+        return AnalysisService.COMMENT_PREFIX + "[delivery:" + id + "] ";
+    }
+
     private boolean publish(Pending comment) {
         String eventId = Long.toString(comment.eventId());
-        String marker = AnalysisService.COMMENT_PREFIX + "[delivery:" + comment.id() + "] ";
+        String marker = marker(comment.id());
         try {
             List<Event> events = zabbix.events(List.of(eventId));
             Event event = events.stream().filter(e -> eventId.equals(e.eventid())).findFirst()

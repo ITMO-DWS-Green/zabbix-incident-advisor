@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.IncidentRepository;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.Diagnosis;
@@ -26,6 +27,7 @@ import ru.itmo.advisor.domain.port.MetricDeviationDetector;
 import ru.itmo.advisor.domain.port.ServiceGraphProvider;
 import ru.itmo.advisor.domain.port.SuspectRanker;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
+import ru.itmo.advisor.zabbix.ZabbixApi;
 
 /**
  * Конвейер разбора — только порядок шагов, без логики:
@@ -54,11 +56,12 @@ public class AnalysisService {
     private final AnalysisCommentDelivery comments;
     private final AdvisorProperties props;
     private final Clock clock;
+    private final AdvisorMetrics metrics;
 
     public AnalysisService(IncidentRepository incidents, ContextSource source, ServiceGraphProvider graphs,
                            MetricDeviationDetector detector, LogEvidenceExtractor logExtractor, SuspectRanker ranker,
                            ExplanationWriter writer, CauseSymptomPolicy causes, ZabbixWriter zabbix,
-                           AdvisorProperties props, Clock clock, AnalysisCommentDelivery comments) {
+                           AdvisorProperties props, Clock clock, AnalysisCommentDelivery comments, AdvisorMetrics metrics) {
         this.incidents = incidents;
         this.source = source;
         this.graphs = graphs;
@@ -71,6 +74,7 @@ public class AnalysisService {
         this.props = props;
         this.clock = clock;
         this.comments = comments;
+        this.metrics = metrics;
     }
 
     public void analyze(UUID incidentId) {
@@ -78,6 +82,7 @@ public class AnalysisService {
         if (incident == null) {
             return;
         }
+        long started = System.nanoTime();
         try {
             Instant now = clock.instant();
             boolean historical = incident.resolvedAt() != null && !incident.resolvedAt().isAfter(now);
@@ -107,16 +112,42 @@ public class AnalysisService {
             Instant firstCompletedAt = previous == null ? completedAt : previous.firstCompletedAt();
             var result = new AnalysisResult(completedAt, context.scope(), suspects, deviations, logs, explanation,
                     completedAt, graphSnapshot, context.episode(), calls, Diagnosis.from(suspects), firstCompletedAt, ALGORITHM_VERSION);
-            String comment = props.zabbix().comment() && explanation != null ? explanation.summary() : null;
+            String comment = props.zabbix().comment() && explanation != null ? analysisComment(incident, result) : null;
             if (!incidents.saveAnalysis(incidentId, result, comment)) return;
+            metrics.completed(System.nanoTime() - started);
             LOG.info("Разобран инцидент {} ({}, проблем: {}): источник {}", incidentId, incident.triggerName(),
                     incident.problems().size(), result.topSuspect());
         } catch (RuntimeException e) {
+            metrics.failed();
             LOG.warn("Разбор инцидента {} не удался: {}", incidentId, e.getMessage(), e);
             incidents.saveFailure(incidentId, incident.revision(), e.getClass().getSimpleName() + ": " + e.getMessage());
             return;
         }
         afterAnalysis(incident);
+    }
+
+    // Комментарий получают все проблемы каскада. Для Telegram выбираем ровно одно событие источника.
+    static String analysisComment(Incident incident, AnalysisResult result) {
+        String summary = result.explanation().summary();
+        String source = result.topSuspect();
+        if (source == null || summary == null) return summary;
+        var event = incident.problems().stream()
+                .filter(p -> p.hostNames().equals(List.of(source)))
+                .findFirst();
+        if (event.isEmpty()) return summary;
+
+        String route = "[source:" + source + ":" + event.get().eventId() + "] ";
+        var evidence = new StringBuilder();
+        result.deviations().stream().filter(d -> source.equals(d.host())).limit(3).forEach(d -> {
+            // Длинные подписи не должны вытеснить значения остальных метрик.
+            evidence.append("\n• ").append(ZabbixApi.truncate(String.valueOf(d.metric()), 180))
+                    .append(": ").append("%.3g → %.3g".formatted(d.expected(), d.actual()));
+            if (d.units() != null && !d.units().isBlank()) {
+                evidence.append(" ").append(ZabbixApi.truncate(d.units(), 32));
+            }
+        });
+        int available = AnalysisCommentDelivery.BODY_LIMIT - route.length() - evidence.length();
+        return route + ZabbixApi.truncate(summary, available) + evidence;
     }
 
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */

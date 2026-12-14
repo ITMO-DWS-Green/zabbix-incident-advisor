@@ -1,7 +1,9 @@
 package ru.itmo.advisor.app.evaluation;
 
 import java.math.BigInteger;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -65,8 +67,7 @@ public class LiveEvaluationService {
                                           LIMIT :sentinel) bounded
                     """).param("ids", selection.incidentIds).param("sentinel", MAX_PROBLEMS + 1)
                     .query(Long.class).single();
-        if (labelCount > MAX_LABELS || incidentCount > MAX_INCIDENTS || problemCount > MAX_PROBLEMS
-                || exceedsProduct(labelCount, incidentCount, MAX_PAIRS)) {
+        if (problemCount > MAX_PROBLEMS || exceedsMatchingLimits(labelCount, incidentCount)) {
             throw new LimitExceeded();
         }
         // SUM(bigint) is numeric in PostgreSQL; use BigInteger to avoid overflow before comparison.
@@ -171,32 +172,47 @@ public class LiveEvaluationService {
         if (targets.size() > MAX_LABELS) {
             throw new LimitExceeded();
         }
-        if (targets.isEmpty()) {
-            return new Selection(false, List.of(), List.of());
+        Set<String> labelIds = new LinkedHashSet<>(targets);
+        Set<UUID> incidentIds = new LinkedHashSet<>();
+        List<String> newLabels = targets;
+        // A competing label can take another incident, so follow every link before evaluating.
+        while (!newLabels.isEmpty()) {
+            List<UUID> newIncidents = incidentsInWindows(newLabels).stream()
+                    .filter(id -> !incidentIds.contains(id)).toList();
+            if (newIncidents.isEmpty()) {
+                break;
+            }
+            incidentIds.addAll(newIncidents);
+            if (exceedsMatchingLimits(labelIds.size(), incidentIds.size())) {
+                throw new LimitExceeded();
+            }
+            newLabels = labelsForIncidents(newIncidents).stream().filter(id -> !labelIds.contains(id)).toList();
+            labelIds.addAll(newLabels);
+            if (exceedsMatchingLimits(labelIds.size(), incidentIds.size())) {
+                throw new LimitExceeded();
+            }
         }
-        List<UUID> incidentIds = jdbc.sql("""
+        return new Selection(false, List.copyOf(labelIds), List.copyOf(incidentIds));
+    }
+
+    // The persisted incident starts at its first problem, the time used by the trigger baseline.
+    private List<UUID> incidentsInWindows(List<String> labels) {
+        return jdbc.sql("""
                 SELECT i.id FROM incident i WHERE EXISTS (
                     SELECT 1 FROM fault_label l WHERE l.fault_id IN (:targets)
                       AND i.started_at >= l.started_at AND i.started_at < l.ended_at + interval '2 minutes'
                 ) LIMIT :limit
-                """).param("targets", targets).param("limit", MAX_INCIDENTS + 1).query(UUID.class).list();
-        if (incidentIds.size() > MAX_INCIDENTS) {
-            throw new LimitExceeded();
-        }
-        if (incidentIds.isEmpty()) {
-            return new Selection(false, targets, incidentIds);
-        }
-        List<String> labelIds = jdbc.sql("""
-                SELECT l.fault_id FROM fault_label l WHERE l.fault_id IN (:targets) OR EXISTS (
+                """).param("targets", labels).param("limit", MAX_INCIDENTS + 1).query(UUID.class).list();
+    }
+
+    private List<String> labelsForIncidents(List<UUID> incidents) {
+        return jdbc.sql("""
+                SELECT l.fault_id FROM fault_label l WHERE EXISTS (
                     SELECT 1 FROM incident i WHERE i.id IN (:incidents)
                       AND i.started_at >= l.started_at AND i.started_at < l.ended_at + interval '2 minutes'
                 ) LIMIT :limit
-                """).param("targets", targets).param("incidents", incidentIds)
+                """).param("incidents", incidents)
                 .param("limit", MAX_LABELS + 1).query(String.class).list();
-        if (labelIds.size() > MAX_LABELS) {
-            throw new LimitExceeded();
-        }
-        return new Selection(false, labelIds, incidentIds);
     }
 
     private BigInteger size(Selection selection, String table, String column, List<?> ids, String expression) {
@@ -239,6 +255,10 @@ public class LiveEvaluationService {
     private long count(String table, int limit) {
         return jdbc.sql("SELECT count(*) FROM (SELECT 1 FROM " + table + " LIMIT :sentinel) bounded")
                 .param("sentinel", limit + 1).query(Long.class).single();
+    }
+
+    private static boolean exceedsMatchingLimits(long labels, long incidents) {
+        return labels > MAX_LABELS || incidents > MAX_INCIDENTS || exceedsProduct(labels, incidents, MAX_PAIRS);
     }
 
     static boolean exceedsProduct(long left, long right, long limit) {

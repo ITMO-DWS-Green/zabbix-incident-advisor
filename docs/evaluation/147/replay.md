@@ -54,7 +54,9 @@ tar -xzf "$ROOT/output/event-replay-147/input.tar.gz" -C "$RUN/input"
 
 git archive 99a5b66 service | tar -xf - -C "$RUN/base"
 TEST_SRC="service/app/src/test/java/ru/itmo/advisor/app/incident"
-cp "$TEST_SRC/EventTimelineReplayTest.java" "$TEST_SRC/RecordedZabbixApi.java" "$RUN/base/$TEST_SRC/"
+# Для базы 99a5b66 берём тестовый адаптер из сборки с той же версией конструктора AnalysisService.
+git fetch origin refs/pull/152/head
+git archive 8f1d706 "$TEST_SRC/EventTimelineReplayTest.java" "$TEST_SRC/RecordedZabbixApi.java" | tar -xf - -C "$RUN/base"
 python3 docs/evaluation/147/with_heap_events.py "$RUN/input" "$RUN/full-input"
 
 replay() {

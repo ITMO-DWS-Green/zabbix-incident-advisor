@@ -35,7 +35,8 @@ public record EvaluationRun(UUID id, Instant createdAt, Instant from, Instant to
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     public Map<String, ScenarioMetrics> getScenarioMetrics() {
-        if (report == null || !"time-overlap-v2".equals(methodologyVersion)) {
+        if (report == null || !("time-overlap-v2".equals(methodologyVersion)
+                || "time-overlap-v3".equals(methodologyVersion))) {
             return Map.of();
         }
         return report.rows().stream().filter(row -> row.scenarioId() != null)

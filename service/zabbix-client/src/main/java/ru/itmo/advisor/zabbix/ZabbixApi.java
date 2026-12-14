@@ -36,6 +36,8 @@ import ru.itmo.advisor.zabbix.model.ValueType;
  */
 public class ZabbixApi {
 
+    public static final int COMMENT_LIMIT = 2000;
+
     private static final List<String> HOST_REF = List.of("hostid", "host", "name");
 
     private final ZabbixRpc rpc;
@@ -335,7 +337,7 @@ public class ZabbixApi {
 
     /** Комментарий к проблеме. Zabbix ограничивает длину сообщения, длинный текст обрезается. */
     public void comment(String eventId, String message) {
-        acknowledge(eventId, ProblemUpdate.MESSAGE, truncate(message, 2000), null);
+        acknowledge(eventId, ProblemUpdate.MESSAGE, truncate(message, COMMENT_LIMIT), null);
     }
 
     /** Пометить проблему симптомом другой (причина и симптомы, Zabbix 6.4+). */
@@ -387,7 +389,12 @@ public class ZabbixApi {
         return p;
     }
 
-    private static String truncate(String s, int max) {
-        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
+    /** Ограничение в единицах UTF-16 без разрыва суррогатной пары. */
+    public static String truncate(String s, int max) {
+        if (max <= 0) return "";
+        if (s.length() <= max) return s;
+        int end = max - 1;
+        if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))) end--;
+        return s.substring(0, end) + "…";
     }
 }

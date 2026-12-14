@@ -35,6 +35,7 @@ import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.app.storage.GraphCatalogRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
@@ -106,7 +107,7 @@ class EventTimelineReplayTest {
         var analysis = new AnalysisService(repository, source, provider, new RobustDeviationDetector(),
                 new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(),
                 new TemplateExplanationWriter(mock(LlmClient.class)), new NoCauseSymptomPolicy(),
-                mock(ZabbixWriter.class), properties, clock, mock(AnalysisCommentDelivery.class));
+                mock(ZabbixWriter.class), properties, clock, mock(AnalysisCommentDelivery.class), mock(AdvisorMetrics.class));
         var events = new TreeMap<Instant, List<ZabbixEvent>>();
         capture.events().forEach(e -> events.computeIfAbsent(e.time(), t -> new ArrayList<>()).add(e));
         var first = new HashMap<UUID, Answer>();

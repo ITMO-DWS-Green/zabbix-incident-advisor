@@ -31,6 +31,8 @@ PLAYBOOKS = {
 WARNING = ("Human exclusive access is required for the entire run; GET/current and POST are not atomic. "
            "This tool does not acquire a lock. POST/run stops any previous run.")
 LIMIT = 2 * 1024 * 1024
+METHODOLOGIES_WITH_SCENARIO_METRICS = ("time-overlap-v2", "time-overlap-v3")
+SNAPSHOT_METHODOLOGIES = ("time-overlap-v1", *METHODOLOGIES_WITH_SCENARIO_METRICS)
 UTC = dt.timezone.utc
 # Operational assumption, not a measurement: all event clocks must be within
 # this much of the local UTC clock throughout the run and observation tail.
@@ -460,7 +462,7 @@ def run(args, transport, clock, token):
             snap = json_body(raw)
             if (not isinstance(snap, dict) or snap.get("scope") != "window_approximation"
                     or type(snap.get("schemaVersion")) is not int or snap["schemaVersion"] != 1
-                    or snap.get("methodologyVersion") not in ("time-overlap-v1", "time-overlap-v2")):
+                    or snap.get("methodologyVersion") not in SNAPSHOT_METHODOLOGIES):
                 raise ValueError()
             snap_id = str(uuid.UUID(snap["id"]))
             if (instant(snap["from"], decimal_seconds=True) != (start, 0)
@@ -533,7 +535,8 @@ def run(args, transport, clock, token):
         # The complete snapshot remains available by ID; this is its report over the
         # entire observation window, not a report attributed solely to this playbook.
         report["snapshotReport"] = snap_report
-        if snap["methodologyVersion"] == "time-overlap-v2":
+        has_scenario_metrics = snap["methodologyVersion"] in METHODOLOGIES_WITH_SCENARIO_METRICS
+        if has_scenario_metrics:
             report["methodologyVersion"] = snap["methodologyVersion"]
             report["algorithmVersion"] = snap.get("algorithmVersion")
             report["algorithmVersions"] = snap.get("algorithmVersions", [])
@@ -544,7 +547,7 @@ def run(args, transport, clock, token):
             }
         report["snapshotAnalysisIssues"] = snapshot_issues
         report["snapshotIncidentIssues"] = incident_issues
-        relevant_issues = current_snapshot_issues if snap["methodologyVersion"] == "time-overlap-v2" else snapshot_issues
+        relevant_issues = current_snapshot_issues if has_scenario_metrics else snapshot_issues
         report["status"] = "incomplete" if issues or relevant_issues or incident_issues else "observed"
         report["message"] = "Observation captured; manual review required, not a success verdict"
     except Failure as exc:

@@ -61,14 +61,26 @@ class ProtocolTasks(unittest.TestCase):
         ]
         with patch.object(board, "http", side_effect=[page(rows, "next"), page([shared, shared])]) as http:
             text = protocol.build(DATE, "@curator").comment
-        self.assertIn("Алиса Иванова:\n1) Задача 1", text)
-        self.assertIn("2) Задача 2", text)
+        self.assertIn("Алиса Иванова:\n1) Задача 1 [in progress]", text)
+        self.assertIn("2) Задача 8 [выполнено]", text)
+        self.assertIn("3) Задача 10 [in progress]", text)
+        self.assertIn("4) Задача 2 [in review]", text)
         self.assertIn("Боб Петров:\n1) Задача 2", text)
         self.assertIn("Кэрол Сидорова:\nзадач нет", text)
-        self.assertEqual(text.count("https://github.com/"), 3)
+        self.assertEqual(text.count("https://github.com/"), 5)
         self.assertEqual([c.args[2]["variables"]["after"] for c in http.call_args_list], [None, "next"])
         self.assertTrue(all(c.args[1] == "project-token" for c in http.call_args_list))
         self.rest.assert_not_called()
+
+    def test_current_meeting_is_left_out_but_other_meetings_and_closed_tasks_stay(self):
+        rows = [issue(10, "In progress", labels=("встреча",)), issue(11, "In progress", labels=("встреча",)),
+                issue(12, "In review", state="CLOSED")]
+        with patch.object(board, "http", return_value=page(rows)):
+            built = protocol.build(DATE, "@curator", {"number": 10, "title": "Встреча", "html_url": "https://x"})
+        self.assertNotIn("Задача 10", built.comment)
+        self.assertIn("1) Задача 11 [in progress]", built.comment)
+        self.assertIn("2) Задача 12 [выполнено]", built.comment)
+        self.assertIn("Выполнено: 1", str(built.card))
 
     def test_empty_board_means_no_active_tasks(self):
         with patch.object(board, "http", return_value=page([])):

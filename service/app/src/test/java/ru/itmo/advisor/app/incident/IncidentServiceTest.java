@@ -27,6 +27,7 @@ import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.ExpectedEventRepository;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.HostRef;
@@ -169,7 +170,7 @@ class IncidentServiceTest {
                 new RobustDeviationDetector(), new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(),
                 org.mockito.Mockito.mock(ZabbixWriter.class), props(), Clock.fixed(T0.plusSeconds(60), ZoneOffset.UTC),
-                org.mockito.Mockito.mock(AnalysisCommentDelivery.class));
+                org.mockito.Mockito.mock(AnalysisCommentDelivery.class), org.mockito.Mockito.mock(AdvisorMetrics.class));
         var service = service(Duration.ofSeconds(60), source, analysis);
         service.onEvents(List.of(problem(221, "worker", "worker: аномальное сочетание метрик", 4),
                 problem(222, "edge", "edge: аномальное сочетание метрик", 4),
@@ -513,7 +514,8 @@ class IncidentServiceTest {
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 new BaselineDeviationDetector(), new PatternLogEvidenceExtractor(), new EarliestDeviationRanker(),
                 new TemplateExplanationWriter(new StubLlmClient()), new NoCauseSymptomPolicy(), writer, props(),
-                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer));
+                Clock.fixed(T0.plusSeconds(120), ZoneOffset.UTC), AnalysisServiceTest.immediateDelivery(incidents, writer),
+                org.mockito.Mockito.mock(AdvisorMetrics.class));
     }
 
     private static AdvisorProperties props() {
