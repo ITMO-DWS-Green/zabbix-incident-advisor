@@ -21,7 +21,7 @@
 | `analysis-metrics` [#8](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/8) | `MetricDeviationScenarioTest` проверяет устойчивое отклонение, пустой вход и игнорирование одиночного скачка на `RobustDeviationDetector`. | Эти сценарии проходят в обычной сборке. |
 | `analysis-logs` [#10](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/10) | `PatternLogEvidenceExtractorTest` из [PR #93](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/pull/93) проверяет ошибки в формате test-server, группировку похожих строк, фильтрацию фона и пустой вход. | Поведение закреплено проходящими тестами. |
 | `analysis-ranking` [#9](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/9), [#40](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/40) | `GraphWindowMergePolicyTest` проверяет объединение каскада и разделение независимых проблем. `SuspectRankingScenarioTest` проверяет `GraphEvidenceRanker`: `database` первым и объяснение её связи с `orders`, даже если симптом gateway возник на 10 с раньше. | Эти сценарии проходят в обычной сборке. |
-| `analysis-explain` [#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11) | `TemplateExplanationWriterTest` проверяет факты каскада в шаблоне и сообщение при отсутствии доказательств. | При выдуманном источнике `unknown-worker` ожидается тот же шаблон на исходных фактах. Сейчас возвращается текст поддельной LLM. |
+| `analysis-explain` [#11](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/11) | `TemplateExplanationWriterTest` проверяет выбор подтверждённого доказательства и возврат к шаблону при исключении, пустом ответе или ответе вне списка, включая `unknown-worker`. `AnalysisServiceTest` проверяет статус `DONE`, сохранение результатов, комментарий в Zabbix и аудит при HTTP 503. | Сценарии #11 входят в обычную сборку. |
 | `analysis-graph` [#14](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/14) | `TagServiceGraphProviderTest` проверяет направление `gateway → orders → database` и отдельную ветку `billing → ledger` по тегам `depends_on`. | В задаче #14 проверка восстановления связей из логов следует за согласованием входа `ServiceGraphProvider`. |
 | `analysis-evaluation` [#15](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/15) | `TimeOverlapEvaluatorTest` проверяет счётчики первого места и первой тройки, четвёртое место и среднее время до разбора. | Один разобранный инцидент должен засчитываться за один размеченный сбой. Сейчас он даёт два совпадения. При двух инцидентах обе строки по-прежнему ссылаются на первый. |
 
@@ -36,7 +36,7 @@
 .\gradlew.bat test -PmvpTargetTests --continue
 ```
 
-Обычная сборка исключает `mvp-target` и включает интеграционные тесты API на PostgreSQL через Testcontainers. Второй запуск выбирает только `mvp-target`. Ожидаются три падения в двух модулях (`analysis-explain`, `analysis-evaluation`). Отчёты находятся в `build/reports/tests/test/` соответствующих модулей.
+Обычная сборка исключает `mvp-target` и включает интеграционные тесты API на PostgreSQL через Testcontainers. Второй запуск выбирает только `mvp-target`. Отчёты находятся в `build/reports/tests/test/` соответствующих модулей.
 
 ## Сквозная проверка на Zabbix
 
