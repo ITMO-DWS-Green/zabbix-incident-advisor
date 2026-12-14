@@ -130,21 +130,24 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(tr.calls[-1][2]["from"], "2025-12-31T23:59:55.000000Z")
         self.assertEqual(tr.calls[-1][3], "secret-token")
 
-    def test_v2_uses_only_current_scenario_for_runner_report_and_outcome(self):
+    def test_v2_and_v3_use_only_current_scenario_for_runner_report_and_outcome(self):
         foreign = "previous"
 
         def snapshot(method, url, body, token):
             value = snap(window=body, rows=[row(), row(fault="f2", scenario=foreign, status="NO_INCIDENT")],
                          labels=[label(), label(fault="f2", scenario=foreign)])
-            value.update(methodologyVersion="time-overlap-v2", algorithmVersions=["algorithm-v1"],
+            value.update(methodologyVersion=version, algorithmVersions=["algorithm-v1"],
                          scenarioMetrics={SCENARIO: {"advisor": {"faults": 1}}})
             return reply(201, value)
 
-        result, _, _ = run_with(successful_prefix() + [snapshot])
-        self.assertEqual(result["status"], "observed")
-        self.assertEqual(result["snapshotReport"]["faults"], 2)
-        self.assertEqual(result["scenarioReport"]["rows"], [row()])
-        self.assertEqual(result["algorithmVersions"], ["algorithm-v1"])
+        for version in ("time-overlap-v2", "time-overlap-v3"):
+            with self.subTest(version=version):
+                result, _, _ = run_with(successful_prefix() + [snapshot])
+                self.assertEqual(result["status"], "observed")
+                self.assertEqual(result["methodologyVersion"], version)
+                self.assertEqual(result["snapshotReport"]["faults"], 2)
+                self.assertEqual(result["scenarioReport"], {"rows": [row()], "advisor": {"faults": 1}})
+                self.assertEqual(result["algorithmVersions"], ["algorithm-v1"])
 
     def test_suite_continues_after_saved_incomplete_report_and_stops_after_failure(self):
         responses = [{"status": "incomplete", "snapshotId": "saved"},

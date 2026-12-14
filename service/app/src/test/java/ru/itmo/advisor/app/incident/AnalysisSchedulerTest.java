@@ -38,6 +38,7 @@ import org.springframework.http.HttpStatusCode;
 import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.app.api.IncidentController;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.AnalysisLocks;
 import ru.itmo.advisor.app.storage.AnalysisLocks.Lease;
 import ru.itmo.advisor.app.storage.FeedbackRepository;
@@ -211,7 +212,8 @@ class AnalysisSchedulerTest {
         var analysis = new AnalysisService(incidents, source, new TagServiceGraphProvider(),
                 context -> List.of(), mock(LogEvidenceExtractor.class),
                 mock(SuspectRanker.class), (context, suspects, deviations, logs) -> new Explanation("5xx", "", "test"),
-                mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC));
+                mock(CauseSymptomPolicy.class), zabbix, props, Clock.fixed(START.plusSeconds(120), ZoneOffset.UTC),
+                AnalysisServiceTest.immediateDelivery(incidents, zabbix), mock(AdvisorMetrics.class));
         return new AnalysisScheduler(analysis, incidents, locks, Duration.ofSeconds(60), executor);
     }
 

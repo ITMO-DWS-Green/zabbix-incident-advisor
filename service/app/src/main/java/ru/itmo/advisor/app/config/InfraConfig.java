@@ -5,6 +5,7 @@ import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import ru.itmo.advisor.app.storage.LlmAuditRepository;
 import ru.itmo.advisor.domain.port.LlmClient;
 import ru.itmo.advisor.llm.LlmClients;
@@ -14,6 +15,13 @@ import ru.itmo.advisor.zabbix.ZabbixApi;
 /** Инфраструктура: клиент Zabbix, LLM, часы. Бизнес-логике сюда лезть не нужно. */
 @Configuration
 public class InfraConfig {
+
+    @Bean(defaultCandidate = false)
+    ThreadPoolTaskScheduler analysisCommentScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setThreadNamePrefix("analysis-comment-");
+        return scheduler;
+    }
 
     @Bean(defaultCandidate = false)
     ThreadPoolTaskExecutor valueStreamExecutor() {

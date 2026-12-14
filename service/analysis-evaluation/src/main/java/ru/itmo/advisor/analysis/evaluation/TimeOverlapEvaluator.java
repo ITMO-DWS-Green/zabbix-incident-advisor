@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import ru.itmo.advisor.analysis.evaluation.IncidentMatcher.FaultWindow;
+import ru.itmo.advisor.analysis.evaluation.IncidentMatcher.TimedIncident;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
 import ru.itmo.advisor.domain.model.EvaluationReport;
 import ru.itmo.advisor.domain.model.EvaluationReport.Candidate;
@@ -27,14 +30,11 @@ import ru.itmo.advisor.domain.port.QualityEvaluator;
 public class TimeOverlapEvaluator implements QualityEvaluator {
 
     private static final Duration GRACE = Duration.ofMinutes(2);
-    private static final Comparator<Incident> INCIDENT_ORDER = Comparator.comparing(Incident::startedAt)
-            .thenComparing(Incident::id);
     private static final Comparator<FaultLabel> LABEL_ORDER = Comparator.comparing(FaultLabel::start)
             .thenComparing(FaultLabel::end)
             .thenComparing(FaultLabel::scenarioId, Comparator.nullsFirst(Comparator.naturalOrder()))
             .thenComparing(FaultLabel::faultId, Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(FaultLabel::type, Comparator.nullsFirst(Comparator.naturalOrder()))
-            .thenComparing(FaultLabel::source, Comparator.nullsFirst(Comparator.naturalOrder()));
+            .thenComparing(FaultLabel::type, Comparator.nullsFirst(Comparator.naturalOrder()));
 
     @Override
     public EvaluationReport evaluate(List<FaultLabel> labels, List<Incident> incidents) {
@@ -69,93 +69,107 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
             }
         }
         List<FaultLabel> orderedLabels = labels.stream().sorted(LABEL_ORDER).toList();
-        List<Incident> orderedIncidents = incidents.stream()
-                .filter(i -> observationWindow == null || observationWindow.contains(i.startedAt()))
-                .sorted(INCIDENT_ORDER).toList();
-        Map<UUID, Integer> incidence = new HashMap<>();
-        List<List<Incident>> matches = new ArrayList<>();
+        List<FaultWindow> windows = new ArrayList<>(orderedLabels.size());
         for (FaultLabel label : orderedLabels) {
-            List<Incident> candidates = orderedIncidents.stream().filter(i -> overlaps(label, i)).toList();
-            matches.add(candidates);
-            for (Incident candidate : candidates) {
-                incidence.merge(candidate.id(), 1, Integer::sum);
-            }
+            windows.add(new FaultWindow(windows.size(), label.start(), label.end().plus(GRACE)));
         }
+        List<TimedIncident> advisor = timedIncidents(incidents, Incident::startedAt, observationWindow);
+        List<TimedIncident> triggers = timedIncidents(advisor.stream().map(TimedIncident::incident).toList(),
+                TimeOverlapEvaluator::firstTrigger, observationWindow);
+        TimedIncident[] advisorPairs = IncidentMatcher.match(windows,
+                advisor.stream().filter(i -> hasAnalysis(i.incident())).toList());
+        TimedIncident[] triggerPairs = IncidentMatcher.match(windows, triggers);
+        Candidates advisorCandidates = candidates(windows, advisor);
+        Candidates triggerCandidates = candidates(windows, triggers);
 
-        List<EvaluationReport.Row> rows = new ArrayList<>();
+        List<EvaluationReport.Row> rows = new ArrayList<>(orderedLabels.size());
         for (int index = 0; index < orderedLabels.size(); index++) {
             FaultLabel label = orderedLabels.get(index);
-            List<Incident> incidentsForLabel = matches.get(index);
-            List<Candidate> candidates = incidentsForLabel.stream()
-                    .map(i -> candidate(label, i, incidence.get(i.id()) > 1)).toList();
-            boolean ambiguous = candidates.stream().anyMatch(Candidate::ambiguous);
-            Candidate firstAnalyzed = candidates.stream()
-                    .filter(c -> c.analyzed() && !c.ambiguous()).findFirst().orElse(null);
-            MatchStatus status = firstAnalyzed != null ? MatchStatus.MATCHED
-                    : ambiguous ? MatchStatus.AMBIGUOUS
-                    : candidates.isEmpty() ? MatchStatus.NO_INCIDENT : MatchStatus.NO_ANALYSIS;
-            Duration timeToAnswer = null;
-            String baselineSource = null;
-            Boolean baselineCorrect = null;
-            if (status == MatchStatus.MATCHED) {
-                Incident selected = incidentsForLabel.stream()
-                        .filter(i -> i.id().toString().equals(firstAnalyzed.incidentId())).findFirst().orElseThrow();
-                baselineSource = baselineSource(selected);
-                if (baselineSource != null && label.source() != null && !label.source().isBlank()) {
-                    baselineCorrect = baselineSource.equals(label.source());
-                }
-                var completedAt = selected.analysis().algorithmVersion() == null
-                        ? selected.analysis().completedAt() : selected.analysis().firstCompletedAt();
-                if (completedAt != null && !completedAt.isBefore(selected.startedAt())) {
-                    timeToAnswer = Duration.between(label.start(), completedAt);
-                }
-            }
-            rows.add(new EvaluationReport.Row(label.faultId(), label.type(), label.source(),
-                    status == MatchStatus.MATCHED ? firstAnalyzed.predictedSource() : null,
-                    status == MatchStatus.MATCHED ? firstAnalyzed.rankOfExpected() : null,
-                    status == MatchStatus.MATCHED ? firstAnalyzed.incidentId() : null, status, candidates,
-                    label.scenarioId(), timeToAnswer, baselineSource, baselineCorrect,
-                    triggerBaseline(label, incidentsForLabel, incidence), null));
+            rows.add(row(label, index, advisorPairs[index], advisorCandidates,
+                    triggerBaseline(label, index, triggerPairs[index], triggerCandidates)));
         }
-        List<String> outside = observationWindow == null ? null : orderedIncidents.stream()
-                .filter(i -> observationWindow.contains(i.startedAt()))
-                .filter(i -> !incidence.containsKey(i.id()))
-                .map(i -> i.id().toString()).toList();
-        List<String> baselineOutside = outside == null ? null : orderedIncidents.stream()
-                .filter(i -> !incidence.containsKey(i.id()) && firstTrigger(i) != null)
-                .map(i -> i.id().toString()).toList();
+        List<String> outside = observationWindow == null ? null : advisorCandidates.outside(advisor);
+        List<String> baselineOutside = observationWindow == null ? null : triggerCandidates.outside(triggers);
         return EvaluationReport.summarize(rows, outside, baselineOutside);
     }
 
-    private static EvaluationReport.TriggerBaseline triggerBaseline(FaultLabel label, List<Incident> incidents,
-                                                                      Map<UUID, Integer> incidence) {
-        Incident selected = null;
-        Instant earliest = null;
-        boolean ambiguous = false;
-        for (Incident incident : incidents) {
-            var trigger = firstTrigger(incident);
-            if (trigger == null || trigger.isBefore(label.start()) || !trigger.isBefore(label.end().plus(GRACE))) {
-                continue;
-            }
-            if (incidence.get(incident.id()) > 1) {
-                ambiguous = true;
-                continue;
-            }
-            if (earliest == null || trigger.isBefore(earliest)) {
-                selected = incident;
-                earliest = trigger;
+    private static List<TimedIncident> timedIncidents(List<Incident> incidents, Function<Incident, Instant> time,
+                                                       TimeWindow observationWindow) {
+        return incidents.stream().map(i -> new TimedIncident(i, time.apply(i)))
+                .filter(i -> i.time() != null && (observationWindow == null || observationWindow.contains(i.time())))
+                .sorted(TimedIncident.ORDER).toList();
+    }
+
+    private static Candidates candidates(List<FaultWindow> windows, List<TimedIncident> incidents) {
+        Map<UUID, Integer> occurrences = new HashMap<>();
+        List<List<TimedIncident>> byFault = new ArrayList<>(windows.size());
+        for (FaultWindow window : windows) {
+            List<TimedIncident> candidates = incidents.stream().filter(i -> window.contains(i.time())).toList();
+            byFault.add(candidates);
+            for (TimedIncident candidate : candidates) {
+                occurrences.merge(candidate.incident().id(), 1, Integer::sum);
             }
         }
+        return new Candidates(byFault, occurrences);
+    }
+
+    private record Candidates(List<List<TimedIncident>> byFault, Map<UUID, Integer> occurrences) {
+        boolean isShared(TimedIncident candidate) {
+            return occurrences.getOrDefault(candidate.incident().id(), 0) > 1;
+        }
+
+        List<String> outside(List<TimedIncident> incidents) {
+            return incidents.stream().map(i -> i.incident().id()).filter(id -> !occurrences.containsKey(id))
+                    .map(UUID::toString).toList();
+        }
+    }
+
+    private static EvaluationReport.Row row(FaultLabel label, int index, TimedIncident selected,
+                                            Candidates matches, EvaluationReport.TriggerBaseline triggerBaseline) {
+        Candidate answer = selected == null ? null : candidate(label, selected.incident(), false);
+        List<Candidate> candidates = matches.byFault().get(index).stream()
+                .map(i -> i == selected ? answer : candidate(label, i.incident(), selected == null && matches.isShared(i)))
+                .toList();
+        MatchStatus status;
+        if (answer != null) {
+            status = MatchStatus.MATCHED;
+        } else if (candidates.isEmpty()) {
+            status = MatchStatus.NO_INCIDENT;
+        } else {
+            status = candidates.stream().anyMatch(Candidate::ambiguous) ? MatchStatus.AMBIGUOUS : MatchStatus.NO_ANALYSIS;
+        }
+        String baselineSource = selected == null ? null : baselineSource(selected.incident());
+        return new EvaluationReport.Row(label.faultId(), label.type(), label.source(),
+                answer == null ? null : answer.predictedSource(), answer == null ? null : answer.rankOfExpected(),
+                answer == null ? null : answer.incidentId(), status, candidates, label.scenarioId(),
+                selected == null ? null : timeToAnswer(label, selected.incident()), baselineSource,
+                correctSource(label, baselineSource), triggerBaseline, null);
+    }
+
+    private static Duration timeToAnswer(FaultLabel label, Incident selected) {
+        var completedAt = selected.analysis().algorithmVersion() == null
+                ? selected.analysis().completedAt() : selected.analysis().firstCompletedAt();
+        return completedAt == null || completedAt.isBefore(selected.startedAt()) ? null
+                : Duration.between(label.start(), completedAt);
+    }
+
+    private static EvaluationReport.TriggerBaseline triggerBaseline(FaultLabel label, int index, TimedIncident selected,
+                                                                     Candidates matches) {
         if (selected == null) {
+            boolean ambiguous = matches.byFault().get(index).stream().anyMatch(matches::isShared);
             return new EvaluationReport.TriggerBaseline(ambiguous
                     ? EvaluationReport.Outcome.AMBIGUOUS : EvaluationReport.Outcome.NO_INCIDENT,
                     null, null, null, null);
         }
-        String source = baselineSource(selected);
+        String source = baselineSource(selected.incident());
         return new EvaluationReport.TriggerBaseline(source == null
                 ? EvaluationReport.Outcome.UNCERTAIN : EvaluationReport.Outcome.ANSWERED,
-                selected.id().toString(), source, source == null || label.source() == null || label.source().isBlank()
-                        ? null : source.equals(label.source()), Duration.between(label.start(), earliest));
+                selected.incident().id().toString(), source, correctSource(label, source),
+                Duration.between(label.start(), selected.time()));
+    }
+
+    private static Boolean correctSource(FaultLabel label, String source) {
+        return source == null || label.source() == null || label.source().isBlank() ? null : source.equals(label.source());
     }
 
     private static Instant firstTrigger(Incident incident) {
@@ -186,13 +200,12 @@ public class TimeOverlapEvaluator implements QualityEvaluator {
         return hosts.size() == 1 ? hosts.iterator().next() : null;
     }
 
-    private static boolean overlaps(FaultLabel label, Incident incident) {
-        return !incident.startedAt().isBefore(label.start())
-                && incident.startedAt().isBefore(label.end().plus(GRACE));
+    private static boolean hasAnalysis(Incident incident) {
+        return incident.analysisStatus() == AnalysisStatus.DONE && incident.analysis() != null;
     }
 
     private static Candidate candidate(FaultLabel label, Incident incident, boolean ambiguous) {
-        if (incident.analysisStatus() != AnalysisStatus.DONE || incident.analysis() == null) {
+        if (!hasAnalysis(incident)) {
             return new Candidate(incident.id().toString(), ambiguous, false, null, null);
         }
         var analysis = incident.analysis();

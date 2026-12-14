@@ -324,7 +324,7 @@ class ApiIntegrationTest {
         var source = new Suspect("b", 0.8, first, List.of());
         var deviation = new MetricDeviation("b", "item", "Latency", "ms", 5, 50, first, 3);
         incidents.saveAnalysis(incident.id(), new AnalysisResult(first, List.of("a", "b"), List.of(source),
-                List.of(deviation), List.of(), null, first, snapshot, episode));
+                List.of(deviation), List.of(), null, first, snapshot, episode), null);
         mvc.perform(get("/api/incidents/" + incident.id()).header("X-Advisor-Token", "ui"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.analysis.graph.availability").value("AVAILABLE"))
@@ -369,7 +369,7 @@ class ApiIntegrationTest {
         assertThat(second.id()).isNotEqualTo(firstId);
         assertThat(incidents.find(firstId).orElseThrow().problemEventIds()).containsExactly(48101L);
         assertThat(incidents.claimAnalysis(firstId)).isPresent();
-        assertThat(incidents.saveAnalysis(firstId, stale)).isFalse();
+        assertThat(incidents.saveAnalysis(firstId, stale, null)).isFalse();
         assertThat(incidents.requeueInterruptedAnalysis(firstId)).isTrue();
         analysis.analyze(firstId);
         analysis.analyze(second.id());

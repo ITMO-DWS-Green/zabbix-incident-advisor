@@ -31,6 +31,7 @@ import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
 import ru.itmo.advisor.app.config.AdvisorProperties;
+import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
 import ru.itmo.advisor.app.storage.GraphCatalogRepository;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
@@ -103,7 +104,8 @@ class CapturedDiagnosticReplayTest {
             for (Entry entry : c.incidents().stream().sorted(Comparator.comparing(Entry::cutoff)).toList()) {
                 Incident incident = entry.incident();
                 var service = new AnalysisService(repository, source, graphProvider, detector, logs, ranker, writer,
-                        new NoCauseSymptomPolicy(), zabbixWriter, props, Clock.fixed(entry.cutoff(), ZoneOffset.UTC));
+                        new NoCauseSymptomPolicy(), zabbixWriter, props, Clock.fixed(entry.cutoff(), ZoneOffset.UTC),
+                        mock(AnalysisCommentDelivery.class), mock(AdvisorMetrics.class));
                 service.analyze(incident.id());
                 var analyzed = repository.find(incident.id()).orElseThrow();
                 assertThat(analyzed.analysisStatus()).as("%s %s: %s", input.name(), c.id(), analyzed.analysisError())
