@@ -46,6 +46,17 @@ def main():
         rows = zabbix("history.push", [{"itemid": item_id, "value": str(value)}], token)["data"]
         return bool(rows) and "error" not in rows[0]
 
+    def fire(trigger_id, value, description):
+        def observed():
+            events = zabbix("event.get", {"objectids": [trigger_id], "value": 1, "output": ["eventid"]}, token)
+            if events:
+                return events[0]["eventid"]
+            # The item can accept values before the trigger enters the server's configuration cache.
+            push(value)
+            return None
+
+        return wait(description, observed, 90, 2)
+
     def confirmed():
         return next(r for r in http("GET", path, headers=headers)["confirmed"] if r["id"] == rule)
 
@@ -61,10 +72,8 @@ def main():
         rule = proposal["id"]
         http("POST", f"{path}/{rule}/confirm", headers=headers)
         time.sleep(1)  # событие Zabbix должно начаться после подтверждения даже с точностью до секунды
-        assert push(1)
-        problem = wait("Zabbix зарегистрировал ожидаемое отклонение", lambda: zabbix("event.get", {
-            "objectids": [triggers[0]], "value": 1, "output": ["eventid"]}, token), 90)[0]["eventid"]
-        assert push(2)  # восстановление ожидаемого триггера и независимая проблема
+        problem = fire(triggers[0], 1, "Zabbix зарегистрировал ожидаемое отклонение")
+        fire(triggers[1], 2, "Zabbix зарегистрировал независимую тревогу")
         wait("Advisor получил восстановление ожидаемого события", lambda: confirmed()["suppressed"] == 1, 120)
 
         def incident_problems():

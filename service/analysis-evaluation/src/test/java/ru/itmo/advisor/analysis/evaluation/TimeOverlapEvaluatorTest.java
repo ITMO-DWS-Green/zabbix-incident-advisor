@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import ru.itmo.advisor.domain.model.AnalysisResult;
 import ru.itmo.advisor.domain.model.AnalysisStatus;
@@ -79,20 +78,25 @@ class TimeOverlapEvaluatorTest {
     }
 
     @Test
-    @Tag("mvp-target")
     void oneAnalysisCountsForOnlyOneOverlappingFault() {
-        Incident database = analyzedIncident(1, START.plusSeconds(15), "database", "orders", "gateway");
+        Incident database = analyzedIncident(1, START.plusSeconds(15), "database", "ledger", "gateway");
 
         EvaluationReport report = evaluator.evaluate(overlappingFaults(), List.of(database));
 
         assertThat(report.faults()).isEqualTo(2);
         assertThat(report.matched()).isEqualTo(1);
-        assertThat(report.rows()).extracting(EvaluationReport.Row::incidentId)
-                .containsExactlyInAnyOrder(database.id().toString(), null);
+        assertThat(report.advisor().top1()).isZero();
+        assertThat(report.rows()).extracting(EvaluationReport.Row::faultId, EvaluationReport.Row::matchStatus,
+                        EvaluationReport.Row::incidentId, EvaluationReport.Row::rankOfExpected)
+                .containsExactly(tuple("db-fault", MatchStatus.AMBIGUOUS, null, null),
+                        tuple("ledger-fault", MatchStatus.MATCHED, database.id().toString(), 2));
+        assertThat(report.rows().get(0).candidates()).extracting(Candidate::incidentId, Candidate::ambiguous)
+                .containsExactly(tuple(database.id().toString(), true));
+        assertThat(report.rows().get(1).candidates()).extracting(Candidate::incidentId, Candidate::ambiguous)
+                .containsExactly(tuple(database.id().toString(), false));
     }
 
     @Test
-    @Tag("mvp-target")
     void twoOverlappingFaultsAreMatchedToTheirOwnIncidents() {
         Incident database = analyzedIncident(1, START.plusSeconds(15), "database", "orders", "gateway");
         Incident ledger = analyzedIncident(2, START.plusSeconds(25), "ledger", "billing");
@@ -102,31 +106,13 @@ class TimeOverlapEvaluatorTest {
         assertThat(report.matched()).isEqualTo(2);
         assertThat(report.rows()).extracting(EvaluationReport.Row::faultId, EvaluationReport.Row::predictedSource,
                         EvaluationReport.Row::rankOfExpected, EvaluationReport.Row::incidentId)
-                .containsExactlyInAnyOrder(tuple("db-fault", "database", 1, database.id().toString()),
+                .containsExactly(tuple("db-fault", "database", 1, database.id().toString()),
                         tuple("ledger-fault", "ledger", 1, ledger.id().toString()));
+        assertThat(evaluator.evaluate(overlappingFaults().reversed(), List.of(ledger, database))).isEqualTo(report);
     }
 
     @Test
-    void sharedIncidentMakesBothFaultsAmbiguousWithoutSelectingByExpectedSource() {
-        Incident database = analyzedIncident(1, START.plusSeconds(15), "database", "ledger");
-        EvaluationReport report = evaluator.evaluate(overlappingFaults(), List.of(database));
-
-        assertThat(report.faults()).isEqualTo(2);
-        assertThat(report.matched()).isZero();
-        assertThat(report.sourceCorrect()).isZero();
-        assertThat(report.sourceInTop3()).isZero();
-        assertThat(report.meanTimeToAnswer()).isNull();
-        assertThat(report.rows()).allSatisfy(row -> {
-            assertThat(row.matchStatus()).isEqualTo(MatchStatus.AMBIGUOUS);
-            assertThat(row.incidentId()).isNull();
-            assertThat(row.predictedSource()).isNull();
-            assertThat(row.candidates()).extracting(Candidate::incidentId).containsExactly(database.id().toString());
-            assertThat(row.candidates().get(0).ambiguous()).isTrue();
-        });
-    }
-
-    @Test
-    void allCandidatesAreReportedButOnlyFirstUnambiguousAnalysisCounts() {
+    void allCandidatesAreReportedButOnlyEarliestAnalysisCounts() {
         FaultLabel label = fault("s", "f", "type", "database", START, Duration.ofSeconds(60));
         Incident first = analyzedIncident(1, START.plusSeconds(10), "other", "second", "third", "database");
         Incident second = analyzedIncident(2, START.plusSeconds(20), "database");
@@ -201,7 +187,7 @@ class TimeOverlapEvaluatorTest {
     }
 
     @Test
-    void sharedPendingIncidentDoesNotExcludeAnUnambiguousAnalysis() {
+    void sharedPendingIncidentDoesNotExcludeACompletedAnalysis() {
         Incident shared = incident(1, "database", "pending", START.plusSeconds(15));
         Incident unique = analyzedIncident(2, START.plusSeconds(5), "database");
         EvaluationReport report = evaluator.evaluate(overlappingFaults(), List.of(shared, unique));
@@ -212,45 +198,41 @@ class TimeOverlapEvaluatorTest {
         assertThat(report.rows()).extracting(EvaluationReport.Row::matchStatus)
                 .containsExactly(MatchStatus.MATCHED, MatchStatus.AMBIGUOUS);
         assertThat(report.rows().get(0).incidentId()).isEqualTo(unique.id().toString());
-        assertThat(report.rows().get(0).candidates()).extracting(Candidate::ambiguous).containsExactly(false, true);
+        assertThat(report.rows().get(0).candidates()).extracting(Candidate::analyzed).containsExactly(true, false);
     }
 
     @Test
-    void sharedCorrectAnalysisCannotOverrideUniqueWrongAnalysisOrSucceedAlone() {
+    void assigningBothIncidentsTakesPrecedenceOverChoosingCorrectSources() {
         Incident shared = analyzedIncident(1, START.plusSeconds(15), "database", "ledger");
         Incident unique = analyzedIncident(2, START.plusSeconds(5), "wrong");
         FaultLabel first = fault("s", "first", "type", "database", START, Duration.ofSeconds(60));
         FaultLabel second = fault("s", "second", "type", "ledger", START.plusSeconds(10), Duration.ofSeconds(5));
         EvaluationReport report = evaluator.evaluate(List.of(first, second), List.of(shared, unique));
 
-        assertThat(report.matched()).isEqualTo(1);
+        assertThat(report.matched()).isEqualTo(2);
         assertThat(report.sourceCorrect()).isZero();
-        assertThat(report.sourceInTop3()).isZero();
-        assertThat(report.rows()).extracting(EvaluationReport.Row::matchStatus)
-                .containsExactly(MatchStatus.MATCHED, MatchStatus.AMBIGUOUS);
+        assertThat(report.sourceInTop3()).isEqualTo(1);
+        assertThat(report.rows()).extracting(EvaluationReport.Row::incidentId)
+                .containsExactly(unique.id().toString(), shared.id().toString());
         var row = report.rows().get(0);
         assertThat(row.incidentId()).isEqualTo(unique.id().toString());
         assertThat(row.predictedSource()).isEqualTo("wrong");
-        assertThat(row.candidates()).extracting(Candidate::incidentId, Candidate::ambiguous, Candidate::rankOfExpected)
-                .containsExactly(tuple(unique.id().toString(), false, null), tuple(shared.id().toString(), true, 1));
+        assertThat(row.candidates()).extracting(Candidate::incidentId, Candidate::rankOfExpected)
+                .containsExactly(tuple(unique.id().toString(), null), tuple(shared.id().toString(), 1));
     }
 
     @Test
-    void earlierSharedAnalysisIsSkippedForLaterUniqueAnalysis() {
+    void maximizesPairsWhenOneWindowClosesBeforeTheLaterIncident() {
         Incident shared = analyzedIncident(1, START.plusSeconds(15), "database", "ledger");
         Incident unique = analyzedIncident(2, START.plusSeconds(121), "wrong");
-        FaultLabel first = fault("s", "first", "type", "database", START, Duration.ofSeconds(60));
+        FaultLabel first = fault("s", "first", "type", "database", START.plusSeconds(10), Duration.ofSeconds(60));
         FaultLabel second = fault("s", "second", "type", "ledger", START, Duration.ZERO);
-        // The second window includes the shared incident but ends before the unique incident.
+        // The closer fault can take either incident. The other can only take the earlier one.
         EvaluationReport report = evaluator.evaluate(List.of(first, second), List.of(unique, shared));
 
-        assertThat(report.matched()).isEqualTo(1);
-        assertThat(report.sourceCorrect()).isZero();
-        assertThat(report.sourceInTop3()).isZero();
-        var row = report.rows().stream().filter(r -> r.faultId().equals("first")).findFirst().orElseThrow();
-        assertThat(row.incidentId()).isEqualTo(unique.id().toString());
-        assertThat(row.candidates()).extracting(Candidate::incidentId, Candidate::ambiguous)
-                .containsExactly(tuple(shared.id().toString(), true), tuple(unique.id().toString(), false));
+        assertThat(report.matched()).isEqualTo(2);
+        assertThat(report.rows()).extracting(EvaluationReport.Row::faultId, EvaluationReport.Row::incidentId)
+                .containsExactly(tuple("second", shared.id().toString()), tuple("first", unique.id().toString()));
     }
 
     @Test
@@ -333,9 +315,11 @@ class TimeOverlapEvaluatorTest {
         var labels = overlappingFaults();
         Incident first = analyzedIncident(1, START.plusSeconds(15), "database");
         Incident second = analyzedIncident(2, START.plusSeconds(15), "ledger");
-        assertThat(evaluator.evaluate(labels, List.of(second, first)))
-                .isEqualTo(evaluator.evaluate(List.of(labels.get(1), labels.get(0)), List.of(first, second)));
-        assertThat(evaluator.evaluate(labels, List.of(second, first)).rows().get(0).candidates())
+        var report = evaluator.evaluate(labels, List.of(second, first));
+        assertThat(report).isEqualTo(evaluator.evaluate(labels.reversed(), List.of(first, second)));
+        assertThat(report.rows()).extracting(EvaluationReport.Row::incidentId)
+                .containsExactly(first.id().toString(), second.id().toString());
+        assertThat(report.rows().get(0).candidates())
                 .extracting(Candidate::incidentId).containsExactly(first.id().toString(), second.id().toString());
         assertThatThrownBy(() -> evaluator.evaluate(labels, List.of(first, first)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -348,9 +332,10 @@ class TimeOverlapEvaluatorTest {
         Incident shared = analyzedIncident(1, START, "database");
         EvaluationReport report = evaluator.evaluate(List.of(second, first), List.of(shared));
         assertThat(report.faults()).isEqualTo(2);
-        assertThat(report.matched()).isZero();
+        assertThat(report.matched()).isEqualTo(1);
         assertThat(report.rows()).extracting(EvaluationReport.Row::scenarioId, EvaluationReport.Row::matchStatus)
-                .containsExactly(tuple("one", MatchStatus.AMBIGUOUS), tuple("two", MatchStatus.AMBIGUOUS));
+                .containsExactly(tuple("one", MatchStatus.AMBIGUOUS), tuple("two", MatchStatus.MATCHED));
+        assertThat(evaluator.evaluate(List.of(first, second), List.of(shared))).isEqualTo(report);
     }
 
     @Test
@@ -381,7 +366,7 @@ class TimeOverlapEvaluatorTest {
     }
 
     @Test
-    void neverUsesSharedOrUnselectedCompletedResults() {
+    void usesSelectedSharedCompletionButSkipsLaterUnselectedResult() {
         Incident shared = completedIncident(1, START.plusSeconds(15), START.plusSeconds(40));
         Incident uniqueLegacy = analyzedIncident(2, START.plusSeconds(5), "database");
         Incident later = completedIncident(3, START.plusSeconds(121), START.plusSeconds(150));
@@ -389,11 +374,11 @@ class TimeOverlapEvaluatorTest {
         FaultLabel second = fault("s", "second", "type", "database", START.plusSeconds(10), Duration.ZERO);
         EvaluationReport report = evaluator.evaluate(List.of(first, second), List.of(shared, uniqueLegacy, later));
 
-        assertThat(report.matched()).isEqualTo(1);
-        assertThat(report.rows()).extracting(EvaluationReport.Row::matchStatus)
-                .containsExactly(MatchStatus.MATCHED, MatchStatus.AMBIGUOUS);
-        assertThat(report.timeToAnswerObservations()).isZero();
-        assertThat(report.meanTimeToAnswer()).isNull();
+        assertThat(report.rows()).extracting(EvaluationReport.Row::incidentId, EvaluationReport.Row::timeToAnswer)
+                .containsExactly(tuple(uniqueLegacy.id().toString(), null),
+                        tuple(shared.id().toString(), Duration.ofSeconds(30)));
+        assertThat(report.timeToAnswerObservations()).isEqualTo(1);
+        assertThat(report.meanTimeToAnswer()).isEqualTo(Duration.ofSeconds(30));
     }
 
     @Test
@@ -495,7 +480,7 @@ class TimeOverlapEvaluatorTest {
         FaultLabel label = fault("s", "f", "type", "db", START, Duration.ofSeconds(60));
         for (var report : List.of(evaluator.evaluate(List.of(), List.of()),
                 evaluator.evaluate(List.of(label), List.of()), evaluator.evaluate(List.of(label), List.of(pending)),
-                evaluator.evaluate(overlappingFaults(), List.of(analyzedIncident(2, START.plusSeconds(15), "db"))))) {
+                evaluator.evaluate(overlappingFaults(), List.of(pending)))) {
             assertThat(report.baselineObservations()).isZero();
             assertThat(report.rows()).allSatisfy(row -> {
                 assertThat(row.baselineSource()).isNull();
@@ -525,8 +510,13 @@ class TimeOverlapEvaluatorTest {
         Instant trigger = START.plusSeconds(15);
         Incident shared = withProblems(incident(1, "database", "shared", trigger), problem(1, trigger, "database"));
         var report = evaluator.evaluate(overlappingFaults(), List.of(shared));
-        assertThat(report.baseline().detected()).isZero();
-        assertThat(report.baseline().ambiguous()).isEqualTo(2);
+        assertThat(report.advisor().detected()).isZero();
+        assertThat(report.baseline().detected()).isEqualTo(1);
+        assertThat(report.baseline().ambiguous()).isEqualTo(1);
+        assertThat(report.baseline().top1()).isZero();
+        assertThat(report.rows()).extracting(row -> row.triggerBaseline().incidentId(),
+                        row -> row.triggerBaseline().timeToTrigger())
+                .containsExactly(tuple(null, null), tuple(shared.id().toString(), Duration.ofSeconds(5)));
     }
 
     private static Problem problem(long id, Instant time, String... hosts) {
