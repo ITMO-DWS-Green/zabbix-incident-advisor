@@ -20,12 +20,16 @@ class Node {
 	setAttribute(key, value) { this.attributes[key] = String(value); if (key === 'value') this.value = String(value); }
 	addEventListener(key, listener) { this.listeners[key] = listener; }
 	append(...nodes) { this.children.push(...nodes); }
-	replaceChildren(...nodes) { this.children = nodes; this._text = ''; }
+	replaceChildren(...nodes) {
+		this.children = nodes.map(node => node instanceof Node ? node : new Node('#text', String(node)));
+		this._text = '';
+	}
 	set textContent(value) { this._text = String(value); this.children = []; }
 	get textContent() { return this._text + this.children.map(node => node.textContent).join(''); }
 }
 const document = {
 	createElement: tag => new Node(tag),
+	createElementNS: (_, tag) => new Node(tag),
 	createTextNode: text => new Node('#text', text),
 	readyState: 'loading',
 	addEventListener() {}
@@ -86,13 +90,54 @@ test('карточка показывает влияние по карте и п
 	const incident = {status: 'OPEN', analysisStatus: 'DONE', severity: 3, hosts: [], problems: [],
 		analysis: {scope: [], suspects: [], deviations: [], logEvidence: []},
 		impact: {status: 'PARTIAL', source: 'database', services}};
-	const text = App.prototype.cardParts(incident).filter(Boolean).map(n => n.textContent).join(' ');
+	const text = App.prototype.cardParts(incident).map(n => n.textContent).join(' ');
 	assert.match(text, /Влияние инцидента.*database/);
 	assert.match(text, /Карта неполная/);
 	assert.match(text, /2 из 3/);
 	assert.match(text, /orders1#7 · <5xx>#8 · timeout/);
 	assert.match(text, /payments1Возможное влияние по карте/);
 	assert.match(text, /gateway2#9 · latency/);
+});
+
+test('при обновлении карточки отсутствующие разделы не превращаются в текст null', () => {
+	const app = Object.create(App.prototype);
+	app.cardBody = new Node('div');
+	app.cardBody.dataset = {};
+	app.cardBody.querySelectorAll = () => [];
+	app.feedback = new Node('div');
+	const incident = {id: 'abc', status: 'OPEN', severity: 3, hosts: [], problems: [], problemEventId: 7,
+		startedAt: '2026-12-01T10:00:00Z', impact: {status: 'NO_SERVICE_SOURCE', services: []}};
+	const analysis = {suspects: [], deviations: [], logEvidence: [{host: 'orders', example: 'timeout', count: 1}]};
+	const render = fields => {
+		app.renderCard({...incident, ...fields});
+		assert.doesNotMatch(app.cardBody.textContent, /null|undefined/);
+		return app.cardBody.textContent;
+	};
+	assert.match(render({analysisStatus: 'PENDING'}), /Разбор в очереди/);
+	assert.match(render({analysisStatus: 'RUNNING'}), /Идёт разбор.*собираю метрики/);
+	const problems = [{eventId: 7, hosts: [{host: 'orders'}], startedAt: incident.startedAt, triggerName: '5xx'}];
+	const done = render({analysisStatus: 'DONE', analysis, problems});
+	assert.match(done, /Вывод.*Похожие инциденты.*Влияние инцидента/);
+	assert.match(done, /Подбор порога триггера.*Строки логов.*timeout/);
+	assert.doesNotMatch(done, /Подозреваемые|Отклонения метрик|Подробное объяснение/);
+	assert.doesNotMatch(render({analysisStatus: 'RUNNING', analysis}), /Похожие инциденты/);
+	assert.match(render({analysisStatus: 'FAILED', analysis, analysisError: 'сбой'}),
+		/Повторный разбор не удался: сбой/);
+	analysis.logEvidence[0].example = 'response=null';
+	app.renderCard({...incident, analysisStatus: 'DONE', analysis});
+	assert.match(app.cardBody.textContent, /response=null/);
+});
+
+test('сводка показывает счётчик ошибок только при неудачных разборах', () => {
+	const app = Object.create(App.prototype);
+	app.stats = new Node('div');
+	app.incidents = [{status: 'OPEN', analysisStatus: 'FAILED'}];
+	app.renderStats();
+	assert.match(app.stats.textContent, /1с ошибкой разбора/);
+	app.incidents[0].analysisStatus = 'DONE';
+	app.renderStats();
+	assert.doesNotMatch(app.stats.textContent, /null|с ошибкой разбора/);
+	assert.match(app.stats.textContent, /1разобрано/);
 });
 
 test('карточка отличает отсутствие зависимых сервисов от недоступной оценки', () => {
@@ -308,10 +353,10 @@ test('закрытая карточка скачивает свой Markdown, п
 		problemEventId: 7, startedAt: '2026-12-01T10:00:00Z'};
 	const button = node => node.tag === 'button' && node.textContent === 'Скачать пост-мортем'
 		? node : node.children.map(button).find(Boolean);
-	assert.equal(app.cardParts(d).filter(Boolean).map(button).find(Boolean), undefined);
+	assert.equal(app.cardParts(d).map(button).find(Boolean), undefined);
 	d.status = 'RESOLVED';
 	d.resolvedAt = '2026-12-01T10:02:00Z';
-	const download = app.cardParts(d).filter(Boolean).map(button).find(Boolean);
+	const download = app.cardParts(d).map(button).find(Boolean);
 	assert.ok(download);
 	const revoked = [];
 	context.Blob = Blob;

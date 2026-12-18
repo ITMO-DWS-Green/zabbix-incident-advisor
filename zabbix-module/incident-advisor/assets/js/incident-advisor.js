@@ -769,8 +769,8 @@
 				stat(open, 'открыто', open ? 'bad' : null),
 				stat(all.length, 'инцидентов'),
 				stat(problems, 'проблем Zabbix в них'),
-				stat(done, 'разобрано', 'ok'),
-				failed ? stat(failed, 'с ошибкой разбора', 'bad') : null);
+				stat(done, 'разобрано', 'ok'));
+			if (failed) this.stats.append(stat(failed, 'с ошибкой разбора', 'bad'));
 		}
 
 		setFilter(key) {
@@ -960,7 +960,8 @@
 						f.actualSource ? el('div', {}, 'настоящий источник: ', el('b', {}, f.actualSource)) : null,
 						f.comment ? el('div', {class: 'ia-muted'}, f.comment) : null)))));
 			}
-			return parts;
+			// replaceChildren превращает null от отсутствующих разделов в текст «null».
+			return parts.filter(Boolean);
 		}
 
 		similarSection(d) {
