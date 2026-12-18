@@ -74,7 +74,6 @@ html[color-scheme="dark"] #incident-advisor {
 
 /* ---------- общие элементы ---------- */
 #incident-advisor .ia-muted { color: var(--ia-muted); }
-#incident-advisor .ia-strong-bad { color: var(--ia-bad); font-weight: 600; }
 
 #incident-advisor .ia-btn, #incident-advisor .ia-btn:hover, #incident-advisor .ia-btn:focus, #incident-advisor .ia-btn:active {
 	display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: var(--ia-radius-sm);
@@ -372,6 +371,8 @@ html[color-scheme="dark"] #incident-advisor {
 #incident-advisor .ia-table td { padding: 8px 14px; border-bottom: 1px solid var(--ia-border); vertical-align: middle; overflow-wrap: anywhere; }
 #incident-advisor .ia-table tr:last-child td { border-bottom: 0; }
 #incident-advisor .ia-table tbody tr:hover td { background: var(--ia-surface-2); }
+#incident-advisor .ia-metric-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#incident-advisor .ia-metric-actual { color: var(--ia-bad); }
 #incident-advisor .ia-code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
 #incident-advisor .ia-pre {
 	margin: 0; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55;
