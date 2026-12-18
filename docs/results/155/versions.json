@@ -1,0 +1,13 @@
+{
+  "advisor": "8bd7572725728b4cc5090f9ffa94337580909ae6",
+  "testServer": "d7c9de5669583f12e1b12c7c91cadc05dc6bced8",
+  "hashes": {
+    "advisor.jar": "8a3f9fe4d41abb971e87bacfd8e4932afd9c49f7e8906854107582d9ec95ffdf",
+    "test-server.jar": "9c0c125044d17f94aa7d2bb5ffd5e4e04c15c7b263d99514e1ffc40fe791c0e5",
+    "all-fault-types.json": "ca9c29629c65ddd1367a901a8f950fc6f41aac4051a8f3ddf4c17a2db7bc266d",
+    "cascade-database.json": "cde6501a013461b99a64058be8e92dea58aacb0fea8e526840dbbe74b1556657",
+    "payments-errors-then-crash.json": "02f2e480f629d36403277072b995d88450790a14d159e6c479d41b47b4e9f3c1",
+    "two-incidents.json": "6ae35f8788f330de7798b18e8277ace1ae2365a5d7cb6ca1757c7497b5eb7c4d"
+  },
+  "docker": "24.0.7"
+}
