@@ -370,6 +370,95 @@
       "e58cf3f1-9e88-41b2-92ab-1da76d03050b"
     ]
   },
+  "cascades": {
+    "total": {
+      "n": 16,
+      "timely": 13,
+      "top1": 13,
+      "top3": 16,
+      "timelyTrigger": 2,
+      "ready": {
+        "n": 16,
+        "median": 79.806,
+        "p95": 90.757,
+        "max": 90.757,
+        "within180": 16
+      },
+      "wrongConfident": 3,
+      "confident": 16,
+      "multiHostFirstDone": 16
+    },
+    "byInjection": {
+      "LATENCY": {
+        "n": 4,
+        "timely": 1,
+        "top1": 1,
+        "top3": 4,
+        "timelyTrigger": 0,
+        "ready": {
+          "n": 4,
+          "median": 75.455,
+          "p95": 77.761,
+          "max": 77.761,
+          "within180": 4
+        },
+        "wrongConfident": 3,
+        "confident": 4,
+        "multiHostFirstDone": 4
+      },
+      "ERRORS_5XX": {
+        "n": 8,
+        "timely": 8,
+        "top1": 8,
+        "top3": 8,
+        "timelyTrigger": 0,
+        "ready": {
+          "n": 8,
+          "median": 82.141,
+          "p95": 87.336,
+          "max": 87.336,
+          "within180": 8
+        },
+        "wrongConfident": 0,
+        "confident": 8,
+        "multiHostFirstDone": 8
+      },
+      "CRASH": {
+        "n": 4,
+        "timely": 4,
+        "top1": 4,
+        "top3": 4,
+        "timelyTrigger": 2,
+        "ready": {
+          "n": 4,
+          "median": 83.888,
+          "p95": 90.757,
+          "max": 90.757,
+          "within180": 4
+        },
+        "wrongConfident": 0,
+        "confident": 4,
+        "multiHostFirstDone": 4
+      }
+    }
+  },
+  "nonCascades": {
+    "n": 4,
+    "timely": 4,
+    "top1": 4,
+    "top3": 4,
+    "timelyTrigger": 4,
+    "ready": {
+      "n": 4,
+      "median": 102.652,
+      "p95": 106.158,
+      "max": 106.158,
+      "within180": 4
+    },
+    "wrongConfident": 0,
+    "confident": 4,
+    "multiHostFirstDone": 0
+  },
   "grouping": {
     "merged": 0,
     "mergedMax": 0,

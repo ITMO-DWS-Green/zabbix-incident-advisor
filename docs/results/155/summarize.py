@@ -16,6 +16,7 @@ EXTRA = "all-fault-types"
 CONTROL = "control"
 SCHEDULE = (CONTROL, *MAIN) * 4 + (EXTRA,)
 STAND = {"gateway", "orders", "payments", "database"}
+CASCADE_INJECTIONS = ("LATENCY", "ERRORS_5XX", "CRASH")
 # test-server ScenarioType.faultType. Keep the more specific injection as well.
 LABEL_TYPES = {
     "ERRORS_5XX": "ERROR_BURST", "ERRORS_4XX": "ERROR_BURST", "LOG_FLOOD": "ERROR_BURST",
@@ -88,7 +89,20 @@ def check_parts(run):
     return "|".join(snapshot["partIds"])
 
 
-def evaluate(run, steps):
+def expected_cascade(playbook, step, calls):
+    """Classify the planned fault independently of detection, grouping and answers."""
+    if playbook not in MAIN:
+        return None
+    target = step["target"]
+    has_caller = any(host != target and target in deps for host, deps in calls.items())
+    return step["scenario"]["type"] in CASCADE_INJECTIONS and has_caller
+
+
+def timely(hit, delay):
+    return hit and delay is not None and 0 <= delay <= 180
+
+
+def evaluate(run, steps, calls):
     snapshot = run["snapshot"]
     ids = check_parts(run)
     assert snapshot["methodologyVersion"] == "time-overlap-v3"
@@ -135,6 +149,7 @@ def evaluate(run, steps):
     used = {"advisor": set(), "baseline": set()}
     results = []
     for label, step in zip(labels, steps, strict=True):
+        cascade = expected_cascade(run["playbook"], step, calls)
         injection = step["scenario"]["type"]
         assert (label["source"], label["type"]) == (step["target"], LABEL_TYPES[injection])
         assert instant(snapshot["from"]) <= instant(label["start"]) < instant(label["end"])
@@ -155,6 +170,9 @@ def evaluate(run, steps):
                 t = incidents[selected]["startedAt"] if method == "advisor" else events[selected][0]["opened"]
                 assert seconds(t, label["start"]) >= 0 and seconds(t, label["end"]) < 120
         first = answers[uid][0] if uid else None
+        # Observed spread is an audit field only. A missed incident still counts.
+        first_ids = set(first["events"]) if first else set()
+        observed = {h for e in run["events"] if int(e["eventId"]) in first_ids for h in e["hosts"]}
         kind, ranked = predictions(first)
         top = ranked[0] if ranked else None
         opening = events[uid][0] if uid else {}
@@ -164,22 +182,26 @@ def evaluate(run, steps):
         source = candidates[0] if len(candidates) == 1 else None
         order = list(dict.fromkeys(h for e in events[bid] for h in e["hosts"])) if bid else []
         assert source == baseline["source"], (scenario, source, baseline)
+        ready_sec = seconds(completed, label["start"])
+        trigger_sec = seconds(trigger, label["start"])
         results.append(dict(run=run["index"], playbook=run["playbook"], scenarioId=scenario,
             snapshotIds=ids, faultId=label["faultId"], injection=injection,
             type=label["type"], expected=expected,
             start=label["start"], end=label["end"], incidentId=uid, match=row["matchStatus"],
             firstRevision=first["revision"] if first else None, kind=kind, firstTop=top,
             firstTop3="|".join(ranked[:3]), top1=top == expected, top3=expected in ranked[:3],
-            completedAt=completed, readySec=seconds(completed, label["start"]),
+            completedAt=completed, readySec=ready_sec,
             eventToReadySec=seconds(completed, opening.get("opened")),
             eventToCommentSec=seconds(opening.get("commentAt"), opening.get("opened")),
             zabbixIncidentId=bid, zabbixEventId=events[bid][0]["eventId"] if bid else None,
             zabbixTop=source, firstHosts="|".join(candidates), zabbixHit=source == expected,
-            zabbixSec=seconds(trigger, label["start"]),
+            zabbixSec=trigger_sec,
             zabbixHosts="|".join(order[:3]), zabbixHostsHit=expected in order[:3],
             liveAvailable=latest is not None, liveTop=latest["predictedSource"] if latest else None,
             liveRank=latest["rankOfExpected"] if latest else None,
-            snapshotTop=row["predictedSource"], snapshotRank=row["rankOfExpected"]))
+            snapshotTop=row["predictedSource"], snapshotRank=row["rankOfExpected"],
+            expectedCascade=cascade, firstDoneHosts="|".join(sorted(observed)),
+            timelyTop1=timely(top == expected, ready_sec), timelyTrigger=timely(source == expected, trigger_sec)))
     assert report["baseline"]["top1"] == sum(x["zabbixHit"] for x in results)
     assert report["baseline"]["top3"] == report["baseline"]["top1"]
     assert report["advisor"]["top1"] == sum(x["snapshotRank"] == 1 for x in results)
@@ -197,12 +219,12 @@ def stats(rows):
                 ready=distribution(x["readySec"] for x in rows),
                 eventToReady=distribution(x["eventToReadySec"] for x in rows),
                 comment=distribution(x["eventToCommentSec"] for x in rows),
-                timely=sum(x["top1"] and x["readySec"] is not None and 0 <= x["readySec"] <= 180 for x in rows),
+                timely=sum(x["timelyTop1"] for x in rows),
                 trigger=sum(x["zabbixHit"] for x in rows), named=len(named),
                 amongFirstHosts=sum(x["expected"] in x["firstHosts"].split("|") for x in rows),
                 wrongTrigger=sum(not x["zabbixHit"] for x in named),
                 triggerTimes=distribution(x["zabbixSec"] for x in rows),
-                timelyTrigger=sum(x["zabbixHit"] and 0 <= x["zabbixSec"] <= 180 for x in rows),
+                timelyTrigger=sum(x["timelyTrigger"] for x in rows),
                 threeHosts=sum(x["zabbixHostsHit"] for x in rows),
                 liveN=sum(x["liveAvailable"] for x in rows),
                 liveTop1=sum(x["liveRank"] == 1 for x in rows),
@@ -227,6 +249,13 @@ def load_runs():
     return runs
 
 
+def cascade_stats(rows):
+    metrics = stats(rows)
+    keys = ("n", "timely", "top1", "top3", "timelyTrigger", "ready", "wrongConfident", "confident")
+    return {**{k: metrics[k] for k in keys},
+            "multiHostFirstDone": sum("|" in r["firstDoneHosts"] for r in rows)}
+
+
 def summary(runs, results):
     controls = [run for run in runs if run["playbook"] == CONTROL]
     combined = {"controls": dict(n=len(controls), events=sum(len(r["events"]) for r in controls),
@@ -241,6 +270,13 @@ def summary(runs, results):
                              noTriggerPair=sum(not x["zabbixIncidentId"] for x in rows),
                              extraIds=sorted(ids - {x["incidentId"] for x in rows}),
                              extraTriggerIds=sorted(ids - {x["zabbixIncidentId"] for x in rows}))
+    cascades = [r for r in results if r["expectedCascade"] is True]
+    combined["cascades"] = {
+        "total": cascade_stats(cascades),
+        "byInjection": {kind: cascade_stats([r for r in cascades if r["injection"] == kind])
+                        for kind in CASCADE_INJECTIONS},
+    }
+    combined["nonCascades"] = cascade_stats([r for r in results if r["expectedCascade"] is False])
     return combined
 
 
@@ -331,8 +367,9 @@ def main():
             result = subprocess.check_output(["java", "-cp", ".:BOOT-INF/classes:BOOT-INF/lib/*", "Evaluate"],
                                              input=json.dumps(inputs), text=True)
             assert json.loads(result) == snapshot["report"], run["index"]
-    playbooks = json.loads((ROOT / "environment.json").read_bytes())["playbooks"]
-    results = [row for run in runs for row in evaluate(run, playbooks.get(run["playbook"]))]
+    env = json.loads((ROOT / "environment.json").read_bytes())
+    results = [row for run in runs
+               for row in evaluate(run, env["playbooks"].get(run["playbook"]), env["stand"]["calls"])]
     combined = summary(runs, results)
     assert combined["main"]["n"] == 20 and combined[EXTRA]["n"] == 7
     events, combined["grouping"] = grouping(runs)
