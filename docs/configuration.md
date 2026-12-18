@@ -24,6 +24,9 @@
 | `TELEGRAM_BOT_TOKEN` | — | токен отдельного бота для разбора инцидентов |
 | `TELEGRAM_API_URL` | `http://telegram-stub:8080/bot` | для реальной доставки укажите `https://api.telegram.org/bot` |
 | `TELEGRAM_CHAT_IDS` | — | для Telegram нужны четыре разные группы. Заглушка использует свои тестовые ID |
+| `VK_TEAMS_API_URL` | `http://telegram-stub:8080/vkteams/bot/v1` | базовый HTTPS-адрес Bot API для [VK Teams](vk-teams.md) |
+| `VK_TEAMS_BOT_TOKEN` | — | токен бота VK Teams |
+| `VK_TEAMS_CHAT_IDS` | — | четыре разные группы команд VK Teams |
 | `ZABBIX_PUBLIC_URL` | `http://localhost:8070` | базовый адрес интерфейса Zabbix для ссылки в сообщении |
 
 [Настройка бота и проверка доставки в группы команд](telegram.md)

@@ -6,7 +6,7 @@
 4. Модули incident-advisor и advisordeviations зарегистрированы и включены.
 5. Хосты стенда test-server с тегом depends_on (карта связей), метриками, триггерами и лог-элементом
    (агент читает файл, который пишет сервис).
-6. Оповещение о разборе в Telegram (FR-08): тег team у хостов, тип оповещения, пользователь на команду
+6. Оповещение о разборе в Telegram и VK Teams (FR-08): тег team у хостов, тип оповещения, пользователь на команду
    и действие, которое при комментарии к проблеме шлёт разбор в чат ответственной команды.
 
 Повторный запуск безопасен: существующее не дублируется, токен пересоздаётся.
@@ -37,7 +37,11 @@ TELEGRAM_API_URL = os.environ.get("TELEGRAM_API_URL", "https://api.telegram.org/
 STUB = TELEGRAM_API_URL == STUB_URL
 TELEGRAM_TOKEN = "stand-stub-token" if STUB else os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 PUBLIC_URL = os.environ.get("ZABBIX_PUBLIC_URL", "http://localhost:8070").rstrip("/")
-WEBHOOK_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "telegram_webhook.js")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+VK_STUB_URL = "http://telegram-stub:8080/vkteams/bot/v1"
+VK_URL = os.environ.get("VK_TEAMS_API_URL", "").rstrip("/")
+VK_STUB = VK_URL == VK_STUB_URL
+VK_TOKEN = "stand-stub-token" if VK_STUB else os.environ.get("VK_TEAMS_BOT_TOKEN", "").strip()
 
 # Стенд test-server: кто кого вызывает (совпадает с compose.yaml репозитория test-server).
 STAND = {
@@ -375,11 +379,11 @@ def ensure_stand_tags(hostid, service, deps):
         print(f"Хост {service}: обновлены теги стенда")
 
 
-def telegram_parameters(chats):
+def notification_parameters(chats, api_url, api_token):
     return [
-        {"name": "api_token", "value": TELEGRAM_TOKEN or "<не задан TELEGRAM_BOT_TOKEN>"},
+        {"name": "api_token", "value": api_token or "<нет токена>"},
         {"name": "api_chat_id", "value": "{ALERT.SENDTO}"},
-        {"name": "api_url", "value": TELEGRAM_API_URL},
+        {"name": "api_url", "value": api_url},
         {"name": "event_id", "value": "{EVENT.ID}"},
         {"name": "trigger_id", "value": "{TRIGGER.ID}"},
         {"name": "public_url", "value": PUBLIC_URL},
@@ -388,28 +392,22 @@ def telegram_parameters(chats):
     ]
 
 
-def ensure_telegram_mediatype(chats):
-    """Тип оповещения — вебхук. Токен берётся из окружения и в репозиторий не попадает; без него тип выключен.
-
-    Повторный запуск не только включает тип, но и обновляет токен, адрес и скрипт: иначе тип,
-    созданный без токена, навсегда остаётся с заглушкой «<не задан …>», и отправка падает.
-    """
-    with open(WEBHOOK_SCRIPT, encoding="utf-8") as fh:
+def ensure_mediatype(name, script_file, chats, api_url, api_token):
+    with open(os.path.join(SCRIPT_DIR, "notification.js"), encoding="utf-8") as fh:
         script = fh.read()
-    found = call("mediatype.get", {"filter": {"name": ["Telegram"]}, "output": ["mediatypeid"]})
+    with open(os.path.join(SCRIPT_DIR, script_file), encoding="utf-8") as fh:
+        script += "\n" + fh.read()
+    params = {"status": 0 if api_token else 1, "script": script,
+              "parameters": notification_parameters(chats, api_url, api_token)}
+    found = call("mediatype.get", {"filter": {"name": [name]}, "output": ["mediatypeid"]})
     if found:
-        call("mediatype.update", {"mediatypeid": found[0]["mediatypeid"], "status": 0 if TELEGRAM_TOKEN else 1,
-                                  "script": script, "parameters": telegram_parameters(chats)})
-        state = "обновлён и включён" if TELEGRAM_TOKEN else "обновлён, оставлен выключенным — нет токена"
-        print(f"Тип оповещения Telegram уже был — {state}")
-        return found[0]["mediatypeid"]
-    mediatypeid = call("mediatype.create", {
-        "name": "Telegram", "type": MEDIA_TYPE_WEBHOOK, "status": 0 if TELEGRAM_TOKEN else 1,
-        "script": script, "timeout": "10s", "process_tags": 0,
-        "parameters": telegram_parameters(chats),
-    })["mediatypeids"][0]
-    state = "включён" if TELEGRAM_TOKEN else "создан выключенным — нет TELEGRAM_BOT_TOKEN"
-    print(f"Тип оповещения Telegram {state}")
+        mediatypeid = found[0]["mediatypeid"]
+        call("mediatype.update", {"mediatypeid": mediatypeid, **params})
+    else:
+        mediatypeid = call("mediatype.create", {
+            "name": name, "type": MEDIA_TYPE_WEBHOOK, "timeout": "10s", "process_tags": 0, **params,
+        })["mediatypeids"][0]
+    print(f"Тип оповещения {name} " + ("включён" if api_token else "выключен без токена"))
     return mediatypeid
 
 
@@ -418,21 +416,33 @@ def parse_chat_ids():
         return {"platform": "-1001", "orders": "-1002", "payments": "-1003", "data": "-1004"}
     if TELEGRAM_API_URL != "https://api.telegram.org/bot":
         raise ValueError("Неизвестный TELEGRAM_API_URL")
+    return parse_groups("TELEGRAM_CHAT_IDS", r"-[1-9][0-9]*")
+
+
+def vk_chats():
+    if VK_STUB or not VK_TOKEN:
+        return {team: f"{team}@chat.agent" for team in TEAMS.values()}
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9_-]+)*", VK_URL):
+        raise ValueError("VK_TEAMS_API_URL: нужен базовый HTTPS-адрес Bot API")
+    return parse_groups("VK_TEAMS_CHAT_IDS", r"[a-zA-Z0-9_.-]+@chat\.agent")
+
+
+def parse_groups(variable, pattern):
     chats = {}
-    for pair in os.environ.get("TELEGRAM_CHAT_IDS", "").split(","):
+    for pair in os.environ.get(variable, "").split(","):
         team, _, chat = pair.strip().partition(":")
-        if (team not in TEAMS.values() or team in chats or not re.fullmatch(r"-[1-9][0-9]*", chat)
+        if (team not in TEAMS.values() or team in chats or not re.fullmatch(pattern, chat)
                 or chat in chats.values()):
-            raise ValueError("TELEGRAM_CHAT_IDS: нужны разные групповые чаты для каждой команды")
+            raise ValueError(f"{variable}: нужны разные групповые чаты для каждой команды")
         chats[team] = chat
     if set(chats) != set(TEAMS.values()):
-        raise ValueError("TELEGRAM_CHAT_IDS: укажите platform, orders, payments, data")
+        raise ValueError(f"{variable}: укажите platform, orders, payments, data")
     return chats
 
 
-def ensure_team_user(team, chat_id, mediatypeid, usrgrpid, roleid):
+def ensure_team_user(team, chat_id, mediatypeid, usrgrpid, roleid, prefix="team"):
     """Технические учётные записи team-* управляются стендом."""
-    username = f"team-{team}"
+    username = f"{prefix}-{team}"
     found = call("user.get", {"filter": {"username": [username]}, "output": ["userid"]})
     media = {"mediatypeid": mediatypeid, "sendto": [chat_id], "active": 0,
              "severity": 63, "period": "1-7,00:00-24:00"}
@@ -449,13 +459,13 @@ def ensure_team_user(team, chat_id, mediatypeid, usrgrpid, roleid):
     return userid
 
 
-def ensure_notification_action(team, userid, mediatypeid):
+def ensure_notification_action(team, userid, mediatypeid, channel=""):
     """Действие по тегу team: комментарий к проблеме (наш разбор) уходит в чат этой команды.
 
     Оповещения о самой проблеме нет — только операция обновления, чтобы в чат попадал разбор,
     а не голый алерт. Текст — комментарий как есть ({EVENT.UPDATE.MESSAGE}), без шаблона типа оповещения.
     """
-    name = f"incident-advisor: разбор → {team}"
+    name = f"incident-advisor: разбор → {channel}{team}"
     if call("action.get", {"filter": {"name": [name]}}):
         print(f"Действие «{name}» уже есть")
         return
@@ -477,9 +487,9 @@ def ensure_notification_action(team, userid, mediatypeid):
     print(f"Действие «{name}»: комментарий к проблеме → чат команды")
 
 
-def ensure_telegram_notifications():
-    chats = parse_chat_ids()
-    mediatypeid = ensure_telegram_mediatype(chats)
+def ensure_notifications(chats, vk):
+    telegram_id = ensure_mediatype("Telegram", "telegram_webhook.js", chats, TELEGRAM_API_URL, TELEGRAM_TOKEN)
+    vk_id = ensure_mediatype("incident-advisor: VK Teams", "vk_teams_webhook.js", vk, VK_URL, VK_TOKEN)
     roleid = call("role.get", {"filter": {"name": ["User role"]}, "output": ["roleid"]})[0]["roleid"]
     groupid = ensure_group("test-server")
     found = call("usergroup.get", {"filter": {"name": ["incident-advisor: команды"]}})
@@ -492,12 +502,14 @@ def ensure_telegram_notifications():
         })["usrgrpids"][0]
         print("Группа пользователей «incident-advisor: команды» — чтение хостов стенда")
     for team in sorted(set(TEAMS.values())):
-        userid = ensure_team_user(team, chats[team], mediatypeid, usrgrpid, roleid)
-        ensure_notification_action(team, userid, mediatypeid)
+        userid = ensure_team_user(team, chats[team], telegram_id, usrgrpid, roleid)
+        ensure_notification_action(team, userid, telegram_id)
+        vk_user = ensure_team_user(team, vk[team], vk_id, usrgrpid, roleid, "team-vk")
+        ensure_notification_action(team, vk_user, vk_id, "VK Teams → ")
 
 
-def validate_telegram_access():
-    if STUB or not TELEGRAM_TOKEN:
+def validate_notification_access():
+    if (STUB or not TELEGRAM_TOKEN) and (VK_STUB or not VK_TOKEN):
         return
     url = urllib.parse.urlsplit(PUBLIC_URL)
     if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
@@ -512,7 +524,8 @@ def validate_telegram_access():
 
 def main():
     global token
-    validate_telegram_access()
+    validate_notification_access()
+    chats, vk = parse_chat_ids(), vk_chats()
     for path in (RETENTION_TOKEN_FILE, os.environ.get("TRIGGER_TUNING_TOKEN_FILE")):
         if not path:
             continue
@@ -531,7 +544,7 @@ def main():
     ensure_module("incident-advisor")
     ensure_module("advisordeviations")
     ensure_advisor_monitoring()
-    ensure_telegram_notifications()
+    ensure_notifications(chats, vk)
     if os.environ.get("STAND_HOSTS", "1") == "1":
         groupid = ensure_group("test-server")
         for service, deps in STAND.items():

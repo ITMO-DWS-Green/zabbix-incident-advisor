@@ -7,6 +7,7 @@ POST /bot<token>/sendMessage с JSON {chat_id, text, ...}. Каждое сооб
 """
 import json
 import os
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("TELEGRAM_STUB_PORT", "8080"))
@@ -37,9 +38,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         """Проверка живости и чтение принятого — удобно из e2e-теста."""
-        if self.path.startswith("/messages"):
+        url = urlsplit(self.path)
+        if url.path == "/vkteams/bot/v1/messages/sendText":
+            query = parse_qs(url.query)
+            if query.get("token") != ["stand-stub-token"] or not query.get("chatId") or not query.get("text"):
+                self.send_error(400)
+                return
+            body = {"chatId": query["chatId"][0], "text": query["text"][0]}
+            with open(OUT + ".vk", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"body": body}, ensure_ascii=False) + "\n")
+            payload = b'{"ok":true,"msgId":"1"}'
+            content_type = "application/json"
+        elif url.path in ("/messages", "/vkteams/messages"):
             try:
-                with open(OUT, encoding="utf-8") as fh:
+                with open(OUT if url.path == "/messages" else OUT + ".vk", encoding="utf-8") as fh:
                     payload = fh.read().encode()
             except FileNotFoundError:
                 payload = b""

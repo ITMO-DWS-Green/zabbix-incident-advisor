@@ -103,13 +103,11 @@ JSON-RPC 2.0, `POST /api_jsonrpc.php`, заголовок `Authorization: Bearer
 
 Все объекты API 7.0: action, alert, apiinfo, auditlog, authentication, autoregistration, configuration, connector, correlation, dashboard, dcheck, dhost, discoveryrule, drule, dservice, event, graph, graphitem, graphprototype, hanode, history, host, hostgroup, hostinterface, hostprototype, housekeeping, httptest, iconmap, image, item, itemprototype, maintenance, map, mediatype, mfa, module, problem, proxy, proxygroup, regexp, report, role, script, service, settings, sla, task, template, templatedashboard, templategroup, token, trend, trigger, triggerprototype, user, userdirectory, usergroup, usermacro, valuemap.
 
-## Оповещение в Telegram
-Через штатные средства Zabbix ([D-006](decisions.md), задача [#17](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/17)):
-1. Тип оповещения Telegram (встроенный вебхук) с токеном бота.
-2. Пользователь Zabbix на каждую команду, в медиа — ID группового чата команды.
-3. Действие по тегу `team`: операция обновления проблемы (наш комментарий) отправляет сообщение с текстом комментария.
+## Оповещения в Telegram и VK Teams
 
-Всё создаёт `infra/setup/setup.py`: тег `team` на хостах стенда по справочнику «сервис — команда», тип оповещения из `telegram_webhook.js`, пользователь на команду и действие. Токен бота — из `TELEGRAM_BOT_TOKEN`, в репозитории не хранится. На стенде вебхук смотрит на заглушку `telegram-stub` (`TELEGRAM_API_URL`), и `e2e_test.py` проверяет, что разбор пришёл в чат команды источника.
+`infra/setup/setup.py` назначает хостам тег `team` по справочнику сервисов ([D-006](decisions.md)). Для каждого канала создаётся тип оповещения, для каждой команды в нём — отдельный пользователь и действие по тегу. При обновлении проблемы Zabbix передаёт вебхуку текст комментария.
+
+Общий код `notification.js` сверяет событие источника и чат. Затем `telegram_webhook.js` или `vk_teams_webhook.js` отправляет разбор. По умолчанию контейнер `telegram-stub` принимает оба протокола и ведёт отдельные журналы. Инструкции по подключению [Telegram](../telegram.md) и [VK Teams](../vk-teams.md).
 
 ## Модуль интерфейса
 Лежит в `/usr/share/zabbix/modules/<имя>/`, включается в Administration → General → Modules или `module.create`. В `compose.yaml` папка `zabbix-module/incident-advisor` смонтирована в zabbix-web, модуль включает `setup.py`.

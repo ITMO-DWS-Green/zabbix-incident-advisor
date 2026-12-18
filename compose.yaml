@@ -87,11 +87,11 @@ services:
     volumes: [stand-logs:/var/log/stand:ro]
     depends_on: [zabbix-server]
 
-  # Заглушка Telegram Bot API: принимает то, что вебхук Zabbix шлёт вместо api.telegram.org, и пишет в файл.
+  # Локальные заглушки Telegram и VK Teams с раздельными журналами.
   telegram-stub:
     image: python:3.12-alpine
     restart: unless-stopped
-    ports: ["8088:8080"]   # e2e-тест читает принятые сообщения с хоста
+    ports: ["127.0.0.1:8088:8080"]   # e2e-тест читает принятые сообщения с хоста
     volumes:
       - ./infra/setup:/setup:ro
       - telegram-messages:/messages
@@ -99,7 +99,7 @@ services:
       TELEGRAM_STUB_FILE: /messages/messages.jsonl
     command: ["python", "-u", "/setup/telegram_stub.py"]
 
-  # Настройка Zabbix через API: токен сервиса, коннекторы, модуль, хосты стенда, оповещение в Telegram. Один раз и завершается.
+  # Настройка Zabbix через API: токен сервиса, коннекторы, модуль, хосты стенда, оповещения в Telegram и VK Teams. Один раз и завершается.
   setup:
     image: python:3.12-alpine
     restart: "no"
@@ -116,6 +116,9 @@ services:
       TELEGRAM_API_URL: ${TELEGRAM_API_URL:-http://telegram-stub:8080/bot}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_IDS: ${TELEGRAM_CHAT_IDS:-}
+      VK_TEAMS_API_URL: ${VK_TEAMS_API_URL:-http://telegram-stub:8080/vkteams/bot/v1}
+      VK_TEAMS_BOT_TOKEN: ${VK_TEAMS_BOT_TOKEN:-}
+      VK_TEAMS_CHAT_IDS: ${VK_TEAMS_CHAT_IDS:-}
       ZABBIX_PUBLIC_URL: ${ZABBIX_PUBLIC_URL:-http://localhost:8070}
     volumes:
       - ./infra/setup:/setup:ro
