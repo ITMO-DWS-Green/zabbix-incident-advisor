@@ -21,7 +21,8 @@ from setup import SIGNATURE_KEY, STAND as STAND_HOSTS
 ZABBIX = os.environ.get("ZABBIX_URL", "http://localhost:8070")
 ADVISOR = os.environ.get("ADVISOR_URL", "http://localhost:8095")
 STAND = os.environ.get("STAND_URL", "http://localhost:8090")
-UI_TOKEN = os.environ.get("ADVISOR_UI_TOKEN", "dev-ui-token")
+DEFAULT_UI_TOKEN = "dev-ui-token"
+UI_TOKEN = os.environ.get("ADVISOR_UI_TOKEN") or DEFAULT_UI_TOKEN
 TELEGRAM = os.environ.get("TELEGRAM_STUB_URL", "http://localhost:8088")
 FAULT_SECONDS = 150
 PREFIX = "[incident-advisor]"
@@ -40,6 +41,18 @@ def http(method, url, body=None, headers=None):
 
 def advisor(path):
     return http("GET", ADVISOR + path, headers={"X-Advisor-Token": UI_TOKEN})
+
+
+def check_wrong_ui_token():
+    wrong_token = DEFAULT_UI_TOKEN if UI_TOKEN != DEFAULT_UI_TOKEN else uuid.uuid4().hex
+    try:
+        http("GET", ADVISOR + "/api/info", headers={"X-Advisor-Token": wrong_token})
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            print("OK: API отклоняет неверный UI-токен")
+            return
+        raise
+    raise AssertionError("API принял неверный UI-токен")
 
 
 def zabbix(method, params, token=None):
@@ -84,7 +97,7 @@ def check_module_page():
     assert 'id="incident-advisor"' in page, "страница модуля не отрисовалась"
     assert "incident-advisor.js" in page, "JS модуля не подключился"
     proxied = module_get(opener, "/api/info")
-    assert proxied.get("zabbixVersion"), f"прокси модуля не дошёл до сервиса: {proxied}"
+    assert proxied.get("zabbixVersion"), "прокси модуля не получил версию Zabbix от сервиса"
     assert 'action=incidentadvisor.coverage' in page, "из модуля нет перехода на покрытие"
     coverage = opener.open(ZABBIX + "/zabbix.php?action=incidentadvisor.coverage", timeout=20).read().decode()
     assert 'id="metricsWithoutTriggers"' in coverage and "testserver.rps" in coverage, \
@@ -270,6 +283,7 @@ def main():
     info = wait("сервис видит Zabbix", lambda: (i := advisor("/api/info")).get("zabbixVersion") and i, 300)
     print(f"  {info}")
     ui = wait("страница модуля и прокси в сервис работают", check_module_page, 120)
+    check_wrong_ui_token()
     wait("стенд отвечает", lambda: http("GET", STAND + "/chaos/status")["stats"]["requests"] > 0, 300)
     token = zabbix("user.login", {"username": "Admin", "password": "zabbix"})
     master = zabbix("item.get", {"host": "database", "filter": {"key_": "testserver.error_rate"},

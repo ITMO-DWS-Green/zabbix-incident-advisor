@@ -134,6 +134,11 @@ jobs:
 
           # Dockerfile стенда копирует /src/build/libs/*.jar из стадии build.
           docker build --build-context "build=$context" -t "$image" .
+      - name: Задать одноразовый UI-токен для сквозной проверки
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "ADVISOR_UI_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Поднять всё
         run: |
           image_context=$(mktemp -d)
