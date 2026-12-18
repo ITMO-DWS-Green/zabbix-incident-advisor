@@ -1,0 +1,783 @@
+{
+  "images": {
+    "advisor": {
+      "ref": "incident-advisor-advisor:latest",
+      "imageId": "sha256:9d9237db5dc94435a39930885ee12a97ee1f6d6c9dde18fc42b3b3ddc10d22b7",
+      "digests": []
+    },
+    "advisor-db": {
+      "ref": "postgres:16-alpine",
+      "imageId": "sha256:c54a696c68013b2f8f42f479e00a2b6ad24c5ef10ee31cdfb8972cec3dad7eb7",
+      "digests": [
+        "postgres@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab"
+      ]
+    },
+    "database": {
+      "ref": "incident-advisor/test-server:local",
+      "imageId": "sha256:ad6519e77ccc4c940e03a9ab9f3b97755106af3cb3a6802a303ce57dd8fc46c9",
+      "digests": []
+    },
+    "gateway": {
+      "ref": "incident-advisor/test-server:local",
+      "imageId": "sha256:ad6519e77ccc4c940e03a9ab9f3b97755106af3cb3a6802a303ce57dd8fc46c9",
+      "digests": []
+    },
+    "orders": {
+      "ref": "incident-advisor/test-server:local",
+      "imageId": "sha256:ad6519e77ccc4c940e03a9ab9f3b97755106af3cb3a6802a303ce57dd8fc46c9",
+      "digests": []
+    },
+    "payments": {
+      "ref": "incident-advisor/test-server:local",
+      "imageId": "sha256:ad6519e77ccc4c940e03a9ab9f3b97755106af3cb3a6802a303ce57dd8fc46c9",
+      "digests": []
+    },
+    "setup": {
+      "ref": "python:3.12-alpine",
+      "imageId": "sha256:d2924abe506373b6f722045c48f98350077cc5b56a50491105c1abb027dce9b2",
+      "digests": [
+        "python@sha256:e6dae589c1c05976188fd3bd019afd091445fc533ed2ea29001beddc7368a9c8"
+      ]
+    },
+    "telegram-stub": {
+      "ref": "python:3.12-alpine",
+      "imageId": "sha256:d2924abe506373b6f722045c48f98350077cc5b56a50491105c1abb027dce9b2",
+      "digests": [
+        "python@sha256:e6dae589c1c05976188fd3bd019afd091445fc533ed2ea29001beddc7368a9c8"
+      ]
+    },
+    "zabbix-agent2": {
+      "ref": "zabbix/zabbix-agent2:alpine-7.0-latest",
+      "imageId": "sha256:ee0d3f94528174f0a739b8b2b7d78e78f72f2b2b1d4706eb628404f8ff7980a6",
+      "digests": [
+        "zabbix/zabbix-agent2@sha256:5c06f3dd14793bc37b79a78112c78349350564af5678572cec852fba6e8a5e54"
+      ]
+    },
+    "zabbix-db": {
+      "ref": "postgres:16-alpine",
+      "imageId": "sha256:c54a696c68013b2f8f42f479e00a2b6ad24c5ef10ee31cdfb8972cec3dad7eb7",
+      "digests": [
+        "postgres@sha256:0cefaabd882e42bcb2a2f3dc56d3ce4770560ba62fd7f197f1a2e008fd5731ab"
+      ]
+    },
+    "zabbix-server": {
+      "ref": "zabbix/zabbix-server-pgsql:alpine-7.0-latest",
+      "imageId": "sha256:88be53324cc7e2167279bc1a9bc0ace72cf57922b18198816b14b667a1cec28d",
+      "digests": [
+        "zabbix/zabbix-server-pgsql@sha256:d588ddda13224e6ca526438cc2f764e6da92dd3b248c96827f7063961a10e1e3"
+      ]
+    },
+    "zabbix-web": {
+      "ref": "zabbix/zabbix-web-nginx-pgsql:alpine-7.0-latest",
+      "imageId": "sha256:ea7d03bfc1b65c5cce12175a215807e8098d10a4e697a91f8a1d84749ac2b22d",
+      "digests": [
+        "zabbix/zabbix-web-nginx-pgsql@sha256:fb5b690e182ad728f4b8e56ca078114c153db1f8435010377d6a9babfe3df613"
+      ]
+    }
+  },
+  "advisor": {
+    "ADVISOR_ANALYSIS_DELAY": "60s",
+    "ADVISOR_INCIDENT_MERGE_WINDOW": "60s",
+    "ADVISOR_INCIDENT_CATCH_UP_INTERVAL": "5m",
+    "ADVISOR_BASELINE_REFRESH_INTERVAL": "PT5M",
+    "ADVISOR_LLM_PROVIDER": "stub",
+    "JAVA_TOOL_OPTIONS": "-XX:ActiveProcessorCount=2 -Xmx512m"
+  },
+  "api": {
+    "zabbixVersion": "7.0.32",
+    "llmEnabled": false,
+    "llmProvider": "stub",
+    "llmModel": null,
+    "analysisDelaySeconds": 60
+  },
+  "stand": {
+    "gatewayRps": 10,
+    "memoryBytes": "402653184",
+    "jvm": "-XX:ActiveProcessorCount=2 -XX:MaxRAMPercentage=60",
+    "cpus": 2,
+    "loggers": {
+      "ru.itmo.testserver.chaos.ChaosService": "OFF",
+      "ru.itmo.testserver.chaos.ProcessTerminator": "OFF",
+      "ru.itmo.testserver.telemetry.FaultReporter": "OFF",
+      "ru.itmo.testserver.playbook.PlaybookRunner": "OFF"
+    },
+    "calls": {
+      "gateway": [
+        "orders"
+      ],
+      "orders": [
+        "payments",
+        "database"
+      ],
+      "payments": [
+        "database"
+      ],
+      "database": []
+    },
+    "telemetryToCollector": "false",
+    "runtimeChanges": [
+      {
+        "verifiedAtUTC": "2026-12-17T19:04:35Z",
+        "beforeRun": 4,
+        "containers": [
+          "gateway",
+          "orders"
+        ],
+        "memoryBytesBefore": 402653184,
+        "memoryBytesAfter": 671088640,
+        "memorySwapBytes": 805306368,
+        "startedAtBeforeAndAfter": {
+          "gateway": "2026-12-17T18:56:18.650498754Z",
+          "orders": "2026-12-17T18:21:06.050235054Z"
+        },
+        "originalJvmMaxHeapSizeProbeBytes": 243269632,
+        "note": "Raised only the live cgroup limits after the incomplete two-incidents attempt. No restart during docker update."
+      }
+    ]
+  },
+  "playbooks": {
+    "all-fault-types": [
+      {
+        "atSeconds": 60,
+        "target": "orders",
+        "scenario": {
+          "type": "ERRORS_5XX",
+          "rate": 0.5,
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 180,
+        "target": "orders",
+        "scenario": {
+          "type": "ERRORS_4XX",
+          "rate": 0.5,
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 300,
+        "target": "orders",
+        "scenario": {
+          "type": "LATENCY",
+          "delayMs": 1500,
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 420,
+        "target": "orders",
+        "scenario": {
+          "type": "UNAVAILABLE",
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 540,
+        "target": "orders",
+        "scenario": {
+          "type": "CPU_LOAD",
+          "intensity": 2,
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 660,
+        "target": "orders",
+        "scenario": {
+          "type": "MEMORY_LEAK",
+          "intensity": 5,
+          "durationSeconds": 60
+        }
+      },
+      {
+        "atSeconds": 780,
+        "target": "orders",
+        "scenario": {
+          "type": "LOG_FLOOD",
+          "intensity": 50,
+          "durationSeconds": 60
+        }
+      }
+    ],
+    "cascade-database": [
+      {
+        "atSeconds": 60,
+        "target": "database",
+        "scenario": {
+          "type": "LATENCY",
+          "delayMs": 4000,
+          "durationSeconds": 120
+        }
+      }
+    ],
+    "payments-errors-then-crash": [
+      {
+        "atSeconds": 60,
+        "target": "payments",
+        "scenario": {
+          "type": "ERRORS_5XX",
+          "rate": 0.3,
+          "durationSeconds": 90
+        }
+      },
+      {
+        "atSeconds": 240,
+        "target": "payments",
+        "scenario": {
+          "type": "CRASH"
+        }
+      }
+    ],
+    "two-incidents": [
+      {
+        "atSeconds": 60,
+        "target": "database",
+        "scenario": {
+          "type": "ERRORS_5XX",
+          "rate": 0.4,
+          "durationSeconds": 120
+        }
+      },
+      {
+        "atSeconds": 120,
+        "target": "gateway",
+        "scenario": {
+          "type": "MEMORY_LEAK",
+          "intensity": 5,
+          "durationSeconds": 120
+        }
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "triggerid": "25229",
+      "description": "gateway: сервис недоступен",
+      "expression": "last(/gateway/testserver.health)<>\"UP\"",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "down"
+        }
+      ]
+    },
+    {
+      "triggerid": "25230",
+      "description": "gateway: нет ответа больше минуты",
+      "expression": "nodata(/gateway/testserver.health,1m)=1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "no_data"
+        }
+      ]
+    },
+    {
+      "triggerid": "25231",
+      "description": "gateway: доля 5xx выше 10%",
+      "expression": "avg(/gateway/testserver.error_rate,1m)>0.1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "server_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25232",
+      "description": "gateway: доля 4xx выше 20%",
+      "expression": "avg(/gateway/testserver.client_error_rate,1m)>0.2",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "client_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25233",
+      "description": "gateway: задержка выше 1 с",
+      "expression": "avg(/gateway/testserver.latency,1m)>1000",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "latency"
+        }
+      ]
+    },
+    {
+      "triggerid": "25234",
+      "description": "gateway: аномальное сочетание метрик",
+      "expression": "min(/gateway/advisor.anomaly.score,#2)>4",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "anomaly"
+        }
+      ]
+    },
+    {
+      "triggerid": "25235",
+      "description": "gateway: устойчивый рост занятой кучи JVM",
+      "expression": "count(/gateway/testserver.heap,1m:now-30s)>=9 and count(/gateway/testserver.heap,20s)>=4 and max(/gateway/testserver.heap,1m:now-30s)>0 and min(/gateway/testserver.heap,20s)>1.35*max(/gateway/testserver.heap,1m:now-30s)",
+      "recovery_expression": "count(/gateway/testserver.heap,20s)>=4 and max(/gateway/testserver.heap,20s)<1.10*max(/gateway/testserver.heap,1m:now-30s) and max(/gateway/testserver.heap,20s)<0.90*max(/gateway/testserver.heap,2m:now-20s)",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "heap_growth"
+        },
+        {
+          "tag": "metric",
+          "value": "testserver.heap"
+        }
+      ]
+    },
+    {
+      "triggerid": "25236",
+      "description": "gateway: новые типы ошибок в логах",
+      "expression": "last(/gateway/advisor.log.new_signatures_5m)>0",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "gateway"
+        },
+        {
+          "tag": "metric",
+          "value": "advisor.log.new_signatures_5m"
+        }
+      ]
+    },
+    {
+      "triggerid": "25237",
+      "description": "orders: сервис недоступен",
+      "expression": "last(/orders/testserver.health)<>\"UP\"",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "down"
+        }
+      ]
+    },
+    {
+      "triggerid": "25238",
+      "description": "orders: нет ответа больше минуты",
+      "expression": "nodata(/orders/testserver.health,1m)=1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "no_data"
+        }
+      ]
+    },
+    {
+      "triggerid": "25239",
+      "description": "orders: доля 5xx выше 10%",
+      "expression": "avg(/orders/testserver.error_rate,1m)>0.1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "server_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25240",
+      "description": "orders: доля 4xx выше 20%",
+      "expression": "avg(/orders/testserver.client_error_rate,1m)>0.2",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "client_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25241",
+      "description": "orders: задержка выше 1 с",
+      "expression": "avg(/orders/testserver.latency,1m)>1000",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "latency"
+        }
+      ]
+    },
+    {
+      "triggerid": "25242",
+      "description": "orders: аномальное сочетание метрик",
+      "expression": "min(/orders/advisor.anomaly.score,#2)>4",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "anomaly"
+        }
+      ]
+    },
+    {
+      "triggerid": "25243",
+      "description": "orders: устойчивый рост занятой кучи JVM",
+      "expression": "count(/orders/testserver.heap,1m:now-30s)>=9 and count(/orders/testserver.heap,20s)>=4 and max(/orders/testserver.heap,1m:now-30s)>0 and min(/orders/testserver.heap,20s)>1.35*max(/orders/testserver.heap,1m:now-30s)",
+      "recovery_expression": "count(/orders/testserver.heap,20s)>=4 and max(/orders/testserver.heap,20s)<1.10*max(/orders/testserver.heap,1m:now-30s) and max(/orders/testserver.heap,20s)<0.90*max(/orders/testserver.heap,2m:now-20s)",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "heap_growth"
+        },
+        {
+          "tag": "metric",
+          "value": "testserver.heap"
+        }
+      ]
+    },
+    {
+      "triggerid": "25244",
+      "description": "orders: новые типы ошибок в логах",
+      "expression": "last(/orders/advisor.log.new_signatures_5m)>0",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "orders"
+        },
+        {
+          "tag": "metric",
+          "value": "advisor.log.new_signatures_5m"
+        }
+      ]
+    },
+    {
+      "triggerid": "25245",
+      "description": "payments: сервис недоступен",
+      "expression": "last(/payments/testserver.health)<>\"UP\"",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "down"
+        }
+      ]
+    },
+    {
+      "triggerid": "25246",
+      "description": "payments: нет ответа больше минуты",
+      "expression": "nodata(/payments/testserver.health,1m)=1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "no_data"
+        }
+      ]
+    },
+    {
+      "triggerid": "25247",
+      "description": "payments: доля 5xx выше 10%",
+      "expression": "avg(/payments/testserver.error_rate,1m)>0.1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "server_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25248",
+      "description": "payments: доля 4xx выше 20%",
+      "expression": "avg(/payments/testserver.client_error_rate,1m)>0.2",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "client_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25249",
+      "description": "payments: задержка выше 1 с",
+      "expression": "avg(/payments/testserver.latency,1m)>1000",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "latency"
+        }
+      ]
+    },
+    {
+      "triggerid": "25250",
+      "description": "payments: аномальное сочетание метрик",
+      "expression": "min(/payments/advisor.anomaly.score,#2)>4",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "anomaly"
+        }
+      ]
+    },
+    {
+      "triggerid": "25251",
+      "description": "payments: устойчивый рост занятой кучи JVM",
+      "expression": "count(/payments/testserver.heap,1m:now-30s)>=9 and count(/payments/testserver.heap,20s)>=4 and max(/payments/testserver.heap,1m:now-30s)>0 and min(/payments/testserver.heap,20s)>1.35*max(/payments/testserver.heap,1m:now-30s)",
+      "recovery_expression": "count(/payments/testserver.heap,20s)>=4 and max(/payments/testserver.heap,20s)<1.10*max(/payments/testserver.heap,1m:now-30s) and max(/payments/testserver.heap,20s)<0.90*max(/payments/testserver.heap,2m:now-20s)",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "heap_growth"
+        },
+        {
+          "tag": "metric",
+          "value": "testserver.heap"
+        }
+      ]
+    },
+    {
+      "triggerid": "25252",
+      "description": "payments: новые типы ошибок в логах",
+      "expression": "last(/payments/advisor.log.new_signatures_5m)>0",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "payments"
+        },
+        {
+          "tag": "metric",
+          "value": "advisor.log.new_signatures_5m"
+        }
+      ]
+    },
+    {
+      "triggerid": "25253",
+      "description": "database: сервис недоступен",
+      "expression": "last(/database/testserver.health)<>\"UP\"",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "down"
+        }
+      ]
+    },
+    {
+      "triggerid": "25254",
+      "description": "database: нет ответа больше минуты",
+      "expression": "nodata(/database/testserver.health,1m)=1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "no_data"
+        }
+      ]
+    },
+    {
+      "triggerid": "25255",
+      "description": "database: доля 5xx выше 10%",
+      "expression": "avg(/database/testserver.error_rate,1m)>0.1",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "server_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25256",
+      "description": "database: доля 4xx выше 20%",
+      "expression": "avg(/database/testserver.client_error_rate,1m)>0.2",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "client_errors"
+        }
+      ]
+    },
+    {
+      "triggerid": "25257",
+      "description": "database: задержка выше 1 с",
+      "expression": "avg(/database/testserver.latency,1m)>1000",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "latency"
+        }
+      ]
+    },
+    {
+      "triggerid": "25258",
+      "description": "database: аномальное сочетание метрик",
+      "expression": "min(/database/advisor.anomaly.score,#2)>4",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "anomaly"
+        }
+      ]
+    },
+    {
+      "triggerid": "25259",
+      "description": "database: устойчивый рост занятой кучи JVM",
+      "expression": "count(/database/testserver.heap,1m:now-30s)>=9 and count(/database/testserver.heap,20s)>=4 and max(/database/testserver.heap,1m:now-30s)>0 and min(/database/testserver.heap,20s)>1.35*max(/database/testserver.heap,1m:now-30s)",
+      "recovery_expression": "count(/database/testserver.heap,20s)>=4 and max(/database/testserver.heap,20s)<1.10*max(/database/testserver.heap,1m:now-30s) and max(/database/testserver.heap,20s)<0.90*max(/database/testserver.heap,2m:now-20s)",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "advisor.signal",
+          "value": "heap_growth"
+        },
+        {
+          "tag": "metric",
+          "value": "testserver.heap"
+        }
+      ]
+    },
+    {
+      "triggerid": "25260",
+      "description": "database: новые типы ошибок в логах",
+      "expression": "last(/database/advisor.log.new_signatures_5m)>0",
+      "recovery_expression": "",
+      "tags": [
+        {
+          "tag": "service",
+          "value": "database"
+        },
+        {
+          "tag": "metric",
+          "value": "advisor.log.new_signatures_5m"
+        }
+      ]
+    }
+  ]
+}

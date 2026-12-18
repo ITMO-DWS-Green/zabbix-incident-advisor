@@ -1,0 +1,105 @@
+{
+  "index": 13,
+  "playbook": "control",
+  "start": null,
+  "finish": null,
+  "restarts": {
+    "gateway": 0,
+    "orders": 0,
+    "payments": 0,
+    "database": 0
+  },
+  "health": {
+    "healthSamples": {
+      "gateway": 18,
+      "orders": 18,
+      "payments": 18,
+      "database": 18
+    },
+    "maxGapSeconds": {
+      "gateway": 10.024,
+      "orders": 10.011,
+      "payments": 10.04,
+      "database": 10.031
+    },
+    "maxSharedGapSeconds": 4.037,
+    "logs": [
+      {
+        "host": "database",
+        "records": 3664,
+        "markers": 0
+      },
+      {
+        "host": "gateway",
+        "records": 1831,
+        "markers": 0
+      },
+      {
+        "host": "orders",
+        "records": 1832,
+        "markers": 0
+      },
+      {
+        "host": "payments",
+        "records": 1828,
+        "markers": 0
+      }
+    ]
+  },
+  "snapshot": {
+    "id": "c5dfe267-a6de-47b8-ad6f-b8f7683edc3a",
+    "createdAt": "2026-12-17T20:11:49.495551Z",
+    "from": "2026-12-17T20:08:49.036541Z",
+    "to": "2026-12-17T20:11:49.036541Z",
+    "schemaVersion": 1,
+    "methodologyVersion": "time-overlap-v3",
+    "scope": "window_approximation",
+    "labels": [],
+    "incidents": [],
+    "report": {
+      "faults": 0,
+      "matched": 0,
+      "sourceCorrect": 0,
+      "sourceInTop3": 0,
+      "meanTimeToAnswer": null,
+      "rows": [],
+      "outsideWindowIncidentIds": [],
+      "timeToAnswerObservations": 0,
+      "baselineObservations": 0,
+      "baselineCorrectCount": 0,
+      "pairedAdvisorCorrectCount": 0,
+      "advisor": {
+        "faults": 0,
+        "detected": 0,
+        "top1": 0,
+        "top3": 0,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 0,
+        "noAnalysis": 0,
+        "timed": 0,
+        "meanTime": null
+      },
+      "baseline": {
+        "faults": 0,
+        "detected": 0,
+        "top1": 0,
+        "top3": 0,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 0,
+        "noAnalysis": 0,
+        "timed": 0,
+        "meanTime": null
+      },
+      "byType": {},
+      "baselineOutsideWindowIncidentIds": []
+    },
+    "algorithmVersion": "advisor-diagnosis-v2",
+    "algorithmVersions": [],
+    "scenarioMetrics": {}
+  },
+  "events": [],
+  "history": [],
+  "answers": []
+}

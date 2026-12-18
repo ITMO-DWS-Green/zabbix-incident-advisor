@@ -1,0 +1,1079 @@
+{
+  "index": 12,
+  "playbook": "two-incidents",
+  "start": {
+    "playbook": "two-incidents",
+    "scenarioId": "two-incidents-20261217-200229",
+    "startedAt": "2026-12-17T20:02:29.669785634Z",
+    "running": true,
+    "stepsDone": 0,
+    "stepsTotal": 2,
+    "elapsedSeconds": 0,
+    "totalSeconds": 240
+  },
+  "finish": {
+    "playbook": "two-incidents",
+    "scenarioId": "two-incidents-20261217-200229",
+    "startedAt": "2026-12-17T20:02:29.669785634Z",
+    "running": false,
+    "stepsDone": 2,
+    "stepsTotal": 2,
+    "elapsedSeconds": 240,
+    "totalSeconds": 240
+  },
+  "restarts": {
+    "gateway": 0,
+    "orders": 0,
+    "payments": 0,
+    "database": 0
+  },
+  "health": {
+    "healthSamples": {
+      "gateway": 38,
+      "orders": 38,
+      "payments": 38,
+      "database": 38
+    },
+    "maxGapSeconds": {
+      "gateway": 10.02,
+      "orders": 10.019,
+      "payments": 10.011,
+      "database": 10.026
+    },
+    "maxSharedGapSeconds": 4.018,
+    "logs": [
+      {
+        "host": "database",
+        "records": 7966,
+        "markers": 0
+      },
+      {
+        "host": "gateway",
+        "records": 4745,
+        "markers": 0
+      },
+      {
+        "host": "orders",
+        "records": 4627,
+        "markers": 0
+      },
+      {
+        "host": "payments",
+        "records": 4324,
+        "markers": 0
+      }
+    ]
+  },
+  "snapshot": {
+    "id": "4f17c364-664d-41f4-9b5f-24c7642affcd",
+    "createdAt": "2026-12-17T20:08:48.489998Z",
+    "from": "2026-12-17T20:02:29.656297Z",
+    "to": "2026-12-17T20:08:48.126159Z",
+    "schemaVersion": 1,
+    "methodologyVersion": "time-overlap-v3",
+    "scope": "window_approximation",
+    "labels": [
+      {
+        "scenarioId": "two-incidents-20261217-200229",
+        "faultId": "database-52227bfc",
+        "type": "ERROR_BURST",
+        "source": "database",
+        "start": "2026-12-17T20:03:29.696346Z",
+        "end": "2026-12-17T20:05:30.051960Z"
+      },
+      {
+        "scenarioId": "two-incidents-20261217-200229",
+        "faultId": "gateway-f11018bf",
+        "type": "RESOURCE_LEAK",
+        "source": "gateway",
+        "start": "2026-12-17T20:04:29.665608Z",
+        "end": "2026-12-17T20:06:29.915090Z"
+      }
+    ],
+    "incidents": [
+      {
+        "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+        "startedAt": "2026-12-17T20:03:39Z",
+        "analysisStatus": "DONE",
+        "analysisPresent": true,
+        "completedAt": "2026-12-17T20:08:08.243014680Z",
+        "rankedSources": [
+          "database",
+          "payments",
+          "orders",
+          "gateway",
+          null,
+          null
+        ],
+        "problems": [
+          {
+            "startedAt": "2026-12-17T20:03:39Z",
+            "hosts": [
+              "gateway"
+            ]
+          },
+          {
+            "startedAt": "2026-12-17T20:03:39Z",
+            "hosts": [
+              "orders"
+            ]
+          },
+          {
+            "startedAt": "2026-12-17T20:03:39Z",
+            "hosts": [
+              "payments"
+            ]
+          },
+          {
+            "startedAt": "2026-12-17T20:03:39Z",
+            "hosts": [
+              "database"
+            ]
+          }
+        ],
+        "firstCompletedAt": "2026-12-17T20:04:51.546281838Z",
+        "algorithmVersion": "advisor-diagnosis-v2"
+      },
+      {
+        "id": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+        "startedAt": "2026-12-17T20:05:06.075708Z",
+        "analysisStatus": "DONE",
+        "analysisPresent": true,
+        "completedAt": "2026-12-17T20:07:26.001789549Z",
+        "rankedSources": [
+          "gateway",
+          "database",
+          "orders",
+          null
+        ],
+        "problems": [
+          {
+            "startedAt": "2026-12-17T20:05:06.075708Z",
+            "hosts": [
+              "gateway"
+            ]
+          }
+        ],
+        "firstCompletedAt": "2026-12-17T20:06:14.805675335Z",
+        "algorithmVersion": "advisor-diagnosis-v2"
+      }
+    ],
+    "report": {
+      "faults": 2,
+      "matched": 2,
+      "sourceCorrect": 2,
+      "sourceInTop3": 2,
+      "meanTimeToAnswer": "PT1M33.495001586S",
+      "rows": [
+        {
+          "faultId": "database-52227bfc",
+          "type": "ERROR_BURST",
+          "expectedSource": "database",
+          "predictedSource": "database",
+          "rankOfExpected": 1,
+          "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+          "matchStatus": "MATCHED",
+          "candidates": [
+            {
+              "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+              "ambiguous": false,
+              "analyzed": true,
+              "predictedSource": "database",
+              "rankOfExpected": 1
+            },
+            {
+              "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+              "ambiguous": false,
+              "analyzed": true,
+              "predictedSource": "gateway",
+              "rankOfExpected": 2
+            }
+          ],
+          "scenarioId": "two-incidents-20261217-200229",
+          "timeToAnswer": "PT1M21.849935838S",
+          "baselineSource": null,
+          "baselineCorrect": null,
+          "triggerBaseline": {
+            "outcome": "UNCERTAIN",
+            "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+            "source": null,
+            "correct": null,
+            "timeToTrigger": "PT9.303654S"
+          },
+          "outcome": "ANSWERED"
+        },
+        {
+          "faultId": "gateway-f11018bf",
+          "type": "RESOURCE_LEAK",
+          "expectedSource": "gateway",
+          "predictedSource": "gateway",
+          "rankOfExpected": 1,
+          "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+          "matchStatus": "MATCHED",
+          "candidates": [
+            {
+              "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+              "ambiguous": false,
+              "analyzed": true,
+              "predictedSource": "gateway",
+              "rankOfExpected": 1
+            }
+          ],
+          "scenarioId": "two-incidents-20261217-200229",
+          "timeToAnswer": "PT1M45.140067335S",
+          "baselineSource": "gateway",
+          "baselineCorrect": true,
+          "triggerBaseline": {
+            "outcome": "ANSWERED",
+            "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+            "source": "gateway",
+            "correct": true,
+            "timeToTrigger": "PT36.4101S"
+          },
+          "outcome": "ANSWERED"
+        }
+      ],
+      "outsideWindowIncidentIds": [],
+      "timeToAnswerObservations": 2,
+      "baselineObservations": 1,
+      "baselineCorrectCount": 1,
+      "pairedAdvisorCorrectCount": 1,
+      "advisor": {
+        "faults": 2,
+        "detected": 2,
+        "top1": 2,
+        "top3": 2,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 0,
+        "noAnalysis": 0,
+        "timed": 2,
+        "meanTime": "PT1M33.495001586S"
+      },
+      "baseline": {
+        "faults": 2,
+        "detected": 2,
+        "top1": 1,
+        "top3": 1,
+        "missed": 0,
+        "ambiguous": 0,
+        "uncertain": 1,
+        "noAnalysis": 0,
+        "timed": 2,
+        "meanTime": "PT22.856877S"
+      },
+      "byType": {
+        "RESOURCE_LEAK": {
+          "advisor": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 1,
+            "top3": 1,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 0,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT1M45.140067335S"
+          },
+          "baseline": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 1,
+            "top3": 1,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 0,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT36.4101S"
+          }
+        },
+        "ERROR_BURST": {
+          "advisor": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 1,
+            "top3": 1,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 0,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT1M21.849935838S"
+          },
+          "baseline": {
+            "faults": 1,
+            "detected": 1,
+            "top1": 0,
+            "top3": 0,
+            "missed": 0,
+            "ambiguous": 0,
+            "uncertain": 1,
+            "noAnalysis": 0,
+            "timed": 1,
+            "meanTime": "PT9.303654S"
+          }
+        }
+      },
+      "baselineOutsideWindowIncidentIds": []
+    },
+    "algorithmVersion": "advisor-diagnosis-v2",
+    "algorithmVersions": [
+      "advisor-diagnosis-v2"
+    ],
+    "scenarioMetrics": {
+      "two-incidents-20261217-200229": {
+        "advisor": {
+          "faults": 2,
+          "detected": 2,
+          "top1": 2,
+          "top3": 2,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 2,
+          "meanTime": "PT1M33.495001586S"
+        },
+        "baseline": {
+          "faults": 2,
+          "detected": 2,
+          "top1": 1,
+          "top3": 1,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 1,
+          "noAnalysis": 0,
+          "timed": 2,
+          "meanTime": "PT22.856877S"
+        },
+        "byType": {
+          "RESOURCE_LEAK": {
+            "advisor": {
+              "faults": 1,
+              "detected": 1,
+              "top1": 1,
+              "top3": 1,
+              "missed": 0,
+              "ambiguous": 0,
+              "uncertain": 0,
+              "noAnalysis": 0,
+              "timed": 1,
+              "meanTime": "PT1M45.140067335S"
+            },
+            "baseline": {
+              "faults": 1,
+              "detected": 1,
+              "top1": 1,
+              "top3": 1,
+              "missed": 0,
+              "ambiguous": 0,
+              "uncertain": 0,
+              "noAnalysis": 0,
+              "timed": 1,
+              "meanTime": "PT36.4101S"
+            }
+          },
+          "ERROR_BURST": {
+            "advisor": {
+              "faults": 1,
+              "detected": 1,
+              "top1": 1,
+              "top3": 1,
+              "missed": 0,
+              "ambiguous": 0,
+              "uncertain": 0,
+              "noAnalysis": 0,
+              "timed": 1,
+              "meanTime": "PT1M21.849935838S"
+            },
+            "baseline": {
+              "faults": 1,
+              "detected": 1,
+              "top1": 0,
+              "top3": 0,
+              "missed": 0,
+              "ambiguous": 0,
+              "uncertain": 1,
+              "noAnalysis": 0,
+              "timed": 1,
+              "meanTime": "PT9.303654S"
+            }
+          }
+        }
+      }
+    }
+  },
+  "events": [
+    {
+      "eventId": "475",
+      "triggerId": "25247",
+      "hosts": [
+        "payments"
+      ],
+      "name": "payments: доля 5xx выше 10%",
+      "signal": "server_errors",
+      "opened": "2026-12-17T20:03:43.064463793Z",
+      "resolved": "2026-12-17T20:06:18.072609212Z",
+      "recoveryId": "488",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:52.000000000Z"
+    },
+    {
+      "eventId": "476",
+      "triggerId": "25239",
+      "hosts": [
+        "orders"
+      ],
+      "name": "orders: доля 5xx выше 10%",
+      "signal": "server_errors",
+      "opened": "2026-12-17T20:03:44.068499293Z",
+      "resolved": "2026-12-17T20:06:24.065805715Z",
+      "recoveryId": "490",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:51.000000000Z"
+    },
+    {
+      "eventId": "477",
+      "triggerId": "25231",
+      "hosts": [
+        "gateway"
+      ],
+      "name": "gateway: доля 5xx выше 10%",
+      "signal": "server_errors",
+      "opened": "2026-12-17T20:03:45.081371794Z",
+      "resolved": "2026-12-17T20:06:20.134820713Z",
+      "recoveryId": "489",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:51.000000000Z"
+    },
+    {
+      "eventId": "478",
+      "triggerId": "25255",
+      "hosts": [
+        "database"
+      ],
+      "name": "database: доля 5xx выше 10%",
+      "signal": "server_errors",
+      "opened": "2026-12-17T20:03:47.065096920Z",
+      "resolved": "2026-12-17T20:06:17.069484836Z",
+      "recoveryId": "487",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:51.000000000Z"
+    },
+    {
+      "eventId": "479",
+      "triggerId": "25234",
+      "hosts": [
+        "gateway"
+      ],
+      "name": "gateway: аномальное сочетание метрик",
+      "signal": "anomaly",
+      "opened": "2026-12-17T20:03:39.000000000Z",
+      "resolved": "2026-12-17T20:06:44.000000000Z",
+      "recoveryId": "492",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:52.000000000Z"
+    },
+    {
+      "eventId": "480",
+      "triggerId": "25242",
+      "hosts": [
+        "orders"
+      ],
+      "name": "orders: аномальное сочетание метрик",
+      "signal": "anomaly",
+      "opened": "2026-12-17T20:03:39.000000000Z",
+      "resolved": "2026-12-17T20:05:39.000000000Z",
+      "recoveryId": "484",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:51.000000000Z"
+    },
+    {
+      "eventId": "481",
+      "triggerId": "25250",
+      "hosts": [
+        "payments"
+      ],
+      "name": "payments: аномальное сочетание метрик",
+      "signal": "anomaly",
+      "opened": "2026-12-17T20:03:39.000000000Z",
+      "resolved": "2026-12-17T20:05:39.000000000Z",
+      "recoveryId": "485",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:52.000000000Z"
+    },
+    {
+      "eventId": "482",
+      "triggerId": "25258",
+      "hosts": [
+        "database"
+      ],
+      "name": "database: аномальное сочетание метрик",
+      "signal": "anomaly",
+      "opened": "2026-12-17T20:03:39.000000000Z",
+      "resolved": "2026-12-17T20:05:39.000000000Z",
+      "recoveryId": "486",
+      "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "commentAt": "2026-12-17T20:04:51.000000000Z"
+    },
+    {
+      "eventId": "483",
+      "triggerId": "25235",
+      "hosts": [
+        "gateway"
+      ],
+      "name": "gateway: устойчивый рост занятой кучи JVM",
+      "signal": "heap_growth",
+      "opened": "2026-12-17T20:05:06.075708262Z",
+      "resolved": "2026-12-17T20:06:51.083089963Z",
+      "recoveryId": "491",
+      "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+      "commentAt": "2026-12-17T20:06:14.000000000Z"
+    }
+  ],
+  "history": [
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 1,
+      "events": [
+        475
+      ],
+      "saved": "2026-12-17T20:03:44.110458+00:00",
+      "started": "2026-12-17T20:03:43.064464+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 2,
+      "events": [
+        475,
+        476
+      ],
+      "saved": "2026-12-17T20:03:45.109635+00:00",
+      "started": "2026-12-17T20:03:43.064464+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 3,
+      "events": [
+        475,
+        476,
+        477
+      ],
+      "saved": "2026-12-17T20:03:46.110852+00:00",
+      "started": "2026-12-17T20:03:43.064464+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 4,
+      "events": [
+        475,
+        476,
+        477,
+        478
+      ],
+      "saved": "2026-12-17T20:03:48.106176+00:00",
+      "started": "2026-12-17T20:03:43.064464+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 8,
+      "events": [
+        475,
+        476,
+        477,
+        478,
+        479,
+        480,
+        481,
+        482
+      ],
+      "saved": "2026-12-17T20:03:52.043334+00:00",
+      "started": "2026-12-17T20:03:39+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+      "revision": 1,
+      "events": [
+        483
+      ],
+      "saved": "2026-12-17T20:05:07.159366+00:00",
+      "started": "2026-12-17T20:05:06.075708+00:00",
+      "resolved": null,
+      "status": "PENDING"
+    },
+    {
+      "id": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+      "revision": 3,
+      "events": [
+        483
+      ],
+      "saved": "2026-12-17T20:06:52.238195+00:00",
+      "started": "2026-12-17T20:05:06.075708+00:00",
+      "resolved": "2026-12-17T20:06:51.08309+00:00",
+      "status": "PENDING"
+    },
+    {
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 16,
+      "events": [
+        475,
+        476,
+        477,
+        478,
+        479,
+        480,
+        481,
+        482
+      ],
+      "saved": "2026-12-17T20:06:56.256866+00:00",
+      "started": "2026-12-17T20:03:39+00:00",
+      "resolved": "2026-12-17T20:06:44+00:00",
+      "status": "PENDING"
+    }
+  ],
+  "answers": [
+    {
+      "seq": 59,
+      "saved": "2026-12-17T20:04:51.578489+00:00",
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 8,
+      "events": [
+        475,
+        476,
+        477,
+        478,
+        479,
+        480,
+        481,
+        482
+      ],
+      "status": "DONE",
+      "diagnosis": {
+        "kind": "SERVICE",
+        "source": "database",
+        "alternatives": []
+      },
+      "completedAt": "2026-12-17T20:04:51.546281838Z",
+      "firstCompletedAt": "2026-12-17T20:04:51.546281838Z",
+      "algorithmVersion": "advisor-diagnosis-v2",
+      "suspects": [
+        {
+          "host": "database",
+          "score": 1.0,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:30.013128268Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-17T20:03:30.013128268Z",
+            "Событие Zabbix 478 (SERVER_ERRORS) в 2026-12-17T20:03:47.065097Z: database: доля 5xx выше 10%",
+            "Ошибок в логе в секунду: 0.00 → 10.0 eps; сила отклонения 1.00e+10",
+            "Доля 5xx: 0.00 → 0.400 ; сила отклонения 2.11e+08",
+            "От сервиса зависят gateway, orders, payments; направление связей и время новых признаков согласуются с распространением сбоя",
+            "В логах 401 записей нового шаблона: GET /api/orders/<N> <N> <N>ms",
+            "В логах 113 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: Pool exhausted: timeout waiting for connection",
+            "Ответ 5xx на исходящий вызов подтверждён клиентами с локальным отклонением метрики: orders, payments",
+            "Адресные ошибки при вызове database наблюдались у orders, payments"
+          ]
+        },
+        {
+          "host": "payments",
+          "score": 0.7233333332168856,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:30.013128268Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-17T20:03:30.013128268Z",
+            "Событие Zabbix 475 (SERVER_ERRORS) в 2026-12-17T20:03:43.064464Z: payments: доля 5xx выше 10%",
+            "Ошибок в логе в секунду: 0.00 → 7.19 eps; сила отклонения 6.01e+09",
+            "Доля 5xx: 0.00 → 0.800 ; сила отклонения 3.00e+08",
+            "От сервиса зависят gateway, orders; направление связей и время новых признаков согласуются с распространением сбоя",
+            "Возможный симптом сбоя зависимости: database",
+            "В логах 253 записей нового шаблона: Failed to read order <N>: downstream database responded <N>",
+            "В логах 253 записей нового шаблона: GET /api/orders/<N> <N> <N>ms",
+            "Ответ 5xx на исходящий вызов подтверждён клиентами с локальным отклонением метрики: orders"
+          ]
+        },
+        {
+          "host": "orders",
+          "score": 0.6699999994174746,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:30.012863225Z",
+          "reasons": [
+            "Первые признаки сбоя в своей группе связей: 2026-12-17T20:03:30.012863225Z",
+            "Событие Zabbix 476 (SERVER_ERRORS) в 2026-12-17T20:03:44.068499Z: orders: доля 5xx выше 10%",
+            "Ошибок в логе в секунду: 0.00 → 1.20 eps; сила отклонения 1.20e+09",
+            "Доля 5xx: 0.00 → 0.300 ; сила отклонения 3.00e+08",
+            "От сервиса зависят gateway; направление связей и время новых признаков согласуются с распространением сбоя",
+            "Возможный симптом сбоя зависимости: database, payments",
+            "В логах 401 записей нового шаблона: GET /api/orders/<N> <N> <N>ms",
+            "В логах 253 записей нового шаблона: Failed to read order <N>: downstream payments responded <N>",
+            "Ответ 5xx на исходящий вызов подтверждён клиентами с локальным отклонением метрики: gateway"
+          ]
+        },
+        {
+          "host": "gateway",
+          "score": 0.5099999998250366,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:30.012863225Z",
+          "reasons": [
+            "Первые признаки сбоя в своей группе связей: 2026-12-17T20:03:30.012863225Z",
+            "Событие Zabbix 477 (SERVER_ERRORS) в 2026-12-17T20:03:45.081372Z: gateway: доля 5xx выше 10%",
+            "Ошибок в логе в секунду: 0.00 → 4.00 eps; сила отклонения 4.00e+09",
+            "Доля 5xx: 0.00 → 0.400 ; сила отклонения 4.00e+08",
+            "Возможный симптом сбоя зависимости: database, orders, payments",
+            "В логах 401 записей нового шаблона: Failed to read order <N>: downstream orders responded <N>",
+            "В логах 401 записей нового шаблона: GET /api/orders/<N> <N> <N>ms"
+          ]
+        },
+        {
+          "host": "gateway",
+          "score": 0.24,
+          "location": "PATH",
+          "firstDeviationAt": "2026-12-17T20:03:30.012863225Z",
+          "reasons": [
+            "Адресные ошибки при вызове orders наблюдались у gateway",
+            "Доступность сервиса для остальных клиентов требует отдельной проверки"
+          ]
+        },
+        {
+          "host": "orders",
+          "score": 0.24,
+          "location": "PATH",
+          "firstDeviationAt": "2026-12-17T20:03:30.013226686Z",
+          "reasons": [
+            "Адресные ошибки при вызове payments наблюдались у orders",
+            "Доступность сервиса для остальных клиентов требует отдельной проверки"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 60,
+      "saved": "2026-12-17T20:06:14.870236+00:00",
+      "id": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+      "revision": 1,
+      "events": [
+        483
+      ],
+      "status": "DONE",
+      "diagnosis": {
+        "kind": "SERVICE",
+        "source": "gateway",
+        "alternatives": []
+      },
+      "completedAt": "2026-12-17T20:06:14.805675335Z",
+      "firstCompletedAt": "2026-12-17T20:06:14.805675335Z",
+      "algorithmVersion": "advisor-diagnosis-v2",
+      "suspects": [
+        {
+          "host": "gateway",
+          "score": 0.509494008732325,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:05:06.075708Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-17T20:05:06.075708Z",
+            "Событие Zabbix 483 (HEAP_GROWTH) в 2026-12-17T20:05:06.075708Z: gateway: устойчивый рост занятой кучи JVM"
+          ]
+        },
+        {
+          "host": "database",
+          "score": 0.33336562441116074,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:31.012659135Z",
+          "reasons": [
+            "Первые признаки сбоя: 2026-12-17T20:03:31.012659135Z",
+            "В логах 12 записей нового шаблона: Unhandled exception while processing GET /api/orders/<N>: NullPointerException in OrderMapper.toDto",
+            "В логах 5 записей нового шаблона: Unhandled exception while processing POST /api/orders: NullPointerException in OrderMapper.toDto"
+          ]
+        },
+        {
+          "host": "orders",
+          "score": 0.31324569884863457,
+          "location": "SERVICE",
+          "firstDeviationAt": "2026-12-17T20:03:31.012431680Z",
+          "reasons": [
+            "Первые признаки сбоя в своей группе связей: 2026-12-17T20:03:31.012431680Z",
+            "В логах 6 записей нового шаблона: Failed to create order <N>: downstream database responded <N>"
+          ]
+        },
+        {
+          "host": "orders",
+          "score": 0.24,
+          "location": "PATH",
+          "firstDeviationAt": "2026-12-17T20:03:31.012431680Z",
+          "reasons": [
+            "Адресные ошибки при вызове database наблюдались у orders",
+            "Доступность сервиса для остальных клиентов требует отдельной проверки"
+          ]
+        }
+      ]
+    },
+    {
+      "seq": 61,
+      "saved": "2026-12-17T20:07:26.046127+00:00",
+      "id": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+      "revision": 3,
+      "events": [
+        483
+      ],
+      "status": "DONE",
+      "diagnosis": {
+        "kind": "SERVICE",
+        "source": "gateway",
+        "alternatives": []
+      },
+      "completedAt": "2026-12-17T20:07:26.001789549Z",
+      "firstCompletedAt": "2026-12-17T20:06:14.805675335Z",
+      "algorithmVersion": "advisor-diagnosis-v2",
+      "suspects": [
+        {
+          "host": "gateway",
+          "score": 0.509494008732325,
+          "location": "SERVICE"
+        },
+        {
+          "host": "database",
+          "score": 0.33336562441116074,
+          "location": "SERVICE"
+        },
+        {
+          "host": "orders",
+          "score": 0.31324569884863457,
+          "location": "SERVICE"
+        },
+        {
+          "host": "orders",
+          "score": 0.24,
+          "location": "PATH"
+        }
+      ]
+    },
+    {
+      "seq": 62,
+      "saved": "2026-12-17T20:08:08.274084+00:00",
+      "id": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+      "revision": 16,
+      "events": [
+        475,
+        476,
+        477,
+        478,
+        479,
+        480,
+        481,
+        482
+      ],
+      "status": "DONE",
+      "diagnosis": {
+        "kind": "SERVICE",
+        "source": "database",
+        "alternatives": []
+      },
+      "completedAt": "2026-12-17T20:08:08.243014680Z",
+      "firstCompletedAt": "2026-12-17T20:04:51.546281838Z",
+      "algorithmVersion": "advisor-diagnosis-v2",
+      "suspects": [
+        {
+          "host": "database",
+          "score": 1.0,
+          "location": "SERVICE"
+        },
+        {
+          "host": "payments",
+          "score": 0.7233333332168856,
+          "location": "SERVICE"
+        },
+        {
+          "host": "orders",
+          "score": 0.6699999994174746,
+          "location": "SERVICE"
+        },
+        {
+          "host": "gateway",
+          "score": 0.5099999998250366,
+          "location": "SERVICE"
+        },
+        {
+          "host": "gateway",
+          "score": 0.24,
+          "location": "PATH"
+        },
+        {
+          "host": "orders",
+          "score": 0.24,
+          "location": "PATH"
+        }
+      ]
+    }
+  ],
+  "live": {
+    "faults": 2,
+    "matched": 2,
+    "sourceCorrect": 2,
+    "sourceInTop3": 2,
+    "meanTimeToAnswer": "PT1M33.495001586S",
+    "rows": [
+      {
+        "faultId": "database-52227bfc",
+        "type": "ERROR_BURST",
+        "expectedSource": "database",
+        "predictedSource": "database",
+        "rankOfExpected": 1,
+        "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+        "matchStatus": "MATCHED",
+        "candidates": [
+          {
+            "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+            "ambiguous": false,
+            "analyzed": true,
+            "predictedSource": "database",
+            "rankOfExpected": 1
+          },
+          {
+            "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+            "ambiguous": false,
+            "analyzed": true,
+            "predictedSource": "gateway",
+            "rankOfExpected": 2
+          }
+        ],
+        "scenarioId": "two-incidents-20261217-200229",
+        "timeToAnswer": "PT1M21.849935838S",
+        "baselineSource": null,
+        "baselineCorrect": null,
+        "triggerBaseline": {
+          "outcome": "UNCERTAIN",
+          "incidentId": "5dadf732-e487-43d2-bf4a-7bfd79f2dfb4",
+          "source": null,
+          "correct": null,
+          "timeToTrigger": "PT9.303654S"
+        },
+        "outcome": "ANSWERED"
+      },
+      {
+        "faultId": "gateway-f11018bf",
+        "type": "RESOURCE_LEAK",
+        "expectedSource": "gateway",
+        "predictedSource": "gateway",
+        "rankOfExpected": 1,
+        "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+        "matchStatus": "MATCHED",
+        "candidates": [
+          {
+            "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+            "ambiguous": false,
+            "analyzed": true,
+            "predictedSource": "gateway",
+            "rankOfExpected": 1
+          }
+        ],
+        "scenarioId": "two-incidents-20261217-200229",
+        "timeToAnswer": "PT1M45.140067335S",
+        "baselineSource": "gateway",
+        "baselineCorrect": true,
+        "triggerBaseline": {
+          "outcome": "ANSWERED",
+          "incidentId": "cbdc5ccd-14f9-4f6e-a28d-a6a560eb76be",
+          "source": "gateway",
+          "correct": true,
+          "timeToTrigger": "PT36.4101S"
+        },
+        "outcome": "ANSWERED"
+      }
+    ],
+    "outsideWindowIncidentIds": null,
+    "timeToAnswerObservations": 2,
+    "baselineObservations": 1,
+    "baselineCorrectCount": 1,
+    "pairedAdvisorCorrectCount": 1,
+    "advisor": {
+      "faults": 2,
+      "detected": 2,
+      "top1": 2,
+      "top3": 2,
+      "missed": 0,
+      "ambiguous": 0,
+      "uncertain": 0,
+      "noAnalysis": 0,
+      "timed": 2,
+      "meanTime": "PT1M33.495001586S"
+    },
+    "baseline": {
+      "faults": 2,
+      "detected": 2,
+      "top1": 1,
+      "top3": 1,
+      "missed": 0,
+      "ambiguous": 0,
+      "uncertain": 1,
+      "noAnalysis": 0,
+      "timed": 2,
+      "meanTime": "PT22.856877S"
+    },
+    "byType": {
+      "RESOURCE_LEAK": {
+        "advisor": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 1,
+          "top3": 1,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT1M45.140067335S"
+        },
+        "baseline": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 1,
+          "top3": 1,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT36.4101S"
+        }
+      },
+      "ERROR_BURST": {
+        "advisor": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 1,
+          "top3": 1,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 0,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT1M21.849935838S"
+        },
+        "baseline": {
+          "faults": 1,
+          "detected": 1,
+          "top1": 0,
+          "top3": 0,
+          "missed": 0,
+          "ambiguous": 0,
+          "uncertain": 1,
+          "noAnalysis": 0,
+          "timed": 1,
+          "meanTime": "PT9.303654S"
+        }
+      }
+    },
+    "baselineOutsideWindowIncidentIds": null
+  }
+}

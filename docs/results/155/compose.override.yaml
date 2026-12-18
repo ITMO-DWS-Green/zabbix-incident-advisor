@@ -1,0 +1,34 @@
+# Reproduction on a fresh Compose project. The main compose.yaml supplies
+# the service names, traffic, memory limit, log mounts and dependencies.
+x-stand: &stand
+  image: acceptance155/test-server:d7c9de5
+  cpus: 2
+  ports: !override ["127.0.0.1::8080"]
+  environment:
+    JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2 -XX:MaxRAMPercentage=60"
+    SPRING_APPLICATION_JSON: >-
+      {"logging":{"level":{"ru.itmo.testserver.chaos.ChaosService":"OFF",
+      "ru.itmo.testserver.chaos.ProcessTerminator":"OFF","ru.itmo.testserver.telemetry.FaultReporter":"OFF",
+      "ru.itmo.testserver.playbook.PlaybookRunner":"OFF"}}}
+services:
+  advisor:
+    image: acceptance155/advisor:8bd7572
+    cpus: 2
+    ports: !override ["127.0.0.1::8080"]
+    environment:
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=2 -Xmx512m"
+      ADVISOR_ANALYSIS_DELAY: "60s"
+      ADVISOR_INCIDENT_MERGE_WINDOW: "60s"
+      ADVISOR_LLM_PROVIDER: stub
+  gateway: *stand
+  orders: *stand
+  payments: *stand
+  database: *stand
+  zabbix-server:
+    ports: !reset []
+  zabbix-web:
+    ports: !override ["127.0.0.1::8080"]
+  telegram-stub:
+    ports: !reset []
+  advisor-db:
+    ports: !reset []

@@ -1,0 +1,383 @@
+{
+  "controls": {
+    "n": 4,
+    "events": 0,
+    "incidents": 0
+  },
+  "main": {
+    "n": 20,
+    "top1": 17,
+    "top3": 20,
+    "kinds": {
+      "SERVICE": 20
+    },
+    "covered": 20,
+    "confident": 20,
+    "wrongConfident": 3,
+    "ready": {
+      "n": 20,
+      "median": 82.638,
+      "p95": 105.14,
+      "max": 106.158,
+      "within180": 20
+    },
+    "eventToReady": {
+      "n": 20,
+      "median": 68.714,
+      "p95": 80.451,
+      "max": 81.212,
+      "within180": 20
+    },
+    "comment": {
+      "n": 20,
+      "median": 68.312,
+      "p95": 80.0,
+      "max": 81.0,
+      "within180": 20
+    },
+    "timely": 17,
+    "trigger": 6,
+    "named": 10,
+    "amongFirstHosts": 15,
+    "wrongTrigger": 4,
+    "triggerTimes": {
+      "n": 20,
+      "median": 9.098,
+      "p95": 36.41,
+      "max": 40.617,
+      "within180": 20
+    },
+    "timelyTrigger": 6,
+    "threeHosts": 13,
+    "liveN": 14,
+    "liveTop1": 12,
+    "liveTop3": 14,
+    "snapshotTop1": 18,
+    "snapshotTop3": 20,
+    "incidents": 33,
+    "events": 139,
+    "matches": {
+      "MATCHED": 20
+    },
+    "noTriggerPair": 0,
+    "extraIds": [
+      "06ca3206-c955-464f-8540-502609a19df1",
+      "0806916e-291e-4e8f-a274-d073ca04d999",
+      "37b1d575-547e-49ff-b974-de06eef0a856",
+      "439cda1e-2d6b-441b-9d85-bc9c16c8fb82",
+      "43f7bd6f-6599-40ce-b571-d2b528ce396b",
+      "50d08cf7-3dab-4dd4-aff3-04d90f9ddef7",
+      "66d2ef3f-ce7f-400e-95c5-a199e89b0f0c",
+      "7f63a7ff-5605-44a5-9487-24c064fe7883",
+      "99b2e256-ee2c-4697-bdb3-d03ce838e7be",
+      "a858b740-977b-4053-8375-62984e05bab8",
+      "c4e00a16-e6c8-402d-8c51-490670148ed5",
+      "c5f0f6cf-5451-4e3f-8d15-12fa668dc49e",
+      "f2984b78-a040-4c8b-9bcd-fa671073eff9"
+    ],
+    "extraTriggerIds": [
+      "06ca3206-c955-464f-8540-502609a19df1",
+      "0806916e-291e-4e8f-a274-d073ca04d999",
+      "37b1d575-547e-49ff-b974-de06eef0a856",
+      "439cda1e-2d6b-441b-9d85-bc9c16c8fb82",
+      "43f7bd6f-6599-40ce-b571-d2b528ce396b",
+      "50d08cf7-3dab-4dd4-aff3-04d90f9ddef7",
+      "66d2ef3f-ce7f-400e-95c5-a199e89b0f0c",
+      "7f63a7ff-5605-44a5-9487-24c064fe7883",
+      "99b2e256-ee2c-4697-bdb3-d03ce838e7be",
+      "a858b740-977b-4053-8375-62984e05bab8",
+      "c4e00a16-e6c8-402d-8c51-490670148ed5",
+      "c5f0f6cf-5451-4e3f-8d15-12fa668dc49e",
+      "f2984b78-a040-4c8b-9bcd-fa671073eff9"
+    ]
+  },
+  "cascade-database": {
+    "n": 4,
+    "top1": 1,
+    "top3": 4,
+    "kinds": {
+      "SERVICE": 4
+    },
+    "covered": 4,
+    "confident": 4,
+    "wrongConfident": 3,
+    "ready": {
+      "n": 4,
+      "median": 75.455,
+      "p95": 77.761,
+      "max": 77.761,
+      "within180": 4
+    },
+    "eventToReady": {
+      "n": 4,
+      "median": 66.628,
+      "p95": 68.699,
+      "max": 68.699,
+      "within180": 4
+    },
+    "comment": {
+      "n": 4,
+      "median": 66.585,
+      "p95": 69.0,
+      "max": 69.0,
+      "within180": 4
+    },
+    "timely": 1,
+    "trigger": 0,
+    "named": 2,
+    "amongFirstHosts": 2,
+    "wrongTrigger": 2,
+    "triggerTimes": {
+      "n": 4,
+      "median": 9.3,
+      "p95": 9.997,
+      "max": 9.997,
+      "within180": 4
+    },
+    "timelyTrigger": 0,
+    "threeHosts": 2,
+    "liveN": 4,
+    "liveTop1": 2,
+    "liveTop3": 4,
+    "snapshotTop1": 2,
+    "snapshotTop3": 4,
+    "incidents": 6,
+    "events": 52,
+    "matches": {
+      "MATCHED": 4
+    },
+    "noTriggerPair": 0,
+    "extraIds": [
+      "37b1d575-547e-49ff-b974-de06eef0a856",
+      "43f7bd6f-6599-40ce-b571-d2b528ce396b"
+    ],
+    "extraTriggerIds": [
+      "37b1d575-547e-49ff-b974-de06eef0a856",
+      "43f7bd6f-6599-40ce-b571-d2b528ce396b"
+    ]
+  },
+  "payments-errors-then-crash": {
+    "n": 8,
+    "top1": 8,
+    "top3": 8,
+    "kinds": {
+      "SERVICE": 8
+    },
+    "covered": 8,
+    "confident": 8,
+    "wrongConfident": 0,
+    "ready": {
+      "n": 8,
+      "median": 82.951,
+      "p95": 90.757,
+      "max": 90.757,
+      "within180": 8
+    },
+    "eventToReady": {
+      "n": 8,
+      "median": 76.717,
+      "p95": 81.212,
+      "max": 81.212,
+      "within180": 8
+    },
+    "comment": {
+      "n": 8,
+      "median": 76.5,
+      "p95": 81.0,
+      "max": 81.0,
+      "within180": 8
+    },
+    "timely": 8,
+    "trigger": 2,
+    "named": 3,
+    "amongFirstHosts": 6,
+    "wrongTrigger": 1,
+    "triggerTimes": {
+      "n": 8,
+      "median": 6.028,
+      "p95": 9.545,
+      "max": 9.545,
+      "within180": 8
+    },
+    "timelyTrigger": 2,
+    "threeHosts": 7,
+    "liveN": 4,
+    "liveTop1": 4,
+    "liveTop3": 4,
+    "snapshotTop1": 8,
+    "snapshotTop3": 8,
+    "incidents": 15,
+    "events": 46,
+    "matches": {
+      "MATCHED": 8
+    },
+    "noTriggerPair": 0,
+    "extraIds": [
+      "06ca3206-c955-464f-8540-502609a19df1",
+      "0806916e-291e-4e8f-a274-d073ca04d999",
+      "50d08cf7-3dab-4dd4-aff3-04d90f9ddef7",
+      "66d2ef3f-ce7f-400e-95c5-a199e89b0f0c",
+      "7f63a7ff-5605-44a5-9487-24c064fe7883",
+      "a858b740-977b-4053-8375-62984e05bab8",
+      "f2984b78-a040-4c8b-9bcd-fa671073eff9"
+    ],
+    "extraTriggerIds": [
+      "06ca3206-c955-464f-8540-502609a19df1",
+      "0806916e-291e-4e8f-a274-d073ca04d999",
+      "50d08cf7-3dab-4dd4-aff3-04d90f9ddef7",
+      "66d2ef3f-ce7f-400e-95c5-a199e89b0f0c",
+      "7f63a7ff-5605-44a5-9487-24c064fe7883",
+      "a858b740-977b-4053-8375-62984e05bab8",
+      "f2984b78-a040-4c8b-9bcd-fa671073eff9"
+    ]
+  },
+  "two-incidents": {
+    "n": 8,
+    "top1": 8,
+    "top3": 8,
+    "kinds": {
+      "SERVICE": 8
+    },
+    "covered": 8,
+    "confident": 8,
+    "wrongConfident": 0,
+    "ready": {
+      "n": 8,
+      "median": 86.04,
+      "p95": 106.158,
+      "max": 106.158,
+      "within180": 8
+    },
+    "eventToReady": {
+      "n": 8,
+      "median": 68.248,
+      "p95": 75.153,
+      "max": 75.153,
+      "within180": 8
+    },
+    "comment": {
+      "n": 8,
+      "median": 67.462,
+      "p95": 75.0,
+      "max": 75.0,
+      "within180": 8
+    },
+    "timely": 8,
+    "trigger": 4,
+    "named": 5,
+    "amongFirstHosts": 7,
+    "wrongTrigger": 1,
+    "triggerTimes": {
+      "n": 8,
+      "median": 15.999,
+      "p95": 40.617,
+      "max": 40.617,
+      "within180": 8
+    },
+    "timelyTrigger": 4,
+    "threeHosts": 4,
+    "liveN": 6,
+    "liveTop1": 6,
+    "liveTop3": 6,
+    "snapshotTop1": 8,
+    "snapshotTop3": 8,
+    "incidents": 12,
+    "events": 41,
+    "matches": {
+      "MATCHED": 8
+    },
+    "noTriggerPair": 0,
+    "extraIds": [
+      "439cda1e-2d6b-441b-9d85-bc9c16c8fb82",
+      "99b2e256-ee2c-4697-bdb3-d03ce838e7be",
+      "c4e00a16-e6c8-402d-8c51-490670148ed5",
+      "c5f0f6cf-5451-4e3f-8d15-12fa668dc49e"
+    ],
+    "extraTriggerIds": [
+      "439cda1e-2d6b-441b-9d85-bc9c16c8fb82",
+      "99b2e256-ee2c-4697-bdb3-d03ce838e7be",
+      "c4e00a16-e6c8-402d-8c51-490670148ed5",
+      "c5f0f6cf-5451-4e3f-8d15-12fa668dc49e"
+    ]
+  },
+  "all-fault-types": {
+    "n": 7,
+    "top1": 4,
+    "top3": 4,
+    "kinds": {
+      "SERVICE": 4,
+      "INSUFFICIENT_DATA": 3
+    },
+    "covered": 4,
+    "confident": 4,
+    "wrongConfident": 0,
+    "ready": {
+      "n": 7,
+      "median": 91.496,
+      "p95": 158.687,
+      "max": 158.687,
+      "within180": 7
+    },
+    "eventToReady": {
+      "n": 7,
+      "median": 81.057,
+      "p95": 148.445,
+      "max": 148.445,
+      "within180": 7
+    },
+    "comment": {
+      "n": 7,
+      "median": 81.0,
+      "p95": 148.0,
+      "max": 148.0,
+      "within180": 7
+    },
+    "timely": 4,
+    "trigger": 6,
+    "named": 6,
+    "amongFirstHosts": 7,
+    "wrongTrigger": 0,
+    "triggerTimes": {
+      "n": 7,
+      "median": 10.224,
+      "p95": 20.254,
+      "max": 20.254,
+      "within180": 7
+    },
+    "timelyTrigger": 6,
+    "threeHosts": 7,
+    "liveN": 0,
+    "liveTop1": 0,
+    "liveTop3": 0,
+    "snapshotTop1": 4,
+    "snapshotTop3": 4,
+    "incidents": 11,
+    "events": 30,
+    "matches": {
+      "MATCHED": 7
+    },
+    "noTriggerPair": 0,
+    "extraIds": [
+      "60d877d0-67c8-41fb-8097-4d50dcfa104f",
+      "6bf5d031-699d-4256-a5ad-bbd5ad0909bb",
+      "d48e31ba-53a3-4d96-9f6f-bd56773f4a53",
+      "e58cf3f1-9e88-41b2-92ab-1da76d03050b"
+    ],
+    "extraTriggerIds": [
+      "60d877d0-67c8-41fb-8097-4d50dcfa104f",
+      "6bf5d031-699d-4256-a5ad-bbd5ad0909bb",
+      "d48e31ba-53a3-4d96-9f6f-bd56773f4a53",
+      "e58cf3f1-9e88-41b2-92ab-1da76d03050b"
+    ]
+  },
+  "grouping": {
+    "merged": 0,
+    "mergedMax": 0,
+    "split": 5,
+    "splitMax": 8,
+    "two_merged": 0,
+    "two_mergedMax": 0,
+    "two_split": 0,
+    "two_splitMax": 3
+  }
+}
