@@ -65,6 +65,7 @@ services:
       <<: *zabbix-db
       ZBX_SERVER_HOST: zabbix-server
       PHP_TZ: Europe/Moscow
+      ADVISOR_UI_TOKEN: ${ADVISOR_UI_TOKEN:-dev-ui-token}
     ports: ["127.0.0.1:8070:8080"]
     volumes:
       - ./zabbix-module/incident-advisor:/usr/share/zabbix/modules/incident-advisor:ro

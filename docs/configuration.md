@@ -54,7 +54,9 @@ ADVISOR_LLM_API_KEY=<ключ Groq>
 
 Локально можно использовать профиль Ollama: [инструкция запуска](getting-started.md). Значение в таблице — резервное значение Java-сервиса; [`.env.example`](../.env.example) содержит готовые примеры. Перед внешней LLM факты инцидента проходят маскирование и пишутся в журнал `llm_audit`, но это всё равно внешний сервис — включайте его осознанно.
 
-PHP-модуль читает `INCIDENT_ADVISOR_URL` и `INCIDENT_ADVISOR_TOKEN` из окружения `zabbix-web`. Его токен должен совпадать с `ADVISOR_UI_TOKEN` сервиса; исправление автоматической передачи через Compose отслеживается в [#82](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/82).
+Задайте `ADVISOR_UI_TOKEN` в окружении или в локальном `.env` рядом с `compose.yaml`. Compose передаёт один токен в `advisor` и `zabbix-web`. После смены значения примените настройки командой `docker compose --profile stand up -d`. Если токен не задан, обе стороны используют `dev-ui-token`.
+
+PHP-модуль читает `INCIDENT_ADVISOR_URL` и `ADVISOR_UI_TOKEN` из окружения `zabbix-web`. При отдельном развёртывании модуля он также поддерживает прежнее имя `INCIDENT_ADVISOR_TOKEN`, если `ADVISOR_UI_TOKEN` не задан.
 
 В **Monitoring → Incident advisor → Хранение данных** администратор Zabbix может изменить оба срока. Сохранённые в базе значения имеют приоритет над переменными окружения и применяются при ближайшей очистке без перезапуска сервиса. До первого сохранения действуют значения из окружения.
 

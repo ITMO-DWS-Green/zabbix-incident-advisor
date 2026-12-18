@@ -134,6 +134,11 @@ jobs:
 
           # Dockerfile стенда копирует /src/build/libs/*.jar из стадии build.
           docker build --build-context "build=$context" -t "$image" .
+      - name: Задать одноразовый UI-токен для сквозной проверки
+        run: |
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "ADVISOR_UI_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Поднять всё
         run: |
           image_context=$(mktemp -d)
@@ -158,7 +163,7 @@ jobs:
       - name: Сбой → триггер → коннектор → разбор → комментарий → оценка
         run: python3 infra/setup/e2e_test.py
       - name: Ожидаемая нагрузка и независимая тревога в одном окне
-        run: docker compose run --rm --no-deps setup python /setup/expected_windows_test.py
+        run: docker compose run --rm --no-deps -e ADVISOR_UI_TOKEN setup python /setup/expected_windows_test.py
       - name: Обнаружение вызовов по реальной истории Zabbix без тегов
         working-directory: service
         env:
