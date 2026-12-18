@@ -148,6 +148,32 @@ test('карточка отличает отсутствие зависимых 
 	assert.match(render('STALE_ANALYSIS'), /обновлённый разбор/);
 });
 
+test('таблица отклонений показывает единицы в обеих колонках и время относительно начала инцидента', () => {
+	const startedAt = '2026-12-18T12:00:00Z';
+	const deviations = [
+		{host: 'database', metric: 'Запросов в секунду', expected: 19.21, actual: 0, units: 'rps',
+			startedAt: '2026-12-18T11:59:55Z'},
+		{host: 'gateway', metric: 'CPU', expected: 0.032, actual: 0.089, units: 'cores',
+			startedAt: '2026-12-18T12:02:21Z'},
+		{host: 'orders', metric: 'Очередь', expected: 0, actual: 12, units: '', startedAt},
+		{host: 'database', metric: 'Задержка', expected: null, actual: 12.84, units: 'ms', startedAt: null}
+	];
+	const app = Object.create(App.prototype);
+	const parts = app.cardParts({startedAt, status: 'OPEN', analysisStatus: 'DONE', severity: 3, hosts: [],
+		analysis: {suspects: [], deviations, logEvidence: []}});
+	const section = parts.find(node => node?.attributes['data-key'] === 'deviations');
+	const table = section.children[1].children[0];
+	const [head, body] = table.children;
+	assert.equal(head.children[0].children.at(-1).textContent, 'Начало отклонения');
+	const values = body.children.map(row => row.children.slice(2).map(cell => cell.textContent));
+	assert.deepEqual(values, [
+		['19.21 rps', '0 rps', 'за 5 с до начала инцидента'],
+		['0.032 cores', '0.089 cores', 'через 2 мин 21 с после начала инцидента'],
+		['0', '12', 'в начале инцидента'],
+		['—', '12.84 ms', '—']
+	]);
+});
+
 test('метрики показывают честные дроби, нулевые знаменатели и парный baseline', () => {
 	assert.equal(evaluationRatio(0, 0), '0 / 0 (недоступно)');
 	assert.equal(evaluationRatio(null, 4), '— / 4 (недоступно)');

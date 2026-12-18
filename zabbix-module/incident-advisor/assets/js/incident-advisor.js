@@ -87,6 +87,21 @@
 		return Number(v).toFixed(3).replace(/\.?0+$/, '') || '0';
 	}
 
+	function metricValue(value, units, actual = false) {
+		const number = fmtNumber(value);
+		return el('span', {class: actual ? 'ia-metric-value ia-metric-actual' : 'ia-metric-value'},
+			number, units && number !== '—' ? ' ' + units : '');
+	}
+
+	function deviationStart(incidentStart, startedAt) {
+		if (!incidentStart || !startedAt) return '—';
+		const delta = ms(startedAt) - ms(incidentStart);
+		const text = Math.abs(delta) < 1000 ? 'в начале инцидента'
+			: delta < 0 ? `за ${fmtSpan(delta)} до начала инцидента`
+			: `через ${fmtSpan(delta)} после начала инцидента`;
+		return el('span', {title: fmtTime(startedAt)}, text);
+	}
+
 	const pill = (text, tone, title) => el('span', {class: `ia-pill ia-pill-${tone}`, title}, text);
 	const sevPill = s => el('span', {class: `ia-sev ia-sev-${s}`}, SEVERITY[s] || s);
 	const hostChip = h => el('span', {class: 'ia-chip', title: h.name && h.name !== h.host ? h.name : null}, h.host);
@@ -938,10 +953,9 @@
 			if (a) {
 				parts.push(
 					this.tableSection('deviations', 'Отклонения метрик', a.deviations.length,
-						['Сервис', 'Метрика', 'Обычно', 'Стало', 'С'],
-						a.deviations.map(m => [el('b', {}, m.host), m.metric, fmtNumber(m.expected),
-							el('span', {class: 'ia-strong-bad'}, fmtNumber(m.actual) + (m.units ? ' ' + m.units : '')),
-							this.offsetCell(d, m.startedAt)]), true),
+						['Сервис', 'Метрика', 'Обычно', 'Стало', 'Начало отклонения'],
+						a.deviations.map(m => [el('b', {}, m.host), m.metric, metricValue(m.expected, m.units),
+							metricValue(m.actual, m.units, true), deviationStart(d.startedAt, m.startedAt)]), true),
 					this.tableSection('logs', 'Строки логов', a.logEvidence.length, ['Сервис', 'Строка', 'Раз', 'Основание'],
 						a.logEvidence.map(l => [el('b', {}, l.host), el('code', {class: 'ia-code'}, l.example), l.count,
 							l.assessment ? l.assessment.reason + '. ' + l.assessment.limitation : (l.newInWindow ? pill('новая', 'warn') : '')]), a.logEvidence.length > 0),
