@@ -33,13 +33,17 @@ def load_dotenv():
     """Минимальное чтение .env без зависимостей; переменные окружения имеют приоритет."""
     if not os.path.exists(".env"):
         return
+    values = {}
     with open(".env", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+            values[key.strip()] = value.strip().strip('"').strip("'")
+    # Последний блок в файле побеждает, но не заменяет настройки процесса.
+    for key, value in values.items():
+        os.environ.setdefault(key, value)
 
 
 def extract_json(text):
