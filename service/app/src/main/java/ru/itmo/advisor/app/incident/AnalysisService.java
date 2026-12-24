@@ -32,7 +32,7 @@ import ru.itmo.advisor.zabbix.ZabbixApi;
 /**
  * Конвейер разбора — только порядок шагов, без логики:
  * граф → данные → отклонения метрик → логи → подозреваемые → объяснение → сохранить →
- * комментарий к каждой проблеме инцидента в Zabbix → причина и симптомы.
+ * причина и симптомы → комментарии в Zabbix.
  *
  * <p>Разбор один на инцидент: в него попадают хосты всех проблем инцидента.
  */
@@ -153,18 +153,23 @@ public class AnalysisService {
     /** Запись в Zabbix — отдельно: её ошибка не отменяет уже сохранённый разбор. */
     private void afterAnalysis(Incident incident) {
         try {
+            var current = incidents.find(incident.id());
+            if (current.isPresent() && current.get().revision() == incident.revision()) {
+                for (var pair : causes.recommend(current.get())) {
+                    try {
+                        zabbix.markSymptom(pair.symptomEventId(), pair.causeEventId());
+                    } catch (RuntimeException e) {
+                        LOG.warn("Не удалось связать {}: {}", pair, e.getMessage());
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Ошибка выбора симптомов для {}: {}", incident.id(), e.getMessage());
+        }
+        try {
             comments.deliver(incident.id());
         } catch (RuntimeException e) {
             LOG.warn("Доставка комментариев инцидента {} отложена: {}", incident.id(), e.getMessage());
         }
-        try {
-            causes.causeOf(incident, incidents.findOpen()).ifPresent(cause -> {
-                zabbix.markSymptom(incident.problemEventId(), cause);
-                LOG.info("Проблема {} помечена симптомом {}", incident.problemEventId(), cause);
-            });
-        } catch (RuntimeException e) {
-            LOG.warn("Причина и симптомы для {} не записаны: {}", incident.problemEventId(), e.getMessage());
-        }
     }
-
 }

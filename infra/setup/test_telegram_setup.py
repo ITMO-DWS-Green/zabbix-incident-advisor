@@ -6,6 +6,17 @@ import setup
 
 
 class TelegramSetupTest(unittest.TestCase):
+    @patch.object(setup, "call")
+    def test_pause_symptoms_on_create_and_upgrade(self, rpc):
+        for existing, method in [([], "action.create"), ([{"actionid": "5", "pause_symptoms": "0"}], "action.update"),
+                                 ([{"actionid": "5", "pause_symptoms": "1"}], "action.get")]:
+            rpc.return_value = existing
+            setup.ensure_notification_action("data", "3", "4")
+            name, params = rpc.call_args.args
+            self.assertEqual(name, method)
+            if method != "action.get":
+                self.assertEqual(params["pause_symptoms"], 1)
+
     @patch.object(setup, "STUB", True)
     def test_stub_ignores_real_chat_ids(self):
         with patch.dict(os.environ, TELEGRAM_CHAT_IDS="data:-9876"):

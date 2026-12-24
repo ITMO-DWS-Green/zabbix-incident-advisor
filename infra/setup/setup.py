@@ -456,12 +456,14 @@ def ensure_notification_action(team, userid, mediatypeid):
     а не голый алерт. Текст — комментарий как есть ({EVENT.UPDATE.MESSAGE}), без шаблона типа оповещения.
     """
     name = f"incident-advisor: разбор → {team}"
-    if call("action.get", {"filter": {"name": [name]}}):
-        print(f"Действие «{name}» уже есть")
+    existing = call("action.get", {"filter": {"name": [name]}, "output": ["actionid", "pause_symptoms"]})
+    if existing:
+        if str(existing[0]["pause_symptoms"]) != "1":
+            call("action.update", {"actionid": existing[0]["actionid"], "pause_symptoms": 1})
         return
     call("action.create", {
         "name": name, "eventsource": EVENT_SOURCE_TRIGGERS, "status": 0,
-        "pause_suppressed": 0, "notify_if_canceled": 1,
+        "pause_symptoms": 1, "pause_suppressed": 0, "notify_if_canceled": 1,
         "filter": {"evaltype": 0, "conditions": [
             {"conditiontype": CONDITION_TYPE_EVENT_TAG, "operator": CONDITION_OPERATOR_EQUAL, "value": EVENT_TAG_NAME},
             {"conditiontype": CONDITION_TYPE_EVENT_TAG_VALUE, "operator": CONDITION_OPERATOR_EQUAL,

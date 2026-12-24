@@ -103,6 +103,16 @@ JSON-RPC 2.0, `POST /api_jsonrpc.php`, заголовок `Authorization: Bearer
 
 Все объекты API 7.0: action, alert, apiinfo, auditlog, authentication, autoregistration, configuration, connector, correlation, dashboard, dcheck, dhost, discoveryrule, drule, dservice, event, graph, graphitem, graphprototype, hanode, history, host, hostgroup, hostinterface, hostprototype, housekeeping, httptest, iconmap, image, item, itemprototype, maintenance, map, mediatype, mfa, module, problem, proxy, proxygroup, regexp, report, role, script, service, settings, sla, task, template, templatedashboard, templategroup, token, trend, trigger, triggerprototype, user, userdirectory, usergroup, usermacro, valuemap.
 
+## Причина и симптомы (#16)
+
+После сохранения разбора сервис перечитывает текущую ревизию инцидента. `CascadePolicy` выдаёт пары ID с цепочкой вызовов только для уверенного ответа `SINGLE_SOURCE` с диагнозом `SERVICE`. На хосте причины требуется одно однозначное событие 5xx, задержки или недоступности. События логов и общей аномалии сами по себе для этого не подходят.
+
+Для симптома нужны открытая проблема в пределах минуты от начала проблемы источника и цепочка адресных ошибок до источника в том же временном окне. Минута соответствует допуску одновременности в `DependencyEvidence`. Для задержки нужен тайм-аут у вызывающего сервиса. Несколько событий одного типа на одном клиенте неоднозначны. Предыдущий эпизод, совпадение по времени и статическая карта зависимостей сами по себе не разрешают запись.
+
+Перед каждой записью `event.get` проверяет оба ID, состояние проблем и историю смены ранга. Действие 256 появляется в истории раньше, чем Zabbix обновляет `cause_eventid`. Повторная доставка пропускает такие события, включая случаи ручной смены ранга. Ошибка отдельной записи не отменяет сохранённый разбор и доставку комментариев.
+
+Для новых и существующих действий команды `setup.py` устанавливает [`pause_symptoms=1`](https://www.zabbix.com/documentation/7.0/en/manual/api/reference/action/object). Пока Zabbix обрабатывает смену ранга, вебхук дополнительно проверяет ID события из метки `[source:…]`.
+
 ## Оповещение в Telegram
 Через штатные средства Zabbix ([D-006](decisions.md), задача [#17](https://github.com/ITMO-DWS-Green/zabbix-incident-advisor/issues/17)):
 1. Тип оповещения Telegram (встроенный вебхук) с токеном бота.
