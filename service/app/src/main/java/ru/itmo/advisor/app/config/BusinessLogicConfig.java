@@ -11,7 +11,7 @@ import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
 import ru.itmo.advisor.analysis.ranking.GraphWindowMergePolicy;
-import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
+import ru.itmo.advisor.analysis.ranking.CascadePolicy;
 import ru.itmo.advisor.analysis.ranking.ReviewCalibration;
 import ru.itmo.advisor.analysis.stream.LogSignatureStore;
 import ru.itmo.advisor.analysis.stream.NewLogSignatureProcessor;
@@ -58,7 +58,7 @@ public class BusinessLogicConfig {
 
     @Bean
     CauseSymptomPolicy causeSymptomPolicy() {
-        return new NoCauseSymptomPolicy();
+        return new CascadePolicy();
     }
 
     @Bean

@@ -10,6 +10,7 @@ import ru.itmo.advisor.analysis.stream.MetricBaselineProcessor.Reading;
 import ru.itmo.advisor.domain.port.ZabbixWriter;
 import ru.itmo.advisor.zabbix.ZabbixApi;
 import ru.itmo.advisor.zabbix.ZabbixApiException;
+import ru.itmo.advisor.zabbix.model.ProblemUpdate;
 import ru.itmo.advisor.zabbix.model.PushValue;
 
 @Component
@@ -77,7 +78,21 @@ public class ZabbixWriterImpl implements ZabbixWriter {
 
     @Override
     public void markSymptom(long eventId, long causeEventId) {
-        zabbix.markSymptom(String.valueOf(eventId), String.valueOf(causeEventId));
+        if (eventId <= 0 || causeEventId <= 0 || eventId == causeEventId) return;
+        String symptom = Long.toString(eventId);
+        String cause = Long.toString(causeEventId);
+        var events = zabbix.events(List.of(symptom, cause));
+        if (events.size() != 2 || events.stream().noneMatch(e -> symptom.equals(e.eventid()))
+                || events.stream().noneMatch(e -> cause.equals(e.eventid()))) return;
+        for (var event : events) {
+            if (event.source() != 0 || event.object() != 0 || event.value() != 1
+                    || !"0".equals(event.recoveryEventId()) || !"0".equals(event.causeEventId())) return;
+            // Zabbix регистрирует действие раньше обновления cause_eventid.
+            // Не повторяем запрос и не отменяем ручное изменение ранга.
+            if (event.acknowledges().stream().anyMatch(a ->
+                    (a.action() & (ProblemUpdate.RANK_TO_SYMPTOM | ProblemUpdate.RANK_TO_CAUSE)) != 0)) return;
+        }
+        zabbix.markSymptom(symptom, cause);
     }
 
     @Override

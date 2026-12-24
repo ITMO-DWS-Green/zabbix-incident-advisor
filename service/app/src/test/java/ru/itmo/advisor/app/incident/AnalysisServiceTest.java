@@ -32,7 +32,7 @@ import ru.itmo.advisor.analysis.graph.TagServiceGraphProvider;
 import ru.itmo.advisor.analysis.logs.PatternLogEvidenceExtractor;
 import ru.itmo.advisor.analysis.metrics.RobustDeviationDetector;
 import ru.itmo.advisor.analysis.ranking.GraphEvidenceRanker;
-import ru.itmo.advisor.analysis.ranking.NoCauseSymptomPolicy;
+import ru.itmo.advisor.analysis.ranking.CascadePolicy;
 import ru.itmo.advisor.app.api.IncidentController;
 import ru.itmo.advisor.app.config.AdvisorProperties;
 import ru.itmo.advisor.app.monitoring.AdvisorMetrics;
@@ -512,7 +512,7 @@ class AnalysisServiceTest {
         };
         return new AnalysisService(incidents, source, new TagServiceGraphProvider(), new RobustDeviationDetector(),
                 new PatternLogEvidenceExtractor(), new GraphEvidenceRanker(), explanationWriter,
-                new NoCauseSymptomPolicy(), writer, new AdvisorProperties(null, null, null, null, null, null), clock,
+                new CascadePolicy(), writer, new AdvisorProperties(null, null, null, null, null, null), clock,
                 immediateDelivery(incidents, writer), metrics);
     }
 
